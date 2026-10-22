@@ -1422,7 +1422,7 @@ function labelFor(string $key, array $sections): string
 <body>
   <div class="page">
     <header class="top">
-      <a href="index.php" class="brand-link text-button" style="text-decoration:none">
+      <a href="Html/index.html" class="brand-link text-button" style="text-decoration:none">
         <div class="brand">
           <div class="word"><span>AD</span><svg viewBox="0 0 40 40">
               <ellipse cx="9" cy="13" rx="4.5" ry="6.5" />

@@ -9,9 +9,9 @@ function e(string $value): string
 
 $navLinks = [
     ['label' => 'Browse pets',       'href' => 'Html/Browse_page.html', 'active' => false],
-    ['label' => 'Adoption process',  'href' => 'Adoption_process.php', 'active' => false],
-    ['label' => 'Donate',            'href' => 'Donation.php', 'active' => true],
-    ['label' => 'About',             'href' => 'About_us.php', 'active' => false],
+    ['label' => 'Adoption process',  'href' => 'Html/Adoption_process.html', 'active' => false],
+    ['label' => 'Donate',            'href' => 'Html/donation.html', 'active' => true],
+    ['label' => 'About',             'href' => 'Html/about_us.html', 'active' => false],
 ];
 
 $statPills = [
@@ -78,8 +78,20 @@ $exploreCards = [
 ];
 
 $footerCols = [
-    'Help Tabs' => [['Process Overview', '#process'], ['Requirements Check', '#requirements'], ['Adoption Fees', '#fees'], ['Adoption FAQ', '#faq'], ['Online Application', '#next-steps']],
-    'Resources' => [['Pet Care Guides', '#'], ['Foster Program', '#'], ['Volunteer Network', '#'], ['Donate to Us', '#'], ['Post-Adoption Support', '#']],
+    'Help Tabs' => [
+        ['Process Overview', 'Html/Adoption_process.html'],
+        ['Requirements Check', 'php/requirements.php'],
+        ['Adoption Fees', 'Html/Adoption_process.html#fees'],
+        ['Adoption FAQ', 'Html/Adoption_process.html#faq'],
+        ['Online Application', 'Adoption_process_form.php'],
+    ],
+    'Resources' => [
+        ['Pet Care Guides', 'Html/Adoption_process.html#faq'],
+        ['Foster Program', 'Html/about_us.html'],
+        ['Volunteer Network', 'Html/about_us.html'],
+        ['Donate to Us', 'Html/donation.html'],
+        ['Post-Adoption Support', 'mailto:support@adoptly.org'],
+    ],
 ];
 
 $socials = ['Facebook' => 'f', 'Twitter' => 't', 'Instagram' => 'in', 'LinkedIn' => 'li', 'YouTube' => 'yt'];

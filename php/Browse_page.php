@@ -79,6 +79,10 @@ function getAvailablePetImagePaths() {
     return $availablePetImagePaths;
 }
 
+if (defined('ADOPTLY_PET_DATA_ONLY') && ADOPTLY_PET_DATA_ONLY === true) {
+    return;
+}
+
 // API endpoint requested by Browse_page.html.
 if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
     $availableImages = getAvailablePetImagePaths();

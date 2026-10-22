@@ -530,8 +530,8 @@ unset($link);
 <ul class="space-y-2">
 <li><a class="hover:text-white transition-colors" href="../Html/Browse_page.html">Browse Pets</a></li>
 <li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html">Adoption Process</a></li>
-<li><a class="hover:text-white transition-colors" href="../Donation.php">Success Stories</a></li>
-<li><a class="hover:text-white transition-colors" href="../About_us.php">About Us</a></li>
+<li><a class="hover:text-white transition-colors" href="../Html/donation.html">Success Stories</a></li>
+<li><a class="hover:text-white transition-colors" href="../Html/about_us.html">About Us</a></li>
 </ul>
 </div>
 <!-- Column 2: Resources -->
@@ -540,7 +540,7 @@ unset($link);
 <ul class="space-y-2">
 <li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html#faq">FAQ</a></li>
 <li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html#faq">Pet Care Tips</a></li>
-<li><a class="hover:text-white transition-colors" href="../About_us.php">Volunteer</a></li>
+<li><a class="hover:text-white transition-colors" href="../Html/about_us.html">Volunteer</a></li>
 <li><a class="hover:text-white transition-colors" href="mailto:support@adoptly.org">Support Center</a></li>
 </ul>
 </div>

@@ -1,5 +1,6 @@
 <?php
 session_start();
+require_once dirname(__DIR__) . '/adoption_flow.php';
 
 $popupType = '';
 $popupTitle = '';
@@ -24,9 +25,23 @@ if (!empty($_SESSION['loggedInUser'])) {
     } else {
         $_SESSION['loggedInUser'] = strtolower($email);
         if (isset($_POST['full_name'])) {
+            $password = (string)($_POST['password'] ?? '');
+            if ($password !== '') {
+                $_SESSION['account_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+                $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
+            } else {
+                unset($_SESSION['account_password_hash'], $_SESSION['account_password_strength']);
+            }
             $_SESSION['full_name'] = $fullName;
             header('Location: ../Welcome_page.php');
             exit;
+        }
+        $password = (string)($_POST['password'] ?? '');
+        if ($password !== '') {
+            $_SESSION['account_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+            $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
+        } else {
+            unset($_SESSION['account_password_hash'], $_SESSION['account_password_strength']);
         }
         $popupType = 'success';
         $popupTitle = 'Login Successful';

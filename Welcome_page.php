@@ -3,7 +3,14 @@ $pageTitle = 'Adoptly - Welcome Page';
 if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
+require_once __DIR__ . '/adoption_flow.php';
+$profileStrength = adoption_flow_overall_percent();
+$completedProfileStages = count(array_filter(
+  ['profile', 'adoption', 'household', 'security', 'requirements'],
+  static fn(string $step): bool => adoption_flow_percent($step) === 100
+));
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
+$isLoggedIn = trim((string)($_SESSION['loggedInUser'] ?? '')) !== '';
 $displayName = $fullName !== '' ? $fullName : 'New Adopter';
 $nameParts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 $initials = '';
@@ -12,6 +19,11 @@ foreach (array_slice($nameParts, 0, 2) as $part) {
 }
 $initials = $initials !== '' ? $initials : 'NA';
 $escapedDisplayName = htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8');
+$profilePhoto = (string)($_SESSION['profile_photo'] ?? '');
+if ($profilePhoto !== '' && !is_file(__DIR__ . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $profilePhoto))) {
+  $profilePhoto = '';
+}
+$escapedProfilePhoto = htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8');
 
 // 🖼️ ILAGAY DITO ANG IMAGE URL NG BAWAT PET
 $petImages = [
@@ -23,8 +35,8 @@ $petImages = [
 
 // Footer columns (same content as the Adoption Process page)
 $footerCols = [
-  'Help Tabs' => [['Process Overview', '#process'], ['Requirements Check', '#requirements'], ['Adoption Fees', '#fees'], ['Adoption FAQ', '#faq'], ['Online Application', '#next-steps']],
-  'Resources' => [['Pet Care Guides', '#'], ['Foster Program', '#'], ['Volunteer Network', '#'], ['Donate to Us', '#'], ['Post-Adoption Support', '#']],
+  'Help Tabs' => [['Process Overview', 'Html/Adoption_process.html#process'], ['Requirements Check', 'Html/Adoption_process.html#requirements'], ['Adoption Fees', 'Html/Adoption_process.html#fees'], ['Adoption FAQ', 'Html/Adoption_process.html#faq'], ['Online Application', 'Html/Adoption_process.html#next-steps']],
+  'Resources' => [['Pet Care Guides', 'Html/Adoption_process.html#faq'], ['Foster Program', 'Html/about_us.html#what-is-adoptly'], ['Volunteer Network', 'Html/about_us.html#what-is-adoptly'], ['Donate to Us', 'Html/donation.html'], ['Post-Adoption Support', 'Html/Adoption_process.html#faq']],
 ];
 ?>
 
@@ -67,7 +79,7 @@ $footerCols = [
   }
 </script>
 <!-- Custom CSS -->
-<link rel="stylesheet" href="style3.css"/>
+<link rel="stylesheet" href="Css/style3.css"/>
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -76,22 +88,23 @@ $footerCols = [
 <div class="max-w-[1440px] mx-auto px-8 h-20 flex items-center justify-between">
 <div class="flex items-center gap-2">
 <!-- Logo (same image/size as the Adoption Process page) -->
-<a class="block" href="#"><img src="photos/logoNav.png" alt="Adoptly" class="h-11 max-sm:h-9 w-auto"></a>
+<a class="block" href="Welcome_page.php"><img src="photos/logoNav.png" alt="Adoptly" class="h-11 max-sm:h-9 w-auto"></a>
 </div>
 <nav class="hidden md:flex items-center space-x-9 text-[15px] font-medium text-[#4A4A4A]">
 <a class="hover:text-brand-coral transition-colors" href="Html/Browse_page.html">Browse Pets</a>
 <a class="hover:text-brand-coral transition-colors" href="Html/Adoption_process.html">Adoption Process</a>
-<a class="hover:text-brand-coral transition-colors" href="#">Donate</a>
-<a class="hover:text-brand-coral transition-colors" href="#">About</a>
+<a class="hover:text-brand-coral transition-colors" href="Html/donation.html">Donate</a>
+<a class="hover:text-brand-coral transition-colors" href="Html/about_us.html">About</a>
 </nav>
-<div class="flex items-center space-x-6">
+<div class="flex h-full shrink-0 items-center gap-4">
 <!-- Heart icon (same style as the Adoption Process navigation) -->
-<a class="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#FFE1DD] text-[#E05A4F] text-base leading-none hover:bg-[#E05A4F] hover:text-white transition-colors" href="Html/heart.html" title="Saved Animals" aria-label="Favorites">
+<a class="relative inline-flex h-10 w-10 shrink-0 self-center items-center justify-center rounded-full bg-[#FFE1DD] text-[#E05A4F] text-base leading-none hover:bg-[#E05A4F] hover:text-white transition-colors" href="Html/heart.html" title="Saved Animals" aria-label="Favorites">
 <span>❤</span>
 </a>
-<div class="h-8 w-[1px] bg-gray-200"></div>
-<div class="flex items-center gap-3 cursor-pointer group">
-<div class="w-10 h-10 rounded-full bg-brand-coral-light border border-brand-coral/30 flex items-center justify-center text-brand-coral font-bold text-sm tracking-wide"><?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?></div>
+<?php if ($isLoggedIn): ?>
+<div class="h-8 w-px bg-gray-200" aria-hidden="true"></div>
+<a href="Resume_profile.php" class="flex h-10 items-center gap-3 text-left group" aria-label="Open adopter profile">
+<div class="w-10 h-10 rounded-full bg-brand-coral-light border border-brand-coral/30 flex items-center justify-center text-brand-coral font-bold text-sm tracking-wide overflow-hidden"><?php if ($profilePhoto !== ''): ?><img src="<?= $escapedProfilePhoto ?>" alt="<?= $escapedDisplayName ?> profile photo" class="w-full h-full object-cover"><?php else: ?><?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?><?php endif; ?></div>
 <div class="text-left hidden sm:block">
 <div class="text-sm font-semibold text-gray-900 group-hover:text-brand-coral transition-colors flex items-center gap-1">
 <?= $escapedDisplayName ?>
@@ -101,7 +114,11 @@ $footerCols = [
 </div>
 <div class="text-[11px] font-medium text-gray-500">New Adopter</div>
 </div>
-</div>
+</a>
+<?php else: ?>
+<a class="inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-brand-coral" href="Html/log_in.html">Login</a>
+<a class="inline-flex h-10 items-center rounded-full bg-brand-coral px-5 text-xs font-bold text-white hover:bg-brand-coral-hover" href="Html/sign_in.html">Sign in</a>
+<?php endif; ?>
 </div>
 </div>
 </header>
@@ -138,7 +155,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <h2 class="text-2xl font-bold text-gray-900">Your Adoption Readiness</h2>
 <p class="text-sm text-gray-500 mt-1">Step-by-step guidance to prepare you for your first pet match</p>
 </div>
-<div class="text-xs font-semibold text-brand-coral uppercase tracking-wider mt-2 sm:mt-0">PROFILE SETUP IN PROGRESS</div>
+<div class="text-xs font-semibold text-brand-coral uppercase tracking-wider mt-2 sm:mt-0"><?= $profileStrength === 100 ? 'PROFILE SETUP COMPLETE' : $completedProfileStages . ' OF 5 STAGES COMPLETE' ?></div>
 </div>
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
 
@@ -150,10 +167,10 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </div>
 <h3 class="text-lg font-bold text-gray-900 mb-1">Complete Adopter Profile</h3>
-<p class="text-xs text-gray-500 mb-4 leading-relaxed">Home type, yard status, family dynamics &amp; lifestyle preferences.</p>
+<p class="text-xs text-gray-500 mb-4 leading-relaxed">Track your progress from personal information through document requirements.</p>
 <div class="space-y-1.5 mb-6">
-<div class="flex justify-between text-xs font-semibold"><span class="text-gray-600">Profile Strength</span><span class="text-brand-coral">25%</span></div>
-<div class="w-full bg-gray-100 rounded-full h-2 overflow-hidden"><div class="bg-brand-coral h-2 rounded-full w-1/4"></div></div>
+<div class="flex justify-between text-xs font-semibold"><span class="text-gray-600">Profile Strength</span><span class="text-brand-coral"><?= $profileStrength ?>%</span></div>
+<div class="w-full bg-gray-100 rounded-full h-2 overflow-hidden" role="progressbar" aria-label="Overall adopter profile progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $profileStrength ?>"><div class="bg-brand-coral h-2 rounded-full" style="width: <?= $profileStrength ?>%"></div></div>
 </div>
 </div>
 <a class="w-full py-2.5 px-4 bg-brand-coral hover:bg-brand-coral-hover text-white text-center font-medium rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5 shadow-sm" href="Resume_profile.php"><span>Resume Profile</span><span>→</span></a>
@@ -208,7 +225,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <h2 class="text-2xl font-bold text-gray-900">Pets Looking for a Loving Home</h2>
 <p class="text-sm text-gray-500 mt-1">Handpicked companions from verified shelters near Austin, TX</p>
 </div>
-<a class="text-sm font-semibold text-brand-coral hover:underline flex items-center gap-1 mt-2 sm:mt-0" href="#"><span>View All 14,200+ Pets</span><span>→</span></a>
+<a class="text-sm font-semibold text-brand-coral hover:underline flex items-center gap-1 mt-2 sm:mt-0" href="Html/Browse_page.html"><span>View All 14,200+ Pets</span><span>→</span></a>
 </div>
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
 
@@ -385,7 +402,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12">
 
 <div>
-<a class="inline-block mb-4" href="#"><img src="footer logo.png" alt="Adoptly" class="h-9 w-auto"></a>
+<a class="inline-block mb-4" href="Welcome_page.php"><img src="photos/logoNav.png" alt="Adoptly" class="h-9 w-auto"></a>
 <p class="text-xs text-white/60 leading-relaxed max-w-[300px]">Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
 </div>
 
@@ -406,7 +423,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org">support@adoptly.org</a></li>
 <li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="tel:+15550192834">(555) 019-2834</a></li>
 <li class="text-xs text-white/60">Hours: 9am - 6pm EST</li>
-<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="#">Media Directory</a></li>
+<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Media%20inquiry">Media inquiries</a></li>
 </ul>
 </div>
 
@@ -414,9 +431,9 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-6">
 <p class="text-xs text-white/50">© <?= date('Y') ?> Adoptly Pet Adoption Organization. All rights reserved.</p>
 <div class="flex gap-4 text-xs text-white/50">
-<a class="hover:text-brand-coral transition-colors" href="#">Privacy Policy</a>
-<a class="hover:text-brand-coral transition-colors" href="#">Terms of Service</a>
-<a class="hover:text-brand-coral transition-colors" href="#">Accessibility</a>
+<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Privacy%20policy">Privacy questions</a>
+<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Terms%20of%20service">Terms questions</a>
+<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Accessibility">Accessibility</a>
 </div>
 </div>
 </div>

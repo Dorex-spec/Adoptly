@@ -8,8 +8,8 @@ if (!function_exists('e')) {
 $navLinks = [
     ['label' => 'Browse Pets',      'href' => 'Html/Browse_page.html', 'active' => false],
     ['label' => 'Adoption Process', 'href' => 'Html/Adoption_process.html', 'active' => false],
-    ['label' => 'Donate',           'href' => 'Donation.php', 'active' => false],
-    ['label' => 'About',            'href' => 'About_us.php', 'active' => false],
+    ['label' => 'Donate',           'href' => 'Html/donation.html', 'active' => false],
+    ['label' => 'About',            'href' => 'Html/about_us.html', 'active' => false],
 ];
 
 // No dummy applicant data: every field starts empty.
@@ -155,13 +155,13 @@ $footerCols = [
     'Quick Links' => [
         ['Browse Pets', 'Html/Browse_page.html'],
         ['Adoption Process', 'Html/Adoption_process.html'],
-        ['Success Stories', 'Donation.php'],
-        ['About Us', 'About_us.php'],
+        ['Success Stories', 'Html/donation.html'],
+        ['About Us', 'Html/about_us.html'],
     ],
     'Resources'   => [
         ['FAQ', 'Html/Adoption_process.html#faq'],
         ['Pet Care Tips', 'Html/Adoption_process.html#faq'],
-        ['Volunteer', 'About_us.php'],
+        ['Volunteer', 'Html/about_us.html'],
         ['Support Center', 'mailto:support@adoptly.org'],
     ],
 ];

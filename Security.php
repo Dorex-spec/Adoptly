@@ -12,6 +12,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
         echo json_encode(['error' => 'Enter a valid backup email address or leave it blank.']);
         exit;
     }
+
+    $currentPassword = (string)($_POST['current_password'] ?? '');
+    $newPassword = (string)($_POST['new_password'] ?? '');
+    $confirmPassword = (string)($_POST['confirm_password'] ?? '');
+    $passwordChangeRequested = $currentPassword !== '' || $newPassword !== '' || $confirmPassword !== '';
+
+    if ($passwordChangeRequested) {
+        $passwordHash = (string)($_SESSION['account_password_hash'] ?? '');
+        if ($currentPassword === '' || $newPassword === '' || $confirmPassword === '') {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'To change your password, enter your current password, a new password, and confirm the new password.']);
+            exit;
+        }
+        if ($passwordHash === '' || !password_verify($currentPassword, $passwordHash)) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'The current password could not be verified. Sign in again before changing it.']);
+            exit;
+        }
+        if ($newPassword !== $confirmPassword) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'The new password and confirmation do not match.']);
+            exit;
+        }
+
+        $passwordStrength = adoption_flow_password_strength($newPassword);
+        if ($passwordStrength !== 100) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'The new password must meet all four strength requirements.']);
+            exit;
+        }
+        if (password_verify($newPassword, $passwordHash)) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Your new password must be different from your current password.']);
+            exit;
+        }
+
+        $_SESSION['account_password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
+        $_SESSION['account_password_strength'] = $passwordStrength;
+    }
+
     $_SESSION['security_settings'] = [
         'complete' => true,
         'backup_email' => $backupEmail,
@@ -23,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
 }
 
 $securityPercent = adoption_flow_percent('security');
+$securityPasswordKnown = isset($_SESSION['account_password_strength']);
 $securitySettings = is_array($_SESSION['security_settings'] ?? null) ? $_SESSION['security_settings'] : [];
 $fullName = trim($user['first'] . ' ' . $user['last']);
 ?>
@@ -144,30 +190,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 <body class="min-h-screen flex flex-col bg-[#FCF9F8] text-[#2D2D2D]">
 
 
-    <!-- =========================================================
-     HEADER
-     ========================================================= -->
-
-    <header class="bg-white border-b border-warmBorder sticky top-0 z-50">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between min-h-20 gap-4">
-            <a class="flex items-center shrink-0" href="Welcome_page.php"><img src="photos/logoNav.png" alt="Adoptly" class="h-10 w-auto"></a>
-            <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-gray-700" aria-label="Main navigation">
-                <?php foreach ($navLinks as $link): ?>
-                    <a class="hover:text-coral-500 transition-colors" href="<?= e($link['href']) ?>"><?= e($link['label']) ?></a>
-                <?php endforeach; ?>
-            </nav>
-            <div class="flex items-center gap-4">
-                <a class="fav" href="Html/heart.html" aria-label="View Saved Pets">♡</a>
-                <div class="flex items-center gap-3 pl-2 border-l border-warmBorder">
-                    <span class="w-10 h-10 rounded-full bg-coral-100 text-coral-600 font-semibold flex items-center justify-center text-sm"<?= $user['photo'] !== '' ? ' style="background-image:url(&quot;' . e($user['photo']) . '&quot;);background-size:cover;background-position:center"' : '' ?>><?= $user['photo'] === '' ? e($user['initials'] !== '' ? $user['initials'] : '👤') : '' ?></span>
-                    <span class="hidden lg:flex flex-col text-left text-xs">
-                        <strong class="font-semibold text-gray-900 leading-tight"><?= e($fullName !== '' ? $fullName : 'New Applicant') ?></strong>
-                        <small class="text-emerald-600 font-medium"><?= e($user['role']) ?></small>
-                    </span>
-                </div>
-            </div>
-        </div>
-    </header>
+    <div id="navbar-placeholder"
+        data-user-name="<?= e($fullName !== '' ? $fullName : 'New Applicant') ?>"
+        data-user-initials="<?= e($user['initials'] !== '' ? $user['initials'] : 'NA') ?>"
+        data-user-photo="<?= e($user['photo']) ?>"
+        data-user-role="<?= e($user['role']) ?>"></div>
 
 
     <!-- =========================================================
@@ -177,7 +204,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
     <main class="flex-grow max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
 
         <?php if (isset($_GET['blocked'])): ?>
-            <div role="alert" class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Complete and save Security Settings before continuing to document requirements.</div>
+            <div role="alert" class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Complete your household information before continuing to security settings.</div>
         <?php endif; ?>
 
         <!-- PAGE BANNER -->
@@ -205,9 +232,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
                     <p class="text-sm text-gray-600 leading-relaxed">
-                        Manage your password, two-factor authentication,
-                        and account recovery options to keep your adoption
-                        records and sensitive data safe.
+                        Your password strength is based on the password used when you signed in. Changing it here is optional.
                     </p>
 
                 </div>
@@ -241,13 +266,13 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </span>
 
                                 <span class="text-xs font-bold text-emerald-700">
-                                    <?= $securityPercent ?>% Configured
+                                    <?= $securityPercent ?>% Password Strength
                                 </span>
 
                             </div>
 
 
-                            <div class="w-full bg-emerald-200 h-2 rounded-full mt-2 overflow-hidden">
+                            <div class="w-full bg-emerald-200 h-2 rounded-full mt-2 overflow-hidden" role="progressbar" aria-label="Signed-in password strength" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $securityPercent ?>">
 
                                 <div class="bg-emerald-500 h-full rounded-full" style="width:<?= $securityPercent ?>%;"></div>
 
@@ -255,7 +280,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
                             <p class="text-[11px] text-gray-500 mt-1.5">
-                                <?= $securityPercent === 100 ? 'Your security settings have been saved.' : 'Optional for now. You can continue without configuring security.' ?>
+                                <?= $securityPasswordKnown ? 'Based on the password used when you signed in.' : 'Password strength is unavailable. Sign in again to check it.' ?>
                             </p>
 
                         </div>
@@ -584,15 +609,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
                             <span class="text-xs text-gray-400 font-medium">
-                                * Mandatory fields
+                                Password changes are optional
                             </span>
 
                         </div>
 
 
                         <p class="text-xs sm:text-sm text-gray-500 mt-1">
-                            Manage your password and account recovery
-                            options to keep your account safe.
+                        Your strength score reflects the password used when you signed in. Change it below only if you want to.
                         </p>
 
                     </div>
@@ -974,9 +998,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
                             <span>
-                                All sensitive credentials are protected
-                                with 256-bit encryption and never stored
-                                in plain text.
+                                Passwords are never kept in plain text; a hash is held only in your current session.
                             </span>
 
                         </div>
@@ -984,17 +1006,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                         <div class="flex items-center gap-4 w-full sm:w-auto justify-end">
 
-                            <a
-                                class="text-xs sm:text-sm font-semibold text-coral-600 hover:text-coral-700 px-3 py-2 transition-colors"
-                                href="php/requirements.php">
-                                Skip security for now
-                            </a>
-
-                            <button id="cancelButton"
+                            <a id="cancelButton"
                                 class="text-xs sm:text-sm font-semibold text-gray-500 hover:text-gray-800 px-3 py-2 transition-colors"
-                                type="button">
+                                href="Household.php">
                                 Cancel
-                            </button>
+                            </a>
 
 
                             <button
@@ -1002,7 +1018,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 type="submit">
 
                                 <span>
-                                    Update Security Settings
+                                    Save &amp; Update Security Settings
                                 </span>
 
                                 <span class="text-base font-normal">
@@ -1022,6 +1038,9 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
         </div>
 
     </main>
+
+    <div id="footer-placeholder"></div>
+    <script src="Js/Components.js"></script>
 
     <!-- =========================================================
      JAVASCRIPT – fully functional
@@ -1076,7 +1095,6 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
         const verificationStatus = document.getElementById('verificationStatus');
         const verificationMessage = document.getElementById('verificationMessage');
         const securityForm = document.getElementById('securityForm');
-        const cancelButton = document.getElementById('cancelButton');
 
 
 
@@ -1236,26 +1254,12 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
         /* =========================================================
-           DEMO CURRENT PASSWORD (localStorage)
-           ========================================================= */
-
-        const defaultDemoPassword = 'currentpassword123';
-        if (!localStorage.getItem('adoptlyPassword')) {
-            localStorage.setItem('adoptlyPassword', defaultDemoPassword);
-        }
-
-
-
-        /* =========================================================
            ACCOUNT RECOVERY – restore previous state
            ========================================================= */
 
         let verificationTimer = null;
 
-        const savedEmail = localStorage.getItem('adoptlyBackupEmail');
-        if (savedEmail && backupEmail) {
-            backupEmail.value = savedEmail;
-        }
+        const savedEmail = backupEmail ? backupEmail.value : '';
 
         // Restore verification status if previously sent
         if (localStorage.getItem('adoptlyVerificationSent') === 'true') {
@@ -1355,7 +1359,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
             securityForm.addEventListener('submit', async function (event) {
                 event.preventDefault();
 
-                const current = currentPassword.value.trim();
+                const current = currentPassword.value;
                 const newPass = newPassword.value;
                 const confirmPass = confirmPassword.value;
                 const recoveryEmail = backupEmail.value.trim();
@@ -1365,13 +1369,6 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                     if (!current || !newPass || !confirmPass) {
                         alert('To change your password, enter your current password, a new password, and confirm the new password.');
                         (!current ? currentPassword : !newPass ? newPassword : confirmPassword).focus();
-                        return;
-                    }
-
-                    const storedPassword = localStorage.getItem('adoptlyPassword');
-                    if (current !== storedPassword) {
-                        alert('Current password is incorrect.');
-                        currentPassword.focus();
                         return;
                     }
 
@@ -1395,7 +1392,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                 }
 
                 if (recoveryEmail && !isValidEmail(recoveryEmail)) {
-7                    alert('Enter a valid backup email address to continue.');
+                    alert('Enter a valid backup email address to continue.');
                     backupEmail.focus();
                     return;
                 }
@@ -1404,7 +1401,13 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                     const response = await fetch('Security.php', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body: new URLSearchParams({ security_complete: '1', backup_email: recoveryEmail })
+                        body: new URLSearchParams({
+                            security_complete: '1',
+                            backup_email: recoveryEmail,
+                            current_password: current,
+                            new_password: newPass,
+                            confirm_password: confirmPass
+                        })
                     });
                     const result = await response.json();
                     if (!response.ok) throw new Error(result.error || 'Could not save security settings.');
@@ -1413,11 +1416,6 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                     return;
                 }
 
-                if (passwordChangeRequested) {
-                    localStorage.setItem('adoptlyPassword', newPass);
-                }
-                localStorage.setItem('adoptlyBackupEmail', recoveryEmail);
-
                 // Clear password fields
                 currentPassword.value = '';
                 newPassword.value = '';
@@ -1425,22 +1423,6 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                 updatePasswordStrength();
                 updatePasswordMatch();
                 window.location.href = 'php/requirements.php';
-            });
-        }
-
-
-
-        /* =========================================================
-           CANCEL
-           ========================================================= */
-
-        if (cancelButton) {
-            cancelButton.addEventListener('click', function () {
-                currentPassword.value = '';
-                newPassword.value = '';
-                confirmPassword.value = '';
-                updatePasswordStrength();
-                updatePasswordMatch();
             });
         }
 

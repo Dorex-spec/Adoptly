@@ -188,7 +188,7 @@ tailwind.config = {
           <div class="relative flex-1">
             <input id="petSearchInput" class="w-full rounded-2xl border-gray-200 bg-white text-xs py-3 px-4 focus:ring-1 focus:ring-brand focus:border-brand placeholder-gray-400 shadow-sm" placeholder="Search by name or keyword..." type="text">
           </div>
-          <button aria-label="Search" class="bg-brand text-white w-10 h-10 rounded-xl flex items-center justify-center hover:bg-brand-hover transition-colors flex-shrink-0 shadow-sm">
+          <button id="searchPetsButton" type="button" aria-label="Search" class="bg-brand text-white w-10 h-10 rounded-xl flex items-center justify-center hover:bg-brand-hover transition-colors flex-shrink-0 shadow-sm">
             <i class="fa-solid fa-magnifying-glass text-sm"></i>
           </button>
         </div>
@@ -209,7 +209,9 @@ tailwind.config = {
       </div>
 
       <div id="noResultsMsg" class="hidden py-12 text-center text-gray-500 text-sm" role="status" aria-live="polite">
-        No available pets.
+        <p class="font-semibold text-gray-700">No pets for adoption match the selected filters.</p>
+        <p id="noResultsDetails" class="mt-2"></p>
+        <button id="clearPetFilters" type="button" class="mt-4 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover">Clear filters</button>
       </div>
       <div id="petsLoadError" class="hidden py-12 text-center text-red-600 text-sm" role="alert">
         Pets could not be loaded. Please try again later.
@@ -241,6 +243,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const filterType = document.getElementById('filterType');
   const filterBreed = document.getElementById('filterBreed');
   const filterLocation = document.getElementById('filterLocation');
+  const searchButton = document.getElementById('searchPetsButton');
+  const clearFiltersButton = document.getElementById('clearPetFilters');
   const petsGrid = document.getElementById('petsGrid');
   let petCards = [];
   let originalOrder = [];
@@ -273,6 +277,11 @@ document.addEventListener('DOMContentLoaded', () => {
       article.className = 'pet-card bg-white rounded-3xl overflow-hidden shadow-sm border border-[#F3EBE7] flex flex-col';
       article.setAttribute('data-type', pet.type);
       article.setAttribute('data-image-path', pet.img);
+      article.setAttribute('data-age', pet.age || '');
+      article.setAttribute('data-gender', pet.gender || '');
+      article.setAttribute('data-size', pet.size || '');
+      article.setAttribute('data-color', pet.color || '');
+      article.setAttribute('data-good-with', Array.isArray(pet.goodWith) ? pet.goodWith.join('|') : '');
       article.setAttribute('data-generated', 'true');
 
       article.innerHTML = `
@@ -307,8 +316,8 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
           <div class="flex items-center gap-2 pt-1">
-            <a href="../Pet_details.php" class="flex-1 bg-brand text-white font-medium py-2 px-3 rounded-full hover:bg-brand-hover transition-colors shadow-sm text-center">Adopt Me</a>
-            <a href="../Pet_details.php" class="flex items-center justify-center gap-1.5 px-3 py-2 text-brand font-medium hover:bg-brand-light rounded-full transition-colors">
+            <a href="../Pet_details.php?pet=${encodeURIComponent(pet.name)}" class="flex-1 bg-brand text-white font-medium py-2 px-3 rounded-full hover:bg-brand-hover transition-colors shadow-sm text-center">Adopt Me</a>
+            <a href="../Pet_details.php?pet=${encodeURIComponent(pet.name)}" class="flex items-center justify-center gap-1.5 px-3 py-2 text-brand font-medium hover:bg-brand-light rounded-full transition-colors">
               <i class="fa-solid fa-info-circle text-xs"></i>
               <span>More About Me</span>
             </a>
@@ -387,19 +396,35 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedType = filterType ? filterType.value.toLowerCase() : 'all';
     const selectedBreed = filterBreed ? filterBreed.value.toLowerCase() : 'all';
     const locationQuery = filterLocation ? filterLocation.value.toLowerCase().trim() : '';
+    const selectedAge = document.querySelector('input[name="ageFilter"]:checked')?.value.toLowerCase() || '';
+    const selectedSize = document.querySelector('input[name="sizeFilter"]:checked')?.value.toLowerCase() || '';
+    const selectedGender = document.querySelector('input[name="genderFilter"]:checked')?.value.toLowerCase() || '';
+    const selectedColor = document.querySelector('input[name="colorFilter"]:checked')?.value.toLowerCase() || '';
+    const selectedGoodWith = document.querySelector('input[name="goodWithFilter"]:checked')?.value.toLowerCase() || 'all';
 
     petCards.forEach(card => {
       const fullText = card.textContent.toLowerCase();
-      const petType = (card.getAttribute('data-type') || '').toLowerCase();
+      const petType = (card.dataset.type || '').toLowerCase();
       const petBreed = (card.querySelector('.breed-text')?.textContent || '').toLowerCase();
       const petLocation = (card.querySelector('.location-text')?.textContent || '').toLowerCase();
+      const petAge = (card.dataset.age || '').toLowerCase();
+      const petSize = (card.dataset.size || '').toLowerCase();
+      const petGender = (card.dataset.gender || '').toLowerCase();
+      const petColor = (card.dataset.color || '').toLowerCase();
+      const petGoodWith = (card.dataset.goodWith || '').toLowerCase().split('|').filter(Boolean);
 
       const matchesSearch = !query || fullText.includes(query);
       const matchesType = selectedType === 'all' || petType === selectedType;
       const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed;
       const matchesLocation = !locationQuery || petLocation.includes(locationQuery);
+      const matchesAge = !selectedAge || petAge === selectedAge;
+      const matchesSize = !selectedSize || petSize === selectedSize;
+      const matchesGender = !selectedGender || petGender === selectedGender;
+      const matchesColor = !selectedColor || petColor === selectedColor;
+      const matchesGoodWith = selectedGoodWith === 'all' || petGoodWith.includes(selectedGoodWith);
 
-      const isVisible = matchesSearch && matchesType && matchesBreed && matchesLocation;
+      const isVisible = matchesSearch && matchesType && matchesBreed && matchesLocation
+        && matchesAge && matchesSize && matchesGender && matchesColor && matchesGoodWith;
       card.dataset.visible = isVisible ? 'true' : 'false';
     });
 
@@ -408,6 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (searchInput) searchInput.addEventListener('input', filterPets);
+  if (searchButton) searchButton.addEventListener('click', filterPets);
   if (filterType) {
     filterType.addEventListener('change', () => {
       updateBreedOptions();
@@ -416,6 +442,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (filterBreed) filterBreed.addEventListener('change', filterPets);
   if (filterLocation) filterLocation.addEventListener('input', filterPets);
+  document.querySelectorAll('input[name="ageFilter"], input[name="sizeFilter"], input[name="genderFilter"], input[name="colorFilter"], input[name="goodWithFilter"]')
+    .forEach(input => input.addEventListener('change', filterPets));
+
+  if (clearFiltersButton) {
+    clearFiltersButton.addEventListener('click', () => {
+      if (searchInput) searchInput.value = '';
+      if (filterType) filterType.value = 'All';
+      if (filterLocation) filterLocation.value = '';
+      document.querySelectorAll('input[name="ageFilter"], input[name="sizeFilter"], input[name="genderFilter"], input[name="colorFilter"]')
+        .forEach(input => { input.checked = false; });
+      const allGoodWith = document.querySelector('input[name="goodWithFilter"][value="all"]');
+      if (allGoodWith) allGoodWith.checked = true;
+      updateBreedOptions();
+      filterPets();
+    });
+  }
 
   document.querySelectorAll('.filter-header').forEach(header => {
     header.addEventListener('click', () => {
@@ -477,8 +519,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextBtn = document.querySelector('[aria-label="Next Page"]');
 
     const visibleCards = petCards.filter(card => card.dataset.visible !== 'false');
-    const totalPages = Math.ceil(visibleCards.length / itemsPerPage) || 1;
-    currentPage = Math.min(Math.max(page, 1), totalPages);
+    const totalPages = Math.ceil(visibleCards.length / itemsPerPage);
+    const pageCount = totalPages || 1;
+    currentPage = Math.min(Math.max(page, 1), pageCount);
 
     pageNumbers.replaceChildren();
     for (let i = 1; i <= totalPages; i++) {
@@ -497,8 +540,35 @@ document.addEventListener('DOMContentLoaded', () => {
     visibleCards.slice(start, start + itemsPerPage).forEach(card => card.classList.remove('hidden'));
 
     if (noResultsMsg) noResultsMsg.classList.toggle('hidden', visibleCards.length > 0);
+    const noResultsDetails = document.getElementById('noResultsDetails');
+    if (noResultsDetails) {
+      const activeFilters = [];
+      const selectedType = filterType?.value;
+      const selectedBreed = filterBreed?.value;
+      const selectedAge = document.querySelector('input[name="ageFilter"]:checked');
+      const selectedSize = document.querySelector('input[name="sizeFilter"]:checked');
+      const selectedGender = document.querySelector('input[name="genderFilter"]:checked');
+      const selectedColor = document.querySelector('input[name="colorFilter"]:checked');
+      const selectedGoodWith = document.querySelector('input[name="goodWithFilter"]:checked');
+      if (selectedType && selectedType !== 'All') activeFilters.push(selectedType);
+      if (selectedBreed && selectedBreed !== 'All') activeFilters.push(selectedBreed);
+      if (filterLocation?.value.trim()) activeFilters.push(`location: ${filterLocation.value.trim()}`);
+      if (selectedAge) activeFilters.push(`age: ${selectedAge.parentElement.textContent.trim()}`);
+      if (selectedSize) activeFilters.push(`size: ${selectedSize.parentElement.textContent.trim()}`);
+      if (selectedGender) activeFilters.push(`gender: ${selectedGender.parentElement.textContent.trim()}`);
+      if (selectedColor) activeFilters.push(`color: ${selectedColor.parentElement.textContent.trim()}`);
+      if (selectedGoodWith && selectedGoodWith.value !== 'all') {
+        activeFilters.push(`good with: ${selectedGoodWith.parentElement.textContent.trim()}`);
+      }
+      if (searchInput?.value.trim()) activeFilters.push(`search: ${searchInput.value.trim()}`);
+      noResultsDetails.textContent = activeFilters.length
+        ? `No pets match: ${activeFilters.join(', ')}. Some listings may not include every detail.`
+        : 'There are currently no pets listed for adoption.';
+    }
     if (prevBtn) prevBtn.disabled = currentPage === 1;
-    if (nextBtn) nextBtn.disabled = currentPage === totalPages;
+    if (nextBtn) nextBtn.disabled = currentPage === pageCount;
+    const pagination = pageNumbers.parentElement;
+    if (pagination) pagination.classList.toggle('hidden', visibleCards.length === 0);
   }
 
   document.querySelector('[aria-label="Previous Page"]')?.addEventListener('click', () => {

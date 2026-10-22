@@ -4,9 +4,9 @@ declare(strict_types=1);
 // Navigation Links
 $navLinks = [
   ['Browse Pets', '../Html/Browse_page.html'],
-  ['Adoption Process', 'Adoption_process.php'],
-  ['Donate', 'Donation.php'],
-  ['About', 'About_us.php'],
+  ['Adoption Process', '../Html/Adoption_process.html'],
+  ['Donate', '../Html/donation.html'],
+  ['About', '../Html/about_us.html'],
 ];
 $activePage = 'Adoption Process';
 

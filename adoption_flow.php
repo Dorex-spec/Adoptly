@@ -7,11 +7,14 @@ if (session_status() === PHP_SESSION_NONE) {
 
 function adoption_flow_percent(string $step): int
 {
+    if ($step === 'security') {
+        return max(0, min(100, (int)($_SESSION['account_password_strength'] ?? 0)));
+    }
+
     $data = match ($step) {
         'profile' => $_SESSION['adopter_profile_draft'] ?? ($_SESSION['adopter_profile'] ?? []),
         'adoption' => $_SESSION['adoption_information'] ?? [],
         'household' => $_SESSION['household_information'] ?? [],
-        'security' => $_SESSION['security_settings'] ?? [],
         'requirements' => $_SESSION['adoption_documents'] ?? [],
         default => [],
     };
@@ -28,7 +31,6 @@ function adoption_flow_percent(string $step): int
         'household' => [
             'residence_type', 'residence_ownership', 'residents', 'household_agreement', 'allergies',
         ],
-        'security' => ['complete'],
         'requirements' => ['government_id', 'income_proof', 'home_photos'],
         default => [],
     };
@@ -51,8 +53,6 @@ function adoption_flow_percent(string $step): int
                 || (is_array($value) && $value !== []);
         } elseif ($step === 'household' && $key === 'residents') {
             $isComplete = (int)$value > 0;
-        } elseif ($step === 'security' && $key === 'complete') {
-            $isComplete = $value === true;
         } elseif ($step === 'profile' && $key === 'email') {
             $isComplete = filter_var(trim((string)$value), FILTER_VALIDATE_EMAIL) !== false;
         } elseif ($step === 'profile' && $key === 'phone') {
@@ -66,6 +66,26 @@ function adoption_flow_percent(string $step): int
     }
 
     return (int)round($completed / count($required) * 100);
+}
+
+function adoption_flow_password_strength(string $password): int
+{
+    $checks = [
+        strlen($password) >= 8,
+        preg_match('/[A-Z]/', $password) === 1 && preg_match('/[a-z]/', $password) === 1,
+        preg_match('/[0-9]/', $password) === 1,
+        preg_match('/[^A-Za-z0-9]/', $password) === 1,
+    ];
+
+    return (int)round(count(array_filter($checks)) / count($checks) * 100);
+}
+
+function adoption_flow_overall_percent(): int
+{
+    $steps = ['profile', 'adoption', 'household', 'security', 'requirements'];
+    $percentages = array_map('adoption_flow_percent', $steps);
+
+    return (int)round(array_sum($percentages) / count($percentages));
 }
 
 function adoption_flow_guard(string $step): void
