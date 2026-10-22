@@ -4,27 +4,46 @@ declare(strict_types=1);
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+require_once __DIR__ . '/../adoption_flow.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 $email = trim((string)($_SESSION['loggedInUser'] ?? ''));
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
+
+$savedProfile = isset($_SESSION['adopter_profile']) && is_array($_SESSION['adopter_profile'])
+    ? $_SESSION['adopter_profile']
+    : [];
+$profileDraft = isset($_SESSION['adopter_profile_draft']) && is_array($_SESSION['adopter_profile_draft'])
+    ? $_SESSION['adopter_profile_draft']
+    : [];
+$mergedProfile = array_merge($savedProfile, $profileDraft);
+
+$firstName = trim((string)($mergedProfile['first_name'] ?? ''));
+$lastName = trim((string)($mergedProfile['last_name'] ?? ''));
+
+if ($fullName === '' && ($firstName !== '' || $lastName !== '')) {
+    $fullName = trim($firstName . ' ' . $lastName);
+}
+
 $profilePhoto = (string)($_SESSION['profile_photo'] ?? '');
 $photoPath = __DIR__ . '/../' . str_replace('/', DIRECTORY_SEPARATOR, $profilePhoto);
 if ($profilePhoto === '' || !str_starts_with($profilePhoto, 'uploads/profile/') || !is_file($photoPath)) {
     $profilePhoto = '';
 }
 
-$nameParts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-$initials = '';
-foreach (array_slice($nameParts, 0, 2) as $part) {
-    $initials .= strtoupper(substr($part, 0, 1));
-}
+// Compute initials according to the rule:
+// 1. First 2 letters in first and second name (e.g. "Mariel Jasmine" -> "MJ")
+// 2. If no second name, first letter of first name + first letter of last name (e.g. "Sean Matienzo" -> "SM")
+// 3. Fallback to first 2 letters of single name
+$initials = compute_user_initials($firstName, $lastName, $fullName);
+
+$isLoggedIn = $email !== '' || $fullName !== '' || !empty($mergedProfile);
 
 echo json_encode([
-    'loggedIn' => $email !== '',
-    'name' => $fullName !== '' ? $fullName : $email,
+    'loggedIn' => $isLoggedIn,
+    'name' => $fullName !== '' ? $fullName : ($email !== '' ? $email : 'New Adopter'),
     'initials' => $initials !== '' ? $initials : 'NA',
     'photo' => $profilePhoto,
     'role' => 'New Adopter',

@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once dirname(__DIR__) . '/adoption_flow.php';
+require_once dirname(__DIR__) . '/database/db.php';
 
 $popupType = '';
 $popupTitle = '';
@@ -13,39 +14,38 @@ if (!empty($_SESSION['loggedInUser'])) {
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = isset($_POST['email']) ? trim($_POST['email']) : '';
     $fullName = isset($_POST['full_name']) ? trim($_POST['full_name']) : '';
+    $password = (string)($_POST['password'] ?? '');
 
     if (empty($email) || !str_ends_with(strtolower($email), '@gmail.com')) {
         $popupType = 'error';
         $popupTitle = 'Sign In Error';
         $popupMessage = 'Invalid account. You must use an @gmail.com address.';
+    } elseif (empty($password)) {
+        $popupType = 'error';
+        $popupTitle = 'Sign In Error';
+        $popupMessage = 'Please enter a password for your account.';
     } elseif (isset($_POST['full_name']) && $fullName === '') {
         $popupType = 'error';
         $popupTitle = 'Sign In Error';
         $popupMessage = 'Please enter your full name.';
     } else {
-        $_SESSION['loggedInUser'] = strtolower($email);
-        if (isset($_POST['full_name'])) {
-            $password = (string)($_POST['password'] ?? '');
-            if ($password !== '') {
-                $_SESSION['account_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
-                $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
-            } else {
-                unset($_SESSION['account_password_hash'], $_SESSION['account_password_strength']);
-            }
-            $_SESSION['full_name'] = $fullName;
-            header('Location: ../Welcome_page.php');
-            exit;
-        }
-        $password = (string)($_POST['password'] ?? '');
+        $normalizedEmail = strtolower($email);
+        $_SESSION['loggedInUser'] = $normalizedEmail;
+        $_SESSION['full_name'] = $fullName;
+
+        // Save account with email, full name, and password hash into SQL database
+        db_save_user($normalizedEmail, $fullName ?: $normalizedEmail, $password);
+
+        // Restore any existing application or profile data for this user
+        db_restore_user_session($normalizedEmail);
+
         if ($password !== '') {
             $_SESSION['account_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
             $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
-        } else {
-            unset($_SESSION['account_password_hash'], $_SESSION['account_password_strength']);
         }
-        $popupType = 'success';
-        $popupTitle = 'Login Successful';
-        $popupMessage = '✔️ Your account is now logged in for this session.';
+
+        header('Location: ../Welcome_page.php');
+        exit;
     }
 }
 

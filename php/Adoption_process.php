@@ -68,5 +68,5 @@ $ctas = [
 ];
 
 // Load View Template
-include 'Adoption_process.html';
+include __DIR__ . '/../Html/Adoption_process.html';
 ?>

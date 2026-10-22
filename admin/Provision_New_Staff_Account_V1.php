@@ -194,12 +194,12 @@
         }
       },
     },
-  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error, .bg-error-container { background-color: #E53935 !important; color: #FFFFFF !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></div><div class="flex items-center gap-space-xs"><button class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error, .bg-error-container { background-color: #E53935 !important; color: #FFFFFF !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <!-- Top Auxiliary Action / Sub-Header Breadcrumb Bar -->
 <div class="flex flex-wrap items-center justify-between gap-space-md pb-space-lg mb-space-lg border-b border-surface-container-high">
 <div class="flex flex-col gap-1">
 <div class="flex items-center gap-space-xs text-secondary font-label-sm uppercase tracking-wider">
-<span class="">Admin Portal</span>
+<a href="v1_dashboard.php" class="hover:text-primary transition-colors">Admin Portal</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="">User &amp; Partner Management</span>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
@@ -222,11 +222,11 @@
 </div>
 <!-- Top Action Buttons -->
 <div class="flex items-center gap-space-sm">
-<button class="px-space-md py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface font-label-md font-semibold transition-colors flex items-center gap-1.5" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="px-space-md py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface font-label-md font-semibold transition-colors flex items-center gap-1.5" type="button">
 <span class="material-symbols-outlined text-[16px]">delete</span>
         Discard Draft
       </button>
-<button class="px-space-lg py-1.5 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-sm flex items-center gap-1.5" type="button">
+<button onclick="document.getElementById('btnSubmitInvite')?.click()" class="px-space-lg py-1.5 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-sm flex items-center gap-1.5" type="button">
 <span class="material-symbols-outlined text-[18px]">forward_to_inbox</span>
 <span class="">Send Onboarding Invitation &amp; Provision</span>
 </button>
@@ -297,10 +297,10 @@
 </label>
 <div class="flex items-center gap-1.5">
 <div class="flex-1 h-[34px] px-2.5 rounded bg-surface-container-low flex items-center justify-between border border-outline-variant/30">
-<span class="font-code-num text-code-num text-on-surface font-semibold">#STF-5820</span>
+<span class="font-code-num text-code-num text-on-surface font-semibold" id="stf-id-val">#STF-5820</span>
 <span class="inline-flex items-center px-1.5 py-0.2 rounded bg-surface-container font-code-num text-[10px] text-secondary">Active Ledger</span>
 </div>
-<button class="h-[34px] px-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface transition-colors flex items-center justify-center" title="Regenerate ID" type="button">
+<button onclick="document.getElementById('stf-id-val').textContent = '#STF-' + Math.floor(1000 + Math.random() * 9000);" class="h-[34px] px-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" title="Regenerate ID" type="button">
 <span class="material-symbols-outlined text-[16px]">autorenew</span>
 </button>
 </div>
@@ -690,7 +690,7 @@
 <span class="">All fields marked with an asterisk (<span class="text-primary">*</span>) are mandatory for shelter compliance and Texas Dept of Health animal shelter auditing.</span>
 </div>
 <div class="flex items-center gap-space-sm ml-auto">
-<button class="px-space-md py-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface font-label-md font-semibold transition-colors" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="px-space-md py-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface font-label-md font-semibold transition-colors" type="button">
         Cancel &amp; Revert
       </button>
 <button class="px-space-xl py-2 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-md flex items-center gap-2" id="btnSubmitInvite" type="button">
@@ -723,7 +723,11 @@
       summaryName.textContent = full;
       summaryEmail.textContent = email.value || 'pending@adoptly.org';
      
-      const initials = ((first ? first[0] : '') + (last ? last[0] : '')).toUpperCase() || 'ST';
+      const firstParts = first.split(/\s+/).filter(Boolean);
+      const initials = (firstParts.length >= 2
+        ? (firstParts[0][0] + firstParts[1][0])
+        : ((first ? first[0] : '') + (last ? last[0] : ''))
+      ).toUpperCase() || (first ? first.slice(0, 2).toUpperCase() : 'ST');
       avatar.textContent = initials;
       summaryDept.textContent = dept.value;
       summaryFacility.textContent = facility.value.split('(')[0].trim();
@@ -793,6 +797,10 @@
           btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[18px]">check_circle</span> Invitation Dispatched!';
           btnSubmit.classList.remove('bg-primary');
           btnSubmit.classList.add('bg-[#10b981]', 'text-white');
+          setTimeout(() => {
+            alert('Staff account successfully provisioned and invitation sent!');
+            window.location.href = 'STAFF_ACCESS_AND_ROLE_PERMISION_.php';
+          }, 800);
         }, 900);
       });
     }

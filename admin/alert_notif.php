@@ -234,13 +234,13 @@ $dot = [
           <?php if ($total_alerts_count > 0): ?><span class="absolute top-1 right-1 w-2.5 h-2.5 bg-[#E05A4F] rounded-full ring-2 ring-white"></span><?php endif; ?>
         </button>
 
-        <div class="flex items-center space-x-3 border-l border-neutral-200 pl-4">
+        <a href="STAFF_ACCESS_AND_ROLE_PERMISION_.php" class="flex items-center space-x-3 border-l border-neutral-200 pl-4 hover:opacity-80 transition-opacity" title="Staff Access Settings">
           <div class="text-right leading-tight">
             <div class="text-xs font-semibold text-neutral-800">Admin User</div>
             <div class="text-[10px] text-neutral-400">Super Administrator</div>
           </div>
           <div class="w-8 h-8 rounded-full bg-[#FFE1DD] text-[#E05A4F] font-bold text-xs flex items-center justify-center border border-[#E05A4F]/20">AU</div>
-        </div>
+        </a>
       </div>
     </header>
 

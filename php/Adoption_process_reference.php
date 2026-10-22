@@ -80,7 +80,7 @@ $footerCols = [
 <!-- HEADER -->
 <header class="header">
   <div class="container header-row">
-    <a href="../html/index.html" class="logo"><img src="../photos/logoNav.png"></a>
+    <a href="../html/index.html" class="logo"><img src="../photos/logoNav.png" loading="lazy" decoding="async"></a>
 
     <nav class="nav" aria-label="Main">
       <?php foreach ($navLinks as [$label, $href]): ?>
@@ -300,7 +300,7 @@ $footerCols = [
 <footer class="footer">
   <div class="container footer-grid">
     <div>
-      <a href="#top" class="logo footer-logo"><img src="footer logo.png"></a>
+      <a href="#top" class="logo footer-logo"><img src="footer logo.png" loading="lazy" decoding="async"></a>
       <p>Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
     </div>
     <?php foreach ($footerCols as $heading => $links): ?>

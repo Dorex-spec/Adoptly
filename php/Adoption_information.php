@@ -121,40 +121,18 @@ unset($links);
 </head>
 <body class="flex flex-col min-h-screen">
 
-<header class="header">
-  <div class="container header-row">
-    <a href="../Welcome_page.php" class="logo"><img src="../photos/logoNav.png" alt="Adoptly"></a>
-
-    <nav class="main-nav" aria-label="Main">
-      <?php foreach ($navLinks as $link): ?>
-        <a class="main-nav__link<?= $link['active'] ? ' is-active' : '' ?>" href="<?= e($link['href']) ?>"><?= e($link['label']) ?></a>
-      <?php endforeach; ?>
-    </nav>
-
-    <div class="header-actions">
-      <a class="fav" href="../Html/heart.html" aria-label="View Saved Pets">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
-          </svg>
-        </a>
-      <button class="user-pill" type="button">
-        <span class="avatar<?= !empty($user['photo']) ? ' has-photo' : '' ?>"
-              <?= !empty($user['photo']) ? 'style="background-image:url(\'' . e($user['photo']) . '\')"' : '' ?>><?= empty($user['photo']) ? e($user['initials'] !== '' ? $user['initials'] : '👤') : '' ?></span>
-        <span class="user-pill__text">
-          <strong><?= e($fullName !== '' ? $fullName : 'New Applicant') ?></strong>
-          <small><?= e($user['role']) ?></small>
-        </span>
-      </button>
-    </div>
-  </div>
-</header>
+<div id="navbar-placeholder"
+  data-user-name="<?= e($fullName !== '' ? $fullName : 'New Applicant') ?>"
+  data-user-initials="<?= e($user['initials'] !== '' ? $user['initials'] : 'NA') ?>"
+  data-user-photo="<?= e($user['photo'] ?? '') ?>"
+  data-user-role="<?= e($user['role'] ?? '') ?>"></div>
 
 <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
 
 <!-- Breadcrumb -->
 <nav class="crumbs" aria-label="Breadcrumb">
   <a href="../Welcome_page.php">Home</a><span>/</span>
-  <a href="../Welcome_page.php">Dashboard</a><span>/</span>
+  <a href="../Dashboard_userProfile.php">Dashboard</a><span>/</span>
   <a href="../Resume_profile.php">Account Settings</a><span>/</span>
   <strong>Adoption Information</strong>
 </nav>
@@ -199,7 +177,7 @@ unset($links);
           <a href="<?= e($href) ?>" class="snav__link<?= $label === 'Adoption Information' ? ' is-active' : '' ?>"><?= e($label) ?></a>
         <?php endforeach; endforeach; ?>
         <hr>
-        <a href="../Welcome_page.php" class="snav__link snav__link--small">Dashboard</a>
+        <a href="../Dashboard_userProfile.php" class="snav__link snav__link--small">Dashboard</a>
         <a href="sign_out.php" class="snav__link snav__link--small snav__link--danger">Sign Out</a>
       </nav>
       <div class="note-card">
@@ -404,33 +382,7 @@ updateReadiness();
   </div>
 </main>
 
-<footer class="footer">
-  <div class="container footer-grid">
-    <div>
-      <a href="../Welcome_page.php" class="logo footer-logo"><img src="../photos/adoptly logo.png" alt="Adoptly"></a>
-      <p>Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
-    </div>
-    <?php foreach ($footerCols as $heading => $links): ?>
-      <div>
-        <h4><?= e($heading) ?></h4>
-        <ul>
-          <?php foreach ($links as [$label, $href]): ?><li><a href="<?= e($href) ?>"><?= e($label) ?></a></li><?php endforeach; ?>
-        </ul>
-      </div>
-    <?php endforeach; ?>
-    <div>
-      <h4>Contact Information</h4>
-      <ul>
-        <li><a href="mailto:support@adoptly.org">support@adoptly.org</a></li>
-        <li><a href="tel:+15550192834">(555) 019-2834</a></li>
-        <li>Hours: 9am - 6pm EST</li>
-      </ul>
-    </div>
-  </div>
-  <div class="container footer-bottom">
-    <p>© 2026 Adoptly Pet Adoption Organization. All rights reserved.</p>
-    <div><a href="#">Privacy Policy</a> <a href="#">Terms of Service</a> <a href="#">Accessibility</a></div>
-  </div>
-</footer>
+<div id="footer-placeholder"></div>
+<script src="../Js/Components.js"></script>
 </body>
 </html>

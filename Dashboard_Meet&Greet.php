@@ -1,3 +1,64 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+
+// Restore user data from database if logged in
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+    db_restore_user_session($loggedInUser);
+}
+
+$userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
+$_SESSION['adoption_submitted'] = true;
+if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 2) {
+    $_SESSION['adoption_milestone_stage'] = 2;
+}
+
+$adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
+$ans = $_SESSION['adoptly']['answers'] ?? [];
+
+$petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
+$_SESSION['target_pet'] = $petTarget;
+
+$applicantName = trim((string)($_SESSION['full_name'] ?? ($userApp['applicant_name'] ?? ($ans['full_name'] ?? ''))));
+if ($applicantName === '') {
+    $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
+}
+if ($applicantName === '') {
+    $applicantName = $loggedInUser ?: 'Sarah Jenkins';
+}
+
+// Sync application into database under schedule_interviews
+db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+
+// Handle advance to Stage 3 / decision
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
+    if ($_POST['action'] === 'complete_meet_and_greet') {
+        $_SESSION['adoption_submitted'] = true;
+        $_SESSION['adoption_milestone_stage'] = 3;
+        if (empty($_SESSION['adoption_decision'])) {
+            $_SESSION['adoption_decision'] = 'approved';
+        }
+        $dest = ($_SESSION['adoption_decision'] === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php';
+        if ($_SESSION['adoption_decision'] === 'rejected') {
+            db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Application Rejected');
+        } else {
+            db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted / Finalized');
+        }
+        header('Location: ' . $dest);
+        exit;
+    }
+}
+
+$flow = get_adoption_milestone_state();
+$stage = $flow['stage'];
+$decision = $flow['decision'];
+?>
 <!DOCTYPE html>
 
 <html lang="en"><head>
@@ -49,69 +110,16 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#F2F2F2] text-[#1F1F1F]">
-<!-- BEGIN: MainHeader -->
-<header class="w-full bg-white border-b border-gray-200 sticky top-0 z-50">
-<div class="max-w-[1440px] mx-auto px-6 h-20 flex items-center justify-between">
-<!-- Logo & Main Brand Mark -->
-<div class="flex items-center space-x-10">
-<a class="flex items-center space-x-2.5" href="#">
-<span class="text-2xl font-black tracking-wider text-[#E05A4F] flex items-center gap-1.5">
-            ADOPTLY
-            <span class="text-[11px] font-bold text-gray-400 bg-gray-100 border border-gray-300 rounded px-1.5 py-0.5 tracking-normal">WF</span>
-</span>
-</a>
-<!-- Navigation Links -->
-<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-gray-700">
-<a class="hover:text-[#E05A4F] transition-colors" href="#">Browse Pets</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#">Adoption Process</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#">Donate</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#">About</a>
-</nav>
-</div>
-<!-- Right Header Actions -->
-<div class="flex items-center space-x-5">
-<!-- Favorites Icon -->
-<button aria-label="Favorites" class="relative p-2 text-gray-600 hover:text-gray-900 transition-colors" type="button">
-<svg class="w-6 h-6 stroke-current" fill="none" stroke-width="2" viewbox="0 0 24 24">
-<path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute top-1.5 right-1.5 text-[10px] font-bold bg-[#E05A4F] text-white rounded-full w-4 h-4 flex items-center justify-center">0</span>
-</button>
-<!-- Notifications Bell -->
-<button aria-label="Notifications" class="relative p-2 text-gray-600 hover:text-gray-900 transition-colors" type="button">
-<svg class="w-6 h-6 stroke-current" fill="none" stroke-width="2" viewbox="0 0 24 24">
-<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute top-2 right-2 w-2.5 h-2.5 bg-[#E05A4F] rounded-full border-2 border-white"></span>
-</button>
-<!-- User Profile Pill -->
-<div class="flex items-center space-x-3 pl-2 py-1 pr-3 border border-gray-200 rounded-full bg-white hover:border-gray-300 transition-all cursor-pointer">
-<div class="w-8 h-8 rounded-full bg-[#1F1F1F] text-white flex items-center justify-center text-xs font-bold">
-            SJ
-          </div>
-<div class="flex flex-col text-left">
-<span class="text-xs font-bold leading-tight text-gray-900">Sarah Jenkins</span>
-<span class="text-[10px] text-gray-500 flex items-center gap-1 font-medium">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Verified Adopter
-            </span>
-</div>
-<svg class="w-4 h-4 text-gray-400 ml-1" fill="none" stroke="currentColor" viewbox="0 0 24 24">
-<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-</div>
-</div>
-</div>
-</header>
-<!-- END: MainHeader -->
+<div id="navbar-placeholder"></div>
 <!-- BEGIN: MainContent -->
 <main class="flex-grow max-w-[1440px] mx-auto w-full px-6 py-6 space-y-6">
 <!-- Breadcrumbs Navigation -->
 <nav aria-label="Breadcrumb" class="flex items-center text-xs text-gray-500 font-medium space-x-2">
-<a class="hover:text-gray-900" href="#">Home</a>
+<a class="hover:text-gray-900" href="Welcome_page.php">Home</a>
 <span>/</span>
-<a class="hover:text-gray-900" href="#">Dashboard</a>
+<a class="hover:text-gray-900" href="Dashboard_userProfile.php">Dashboard</a>
 <span>/</span>
-<a class="hover:text-gray-900" href="#">Account Settings</a>
+<a class="hover:text-gray-900" href="Resume_profile.php">Account Settings</a>
 <span>/</span>
 <span class="text-gray-900 font-bold">Adoption Information</span>
 </nav>
@@ -134,7 +142,7 @@
 <!-- Top Right Pet Summary Box -->
 <div class="bg-white border border-gray-200 rounded-xl p-3 flex items-center space-x-3 shadow-sm min-w-[270px] self-start md:self-auto">
 <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
-<img alt="Bella cat preview" class="w-full h-full object-cover object-top" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDYXGnayWyDmh_HbX4SSWwS3Exde-7btfRio5BUo_gKgunCP-7Qh5xb5sP03ziNUdSUMnqs3jMrEiBqBj3IHhkHjiuSbxyK6wNHfJAV0uS8F-irAV10Gm9gIPbpK32LWnQorTcUUKuz-GdKpQAQE-c_7YKi1NBCvX3AMmPx7GLqP44L8Eo8jXWLcSjyeO2i6TLdZQs109qpfQyiC-Lou0nWYLIP8CbvcwJTmQU3Pk8PTDqoz2V8eVJ1Yj9IE1yqSC6Dsw"/>
+<img alt="Bella cat preview" class="w-full h-full object-cover object-top" loading="lazy" decoding="async" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDYXGnayWyDmh_HbX4SSWwS3Exde-7btfRio5BUo_gKgunCP-7Qh5xb5sP03ziNUdSUMnqs3jMrEiBqBj3IHhkHjiuSbxyK6wNHfJAV0uS8F-irAV10Gm9gIPbpK32LWnQorTcUUKuz-GdKpQAQE-c_7YKi1NBCvX3AMmPx7GLqP44L8Eo8jXWLcSjyeO2i6TLdZQs109qpfQyiC-Lou0nWYLIP8CbvcwJTmQU3Pk8PTDqoz2V8eVJ1Yj9IE1yqSC6Dsw"/>
 <span class="absolute bottom-0 right-0 bg-[#1F1F1F] text-white text-[9px] font-bold px-1 rounded-tl">CAT</span>
 </div>
 <div class="text-xs">
@@ -214,7 +222,7 @@
 </div>
 <div class="flex items-center justify-between mt-4 pt-3 border-t border-gray-200 text-xs">
 <span class="font-semibold text-gray-700">Score: <strong class="text-gray-900">98/100</strong></span>
-<a class="font-bold text-gray-900 hover:text-[#E05A4F] flex items-center gap-1" href="#">
+<a class="font-bold text-[#E05A4F] hover:underline flex items-center gap-1" href="Dashboard_applicationReview.php">
               Review Dossier →
             </a>
 </div>
@@ -239,7 +247,24 @@
 <span class="text-[11px] font-semibold text-gray-600 bg-gray-100 px-2 py-0.5 rounded">Room #9034</span>
 </div>
 </div>
-<!-- Step 3: Ready for Adoption (Locked) -->
+<!-- Step 3: Ready for Adoption (Locked or Unlocked) -->
+<?php if ($stage >= 3): ?>
+<a href="<?= ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php' ?>" class="border-2 <?= ($decision === 'rejected') ? 'border-rose-500 bg-rose-50/50 hover:bg-rose-50' : 'border-emerald-500 bg-emerald-50/50 hover:bg-emerald-50' ?> rounded-lg p-4 flex flex-col justify-between transition group shadow-xs">
+<div>
+<div class="flex items-center justify-between mb-2">
+<span class="text-[11px] font-bold <?= ($decision === 'rejected') ? 'text-rose-700' : 'text-emerald-700' ?>">STEP 03</span>
+<span class="text-[10px] font-bold <?= ($decision === 'rejected') ? 'text-rose-700 bg-rose-100' : 'text-emerald-700 bg-emerald-100' ?> px-2 py-0.5 rounded flex items-center gap-1">
+<?= ($decision === 'rejected') ? 'DECISION NOTICE' : 'APPROVED' ?>
+</span>
+</div>
+<h3 class="text-sm font-bold text-gray-900">3. Ready for Adoption</h3>
+<p class="text-xs text-gray-600 mt-1">Review digital contract signing, medical handover, and custody release.</p>
+</div>
+<div class="flex items-center justify-between mt-4 pt-3 border-t border-gray-200 text-xs font-bold <?= ($decision === 'rejected') ? 'text-rose-600' : 'text-emerald-600' ?>">
+<span><?= ($decision === 'rejected') ? 'View Decision Notice →' : 'Finalize Adoption →' ?></span>
+</div>
+</a>
+<?php else: ?>
 <div class="border border-dashed border-gray-300 rounded-lg p-4 bg-gray-50/70 flex flex-col justify-between opacity-80">
 <div>
 <div class="flex items-center justify-between mb-2">
@@ -259,6 +284,32 @@
 <span>Pending</span>
 </div>
 </div>
+<?php endif; ?>
+</div>
+<!-- Operational Stage Advance Action Box -->
+<div class="mt-4 p-4 bg-white rounded-xl border border-gray-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+<div class="text-xs text-gray-700">
+<strong class="font-bold text-gray-900">Virtual Meet &amp; Greet Progression:</strong>
+<?php if ($stage < 3): ?>
+Once your virtual consultation with counselor Sarah Jenkins is completed, mark this consultation done to unlock Stage 03 (Home Match &amp; Handover).
+<?php else: ?>
+Meet &amp; Greet completed! Stage 03 is unlocked.
+<?php endif; ?>
+</div>
+<?php if ($stage < 3): ?>
+<form method="post" class="flex-shrink-0">
+<input type="hidden" name="action" value="complete_meet_and_greet">
+<button type="submit" class="px-5 py-2.5 bg-[#E05A4F] hover:bg-[#cd4f45] text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+<span>Complete Consultation &amp; Advance to Stage 03</span>
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+</form>
+<?php else: ?>
+<a href="<?= ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php' ?>" class="px-5 py-2.5 <?= ($decision === 'rejected') ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' ?> text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 flex-shrink-0">
+<span><?= ($decision === 'rejected') ? 'Open Stage 03 Decision Notice' : 'Proceed to Stage 03 Handover' ?></span>
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</a>
+<?php endif; ?>
 </div>
 </section>
 <!-- Main Grid: Left Sidebar + Center Columns -->
@@ -270,7 +321,7 @@
             NAVIGATION MENU
           </div>
 <nav class="mt-3 space-y-1">
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -279,7 +330,7 @@
 </div>
 <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -288,7 +339,7 @@
 </div>
 <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -297,7 +348,7 @@
 </div>
 <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -308,7 +359,7 @@
 <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -318,7 +369,7 @@
 <span class="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px]">✓</span>
 </a>
 <!-- Active Dashboard Pill -->
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-bold bg-[#E05A4F] text-white rounded-lg shadow-sm" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-bold bg-[#E05A4F] text-white rounded-lg shadow-sm" href="Dashboard_userProfile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -327,7 +378,7 @@
 </div>
 <span class="w-2 h-2 rounded-full bg-white"></span>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 rounded-lg group transition-colors" href="Resume_profile.php">
 <div class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -525,7 +576,7 @@
 </div>
 <!-- Cat Photo Showcase -->
 <div class="relative rounded-lg overflow-hidden my-3 border border-gray-200">
-<img alt="Bella the Cat" class="w-full h-48 object-cover object-center" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDYXGnayWyDmh_HbX4SSWwS3Exde-7btfRio5BUo_gKgunCP-7Qh5xb5sP03ziNUdSUMnqs3jMrEiBqBj3IHhkHjiuSbxyK6wNHfJAV0uS8F-irAV10Gm9gIPbpK32LWnQorTcUUKuz-GdKpQAQE-c_7YKi1NBCvX3AMmPx7GLqP44L8Eo8jXWLcSjyeO2i6TLdZQs109qpfQyiC-Lou0nWYLIP8CbvcwJTmQU3Pk8PTDqoz2V8eVJ1Yj9IE1yqSC6Dsw"/>
+<img alt="Bella the Cat" class="w-full h-48 object-cover object-center" loading="lazy" decoding="async" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDYXGnayWyDmh_HbX4SSWwS3Exde-7btfRio5BUo_gKgunCP-7Qh5xb5sP03ziNUdSUMnqs3jMrEiBqBj3IHhkHjiuSbxyK6wNHfJAV0uS8F-irAV10Gm9gIPbpK32LWnQorTcUUKuz-GdKpQAQE-c_7YKi1NBCvX3AMmPx7GLqP44L8Eo8jXWLcSjyeO2i6TLdZQs109qpfQyiC-Lou0nWYLIP8CbvcwJTmQU3Pk8PTDqoz2V8eVJ1Yj9IE1yqSC6Dsw"/>
 <div class="absolute bottom-2 left-2 bg-[#1F1F1F]/90 text-white text-[10px] font-bold px-2 py-0.5 rounded tracking-wide backdrop-blur-xs">
                 BELLA • FEMALE (SPAYED)
               </div>
@@ -639,71 +690,7 @@
 </div>
 </main>
 <!-- END: MainContent -->
-<!-- BEGIN: MainFooter -->
-<footer class="w-full bg-[#1F1F1F] text-white mt-16 pt-12 pb-8 border-t border-gray-800" data-purpose="global-footer">
-<div class="max-w-[1440px] mx-auto px-6">
-<div class="grid grid-cols-1 md:grid-cols-12 gap-8 pb-10 border-b border-gray-800">
-<!-- Brand & Mission statement -->
-<div class="md:col-span-5 space-y-4">
-<div class="flex items-center space-x-2">
-<span class="text-2xl font-black tracking-wider text-[#E05A4F] flex items-center gap-1.5">
-              ADOPTLY
-              <span class="text-[11px] font-bold text-gray-400 bg-gray-800 border border-gray-700 rounded px-1.5 py-0.5 tracking-normal">WF</span>
-</span>
-</div>
-<p class="text-xs text-gray-400 max-w-sm leading-relaxed">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
-          </p>
-<!-- Social Icons -->
-<div class="flex items-center space-x-3 pt-2">
-<a aria-label="Facebook" class="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#E05A4F] flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#">f</a>
-<a aria-label="Twitter" class="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#E05A4F] flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#">t</a>
-<a aria-label="LinkedIn" class="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#E05A4F] flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#">in</a>
-<a aria-label="Instagram" class="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#E05A4F] flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#">li</a>
-<a aria-label="YouTube" class="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#E05A4F] flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#">yt</a>
-</div>
-</div>
-<!-- Links Column 1: Browse -->
-<div class="md:col-span-2 space-y-3">
-<h5 class="text-xs font-bold text-white uppercase tracking-wider">BROWSE</h5>
-<ul class="space-y-2 text-xs text-gray-400">
-<li><a class="hover:text-white transition-colors" href="#">Browse Pets</a></li>
-<li><a class="hover:text-white transition-colors" href="#">Adoption Process</a></li>
-<li><a class="hover:text-white transition-colors" href="#">Success Stories</a></li>
-<li><a class="hover:text-white transition-colors" href="#">About Us</a></li>
-</ul>
-</div>
-<!-- Links Column 2: Resources -->
-<div class="md:col-span-2 space-y-3">
-<h5 class="text-xs font-bold text-white uppercase tracking-wider">RESOURCES</h5>
-<ul class="space-y-2 text-xs text-gray-400">
-<li><a class="hover:text-white transition-colors" href="#">FAQ</a></li>
-<li><a class="hover:text-white transition-colors" href="#">Pet Care Tips</a></li>
-<li><a class="hover:text-white transition-colors" href="#">Volunteer</a></li>
-<li><a class="hover:text-white transition-colors" href="#">Support Center</a></li>
-</ul>
-</div>
-<!-- Links Column 3: Contact -->
-<div class="md:col-span-3 space-y-3">
-<h5 class="text-xs font-bold text-white uppercase tracking-wider">CONTACT</h5>
-<div class="space-y-1.5 text-xs text-gray-400">
-<p>helloadoptly@gmail.com</p>
-<p>+1 (234) 567-890</p>
-<p>New York, USA</p>
-</div>
-</div>
-</div>
-<!-- Copyright & Bottom Policy Links -->
-<div class="pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-3">
-<p>© 2026 Adoptly. All rights reserved.</p>
-<div class="flex items-center space-x-6">
-<a class="hover:text-gray-400 transition-colors" href="#">Privacy Policy</a>
-<span class="text-gray-700">|</span>
-<a class="hover:text-gray-400 transition-colors" href="#">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
-<!-- END: MainFooter -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 </body></html>
 

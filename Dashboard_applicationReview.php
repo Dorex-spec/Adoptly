@@ -1,3 +1,86 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+
+// Restore user data from database if logged in
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+    db_restore_user_session($loggedInUser);
+}
+
+$userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
+$_SESSION['adoption_submitted'] = true;
+if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 1) {
+    $_SESSION['adoption_milestone_stage'] = 1;
+}
+
+$adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
+$ans = $_SESSION['adoptly']['answers'] ?? [];
+
+$petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
+$_SESSION['target_pet'] = $petTarget;
+$petImg = 'photos/BROWSE PAGE/' . strtoupper($petTarget) . '.jpg';
+if (!file_exists(__DIR__ . '/' . $petImg)) {
+    $petImg = 'photos/BROWSE PAGE/BELLA.jpg';
+}
+
+$applicantName = trim((string)($_SESSION['full_name'] ?? ($userApp['applicant_name'] ?? ($ans['full_name'] ?? ''))));
+if ($applicantName === '') {
+    $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
+}
+if ($applicantName === '') {
+    $applicantName = $loggedInUser ?: 'Sarah Jenkins';
+}
+
+$applicantEmail = $loggedInUser ?: trim((string)($userApp['email'] ?? ($ans['email'] ?? 'sarah.j@example.com')));
+$applicantPhone = trim((string)($adopter['phone'] ?? ($userApp['phone'] ?? ($ans['phone'] ?? '+1 (512) 555-0199'))));
+$applicantLocation = trim((string)($adopter['address'] ?? ($userApp['location'] ?? ($ans['address'] ?? 'Austin, TX'))));
+
+// Save/update applicant record in database
+if ($loggedInUser !== '') {
+    db_save_or_update_application([
+        'reference_id' => $appRef,
+        'user_email' => $loggedInUser,
+        'applicant_name' => $applicantName,
+        'email' => $applicantEmail,
+        'phone' => $applicantPhone,
+        'location' => $applicantLocation,
+        'pet_name' => $petTarget,
+        'pet_type' => ucfirst(trim((string)($ans['intent'] ?? ($userApp['pet_type'] ?? 'Cat')))),
+        'pet_breed' => 'Domestic Short Hair • 6 mos kitten',
+        'pet_id' => '#A8492',
+        'pet_photo' => $petImg,
+        'shelter_location' => 'Austin Animal Center',
+        'tab_category' => 'verify_documents',
+        'stage' => max(1, (int)($_SESSION['adoption_milestone_stage'] ?? 1)),
+        'status' => 'verify_docs',
+        'status_label' => 'Docs in Review',
+        'reviewer' => 'Sarah K.',
+        'documents_status' => '3 of 4 Submitted',
+        'interview_slot' => 'Tomorrow, 2:30 PM CST',
+        'form_data' => json_encode($ans),
+    ]);
+}
+
+// Handle advance action
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
+    if ($_POST['action'] === 'advance_to_meet') {
+        $_SESSION['adoption_submitted'] = true;
+        $_SESSION['adoption_milestone_stage'] = 2;
+        db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+        header('Location: Dashboard_Meet&Greet.php');
+        exit;
+    }
+}
+
+$flow = get_adoption_milestone_state();
+$stage = $flow['stage'];
+?>
 <!DOCTYPE html><html lang="en" style=""><head>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -39,69 +122,16 @@
   </style>
 </head>
 <body class="bg-[#f8f9fa] text-slate-800 text-[13px] leading-normal min-h-screen flex flex-col justify-between" style="background-color: rgb(242, 242, 242); color: rgb(31, 31, 31); font-family: Poppins, sans-serif;">
-<!-- BEGIN: MainHeader -->
-<header class="bg-white border-b border-slate-200 sticky top-0 z-50">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-<!-- Logo and Left Navigation -->
-<div class="flex items-center space-x-10">
-<a class="flex items-center space-x-1.5 tracking-tight font-extrabold text-xl text-red-500" href="#">
-<span class="tracking-wider">AD</span>
-<svg class="w-5 h-5 text-red-500 inline -mt-0.5 fill-current" viewBox="0 0 24 24">
-<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-</svg>
-<span class="tracking-wider">PTLY</span>
-</a>
-<nav class="hidden md:flex items-center space-x-7 text-sm font-medium text-slate-600">
-<a class="hover:text-slate-900 transition-colors" href="#">Browse Pets</a>
-<a class="hover:text-slate-900 transition-colors" href="#">Adoption Process</a>
-<a class="hover:text-slate-900 transition-colors" href="#">Donate</a>
-<a class="hover:text-slate-900 transition-colors" href="#">About</a>
-</nav>
-</div>
-<!-- Right Header Actions (Favorites, Notification, Profile) -->
-<div class="flex items-center space-x-5">
-<!-- Favorites Counter -->
-<a class="relative p-1 text-slate-500 hover:text-slate-700" href="#">
-<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-<span class="absolute -top-1 -right-1 text-[10px] font-bold bg-slate-100 text-slate-700 rounded-full px-1 border border-slate-300">0</span>
-</a>
-<!-- Notification Bell -->
-<a class="relative p-1 text-slate-500 hover:text-slate-700" href="#">
-<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-<span class="absolute top-1 right-1 w-2 h-2 bg-slate-900 rounded-full"></span>
-</a>
-<!-- User Profile Pill -->
-<div class="flex items-center pl-2 space-x-2.5 cursor-pointer">
-<div class="w-8 h-8 rounded-full bg-slate-100 text-slate-800 border border-slate-200 flex items-center justify-center font-bold text-xs">
-            SJ
-          </div>
-<div class="text-left hidden sm:block">
-<div class="text-xs font-bold text-slate-800 leading-tight">Sarah Jenkins</div>
-<div class="text-[10px] font-medium text-emerald-600 flex items-center gap-1">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span> Verified Adopter
-            </div>
-</div>
-<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-</div>
-</div>
-</div>
-</header>
-<!-- END: MainHeader -->
+<div id="navbar-placeholder"></div>
 <!-- BEGIN: MainContent -->
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full flex-grow">
 <!-- Breadcrumbs Navigation -->
 <nav class="text-xs text-slate-500 mb-4 font-normal flex items-center space-x-2">
-<a class="hover:text-slate-800" href="#">Home</a>
+<a class="hover:text-slate-800" href="Welcome_page.php">Home</a>
 <span class="">/</span>
-<a class="hover:text-slate-800" href="#">Dashboard</a>
+<a class="hover:text-slate-800" href="Dashboard_userProfile.php">Dashboard</a>
 <span class="">/</span>
-<a class="hover:text-slate-800" href="#">Account Settings</a>
+<a class="hover:text-slate-800" href="Resume_profile.php">Account Settings</a>
 <span class="">/</span>
 <span class="text-slate-900 font-semibold">Adoption Information</span>
 </nav>
@@ -259,9 +289,42 @@
 </div>
 <div class="text-[11px] text-slate-500 -mt-3 mb-4">Adoption Pipeline: Standard Canine &amp; Feline Screening Protocol</div>
 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-<!-- Step 1: Active -->
-<div class="w-full border-2 border-red-500 rounded-lg p-4 bg-red-50/20"><div class="flex items-center justify-between text-[10px] font-bold mb-1.5"><span class="bg-red-500 text-white px-2 py-0.5 rounded font-bold">ACTIVE • IN REVIEW</span><span class="text-slate-400 font-medium">STAGE 01 / 03</span></div><div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1"><div class="font-extrabold text-slate-900 text-sm sm:text-base">Bella #A8492</div><div class="text-[11px] text-slate-500">Domestic Short Hair • 6 mos kitten</div></div><div class="mt-3 pt-2.5 border-t border-red-200/60 flex items-center justify-between text-[10px]"><span class="text-red-600 font-bold flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-red-600 inline-block"></span> Action Required (1 Doc)</span><span class="text-slate-400">Updated 3h ago</span></div></div>
-<!-- Step 2: Locked -->
+<!-- Step 1: Active or Completed -->
+<div class="w-full border-2 <?= ($stage === 1) ? 'border-red-500 bg-red-50/20' : 'border-emerald-500 bg-emerald-50/20' ?> rounded-lg p-4">
+<div class="flex items-center justify-between text-[10px] font-bold mb-1.5">
+<span class="<?= ($stage === 1) ? 'bg-red-500' : 'bg-emerald-600' ?> text-white px-2 py-0.5 rounded font-bold">
+<?= ($stage === 1) ? 'ACTIVE • IN REVIEW' : 'STAGE 01 COMPLETED ✓' ?>
+</span>
+<span class="text-slate-400 font-medium">STAGE 01 / 03</span>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
+<div class="font-extrabold text-slate-900 text-sm sm:text-base">Bella #A8492</div>
+<div class="text-[11px] text-slate-500">Domestic Short Hair • 6 mos kitten</div>
+</div>
+<div class="mt-3 pt-2.5 border-t <?= ($stage === 1) ? 'border-red-200/60' : 'border-emerald-200/60' ?> flex items-center justify-between text-[10px]">
+<span class="<?= ($stage === 1) ? 'text-red-600' : 'text-emerald-700' ?> font-bold flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full <?= ($stage === 1) ? 'bg-red-600' : 'bg-emerald-600' ?> inline-block"></span>
+<?= ($stage === 1) ? 'Clearance in progress' : 'All background checks cleared' ?>
+</span>
+<span class="text-slate-400">Verified</span>
+</div>
+</div>
+<!-- Step 2: Locked or Unlocked -->
+<?php if ($stage >= 2): ?>
+<a href="Dashboard_Meet&Greet.php" class="border-2 border-amber-500 rounded-lg p-3.5 bg-amber-50/30 hover:bg-amber-50 transition block group shadow-xs">
+<div class="flex items-center justify-between mb-2">
+<div class="w-5 h-5 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center">2</div>
+<span class="text-[9px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded uppercase tracking-wider">UNLOCKED</span>
+</div>
+<div class="font-bold text-xs text-slate-800 leading-tight group-hover:text-amber-700">MEET &amp; GREET SESSION</div>
+<p class="text-[10px] text-slate-500 mt-1 leading-normal">
+Virtual consultation hub ready. Select counseling schedule.
+</p>
+<div class="mt-4 text-[10px] text-amber-700 font-bold flex items-center gap-1">
+Open Meet &amp; Greet Hub →
+</div>
+</a>
+<?php else: ?>
 <div class="border border-dashed border-slate-300 rounded-lg p-3.5 bg-slate-50/50">
 <div class="flex items-center justify-between mb-2">
 <div class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold flex items-center justify-center">2</div>
@@ -269,13 +332,31 @@
 </div>
 <div class="font-bold text-xs text-slate-800 leading-tight">MEET &amp; GREET SESSION</div>
 <p class="text-[10px] text-slate-500 mt-1 leading-normal">
-                In-person interaction at Austin Center or virtual consultation.
-              </p>
+In-person interaction at Austin Center or virtual consultation.
+</p>
 <div class="mt-5 text-[9px] text-slate-400 font-medium">
-                Unlocks after Stage 1 approval
-              </div>
+Unlocks after Stage 1 approval
 </div>
-<!-- Step 3: Locked Final Step -->
+</div>
+<?php endif; ?>
+<!-- Step 3: Locked or Unlocked Final Step -->
+<?php if ($stage >= 3): ?>
+<a href="<?= ($flow['decision'] === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php' ?>" class="border-2 <?= ($flow['decision'] === 'rejected') ? 'border-rose-500 bg-rose-50/30 hover:bg-rose-50' : 'border-emerald-500 bg-emerald-50/30 hover:bg-emerald-50' ?> rounded-lg p-3.5 transition block group shadow-xs">
+<div class="flex items-center justify-between mb-2">
+<div class="w-5 h-5 rounded-full <?= ($flow['decision'] === 'rejected') ? 'bg-rose-500' : 'bg-emerald-500' ?> text-white text-[11px] font-bold flex items-center justify-center">3</div>
+<span class="text-[9px] font-bold <?= ($flow['decision'] === 'rejected') ? 'text-rose-700 bg-rose-100' : 'text-emerald-700 bg-emerald-100' ?> px-1.5 py-0.5 rounded uppercase tracking-wider">
+<?= ($flow['decision'] === 'rejected') ? 'DECISION NOTICE' : 'APPROVED' ?>
+</span>
+</div>
+<div class="font-bold text-xs text-slate-800 leading-tight">READY FOR ADOPTION</div>
+<p class="text-[10px] text-slate-500 mt-1 leading-normal">
+Contract signing, medical handover, microchip registration, and pickup.
+</p>
+<div class="mt-4 text-[10px] <?= ($flow['decision'] === 'rejected') ? 'text-rose-700' : 'text-emerald-700' ?> font-bold flex items-center gap-1">
+<?= ($flow['decision'] === 'rejected') ? 'View Decision Notice →' : 'Finalize Adoption →' ?>
+</div>
+</a>
+<?php else: ?>
 <div class="border border-dashed border-slate-300 rounded-lg p-3.5 bg-slate-50/50">
 <div class="flex items-center justify-between mb-2">
 <div class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold flex items-center justify-center">3</div>
@@ -283,11 +364,38 @@
 </div>
 <div class="font-bold text-xs text-slate-800 leading-tight">READY FOR ADOPTION</div>
 <p class="text-[10px] text-slate-500 mt-1 leading-normal">
-                Contract signing, medical handover, microchip registration, and pickup.
-              </p>
+Contract signing, medical handover, microchip registration, and pickup.
+</p>
 <div class="mt-5 text-[9px] text-slate-400 font-medium">
-                Pending previous milestones
-              </div>
+Pending previous milestones
+</div>
+</div>
+<?php endif; ?>
+</div>
+<!-- Operational Stage Advance Action Box -->
+<div class="mt-4 p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+<div class="text-xs text-slate-700">
+<strong class="font-bold text-slate-900">Milestone Action:</strong>
+<?php if ($stage < 2): ?>
+Stage 01 is currently active. Once intake review &amp; residential checks complete, unlock Stage 02.
+<?php else: ?>
+Stage 01 completed! Virtual Meet &amp; Greet is active.
+<?php endif; ?>
+</div>
+<?php if ($stage < 2): ?>
+<form method="post" class="flex-shrink-0">
+<input type="hidden" name="action" value="advance_to_meet">
+<button type="submit" class="px-4 py-2 bg-[#e14d34] hover:bg-[#dc2626] text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+<span>Staff Approval: Advance to Meet &amp; Greet</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</button>
+</form>
+<?php else: ?>
+<a href="Dashboard_Meet&Greet.php" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 flex-shrink-0">
+<span>Go to Virtual Meet &amp; Greet Hub</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</a>
+<?php endif; ?>
 </div>
 </div>
 </div>
@@ -309,7 +417,7 @@
 </div>
 <div>
 <div class="font-bold text-xs text-slate-800">Government-Issued Photo ID</div>
-<div class="text-[10px] text-slate-400">TX Driver License • Sarah Jenkins (Verified Oct 11)</div>
+<div class="text-[10px] text-slate-400">TX Driver License • <?= htmlspecialchars($applicantName) ?> (Verified)</div>
 </div>
 </div>
 <a class="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline" href="#">View PDF</a>
@@ -495,7 +603,7 @@
 <div class="space-y-3 text-xs">
 <div>
 <div class="text-[10px] uppercase font-medium text-slate-400">PRIMARY APPLICANT</div>
-<div class="font-bold text-slate-800">Sarah Jenkins (sarah.j@example.com)</div>
+<div class="font-bold text-slate-800"><?= htmlspecialchars($applicantName) ?> (<?= htmlspecialchars($applicantEmail) ?>)</div>
 </div>
 <div>
 <div class="text-[10px] uppercase font-medium text-slate-400">HOUSEHOLD COMPOSITION</div>
@@ -517,8 +625,8 @@
 </div>
 </div>
 <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-<span class="">Submitted: Oct 11, 2026</span>
-<span class="font-mono">Ref: #APP-8492-TX</span>
+<span class="">Submitted: <?= date('M d, Y') ?></span>
+<span class="font-mono">Ref: <?= htmlspecialchars($appRef) ?></span>
 </div>
 </div>
 <!-- Need to Change Plans / Cancel Application -->
@@ -538,72 +646,8 @@
 </div>
 </main>
 <!-- END: MainContent -->
-<!-- BEGIN: MainFooter -->
-<footer class="bg-[#15191e] text-slate-400 text-xs mt-12 border-t border-slate-800">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-<div class="grid grid-cols-1 md:grid-cols-5 gap-8">
-<!-- Brand Info -->
-<div class="md:col-span-2 space-y-3">
-<div class="flex items-center space-x-1.5 font-black text-lg text-red-500 tracking-tight">
-<span class="">AD</span>
-<svg class="w-4 h-4 text-red-500 fill-current inline" viewBox="0 0 24 24">
-<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-</svg>
-<span class="">PTLY</span>
-</div>
-<p class="text-slate-400 text-xs max-w-sm leading-relaxed">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
-          </p>
-<div class="flex items-center space-x-3 pt-2">
-<a class="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700" href="#">f</a>
-<a class="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700" href="#">t</a>
-<a class="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700" href="#">in</a>
-<a class="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700" href="#">li</a>
-<a class="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700" href="#">yt</a>
-</div>
-</div>
-<!-- Links: Browse -->
-<div>
-<h5 class="text-white font-bold uppercase text-[11px] tracking-wider mb-3">Browse</h5>
-<ul class="space-y-2">
-<li class=""><a class="hover:text-white transition-colors" href="#">Browse Pets</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Adoption Process</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Success Stories</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">About Us</a></li>
-</ul>
-</div>
-<!-- Links: Resources -->
-<div>
-<h5 class="text-white font-bold uppercase text-[11px] tracking-wider mb-3">Resources</h5>
-<ul class="space-y-2">
-<li class=""><a class="hover:text-white transition-colors" href="#">FAQ</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Pet Care Tips</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Volunteer</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Support Center</a></li>
-</ul>
-</div>
-<!-- Contact Column -->
-<div>
-<h5 class="text-white font-bold uppercase text-[11px] tracking-wider mb-3">Contact</h5>
-<ul class="space-y-1.5 text-slate-400">
-<li class="">helloadoptly@gmail.com</li>
-<li class="">+1 (234) 567-890</li>
-<li class="">New York, USA</li>
-</ul>
-</div>
-</div>
-<!-- Footer Bottom Copyright & Legal -->
-<div class="border-t border-slate-800/80 mt-8 pt-6 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500">
-<div class="">© 2026 Adoptly. All rights reserved.</div>
-<div class="flex items-center space-x-4 mt-2 sm:mt-0">
-<a class="hover:text-slate-400" href="#">Privacy Policy</a>
-<span class="">|</span>
-<a class="hover:text-slate-400" href="#">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
-<!-- END: MainFooter -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 
 
 

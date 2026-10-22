@@ -4,6 +4,7 @@ declare(strict_types=1);
 if (!function_exists('e')) {
     function e(string $v): string { return htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); }
 }
+require_once __DIR__ . '/adoption_flow.php';
 
 $navLinks = [
     ['label' => 'Browse Pets',      'href' => 'Html/Browse_page.html', 'active' => false],
@@ -15,7 +16,7 @@ $navLinks = [
 // No dummy applicant data: every field starts empty.
 $user = [
     'first' => '', 'last' => '', 'initials' => '',
-    'role' => 'Applicant',
+    'role' => 'New Adopter',
     'email' => '', 'phone' => '', 'address' => '',
     'city' => '', 'state' => '', 'zip' => '',
     'coName' => '', 'coPhone' => '',
@@ -33,7 +34,6 @@ if ($fullName !== '') {
     $nameParts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $user['first'] = array_shift($nameParts) ?? '';
     $user['last'] = implode(' ', $nameParts);
-    $user['initials'] = strtoupper(substr($user['first'], 0, 1) . substr($user['last'], 0, 1));
 }
 $user['email'] = (string)($_SESSION['loggedInUser'] ?? '');
 $profileMap = [
@@ -46,6 +46,8 @@ foreach ($profileMap as $userKey => $profileKey) {
         $user[$userKey] = trim((string)$savedProfile[$profileKey]);
     }
 }
+$user['initials'] = compute_user_initials($user['first'], $user['last'], $fullName);
+
 $user['preferences'] = array_values(array_filter(
     array_map('intval', (array)($savedProfile['preferences'] ?? [])),
     static fn (int $preference): bool => in_array($preference, [0, 1], true)
@@ -60,6 +62,7 @@ if (!empty($profileOld) && is_array($profileOld)) {
             'address' => 'address', 'city' => 'city', 'state' => 'state', 'zip' => 'zip',
             'coName' => 'co_name', 'coPhone' => 'co_phone'];
     foreach ($map as $uk => $fk) { $user[$uk] = trim((string)($profileOld[$fk] ?? '')); }
+    $user['initials'] = compute_user_initials($user['first'], $user['last'], $fullName);
     $user['preferences'] = array_values(array_filter(
         array_map('intval', (array)($profileOld['pref'] ?? [])),
         static fn (int $preference): bool => in_array($preference, [0, 1], true)
@@ -160,8 +163,5 @@ $footerCols = [
     ],
     'Resources'   => [
         ['FAQ', 'Html/Adoption_process.html#faq'],
-        ['Pet Care Tips', 'Html/Adoption_process.html#faq'],
-        ['Volunteer', 'Html/about_us.html'],
-        ['Support Center', 'mailto:support@adoptly.org'],
     ],
 ];

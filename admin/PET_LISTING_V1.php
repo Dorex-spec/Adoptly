@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html>
 
 <html lang="en"><head>
@@ -95,24 +98,24 @@
 <!-- Right Controls: Global Search, Quick Tools & Admin Avatar -->
 <div class="flex items-center gap-5">
 <!-- Quick Search -->
-<div class="relative flex items-center">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-3 text-[18px] text-gray-400">search</span>
-<input class="w-72 h-8 pl-9 pr-12 rounded-md bg-[#F2F2F2] border border-[#E5E5E5] text-[13px] text-[#1F1F1F] placeholder:text-gray-400 focus:outline-none focus:border-[#E05A4F] focus:bg-white transition-all" placeholder="Search pets, applications, users..." type="text"/>
+<input name="search" class="w-72 h-8 pl-9 pr-12 rounded-md bg-[#F2F2F2] border border-[#E5E5E5] text-[13px] text-[#1F1F1F] placeholder:text-gray-400 focus:outline-none focus:border-[#E05A4F] focus:bg-white transition-all" placeholder="Search pets, applications, users..." type="text"/>
 <div class="absolute right-2 px-1.5 py-0.5 rounded border border-gray-300 bg-white font-mono text-[10px] text-gray-400 select-none">⌘K</div>
-</div>
+</form>
 <!-- Notification & Help Icons -->
 <div class="flex items-center gap-1.5">
-<button class="relative p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Notifications" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
 <span class="absolute top-1.5 right-1.5 w-4 h-4 bg-[#E05A4F] text-white font-mono text-[9px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
 </button>
-<button class="p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Help &amp; Support" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-gray-200"></div>
 <!-- Super Administrator Profile -->
-<div class="flex items-center gap-2.5 cursor-pointer group select-none">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-2.5 cursor-pointer group select-none" title="Staff &amp; Role Settings">
 <div class="w-8 h-8 rounded-full bg-[#E05A4F] flex items-center justify-center text-white text-[16px] font-semibold">
 <span class="material-symbols-outlined text-[18px]">person</span>
 </div>
@@ -147,11 +150,11 @@
 </div>
 <!-- Action Buttons -->
 <div class="flex items-center gap-2.5 flex-wrap">
-<button class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
+<button onclick="window.location.href='ADOPTION_METRICS_V1_.php?tab=export'" class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
 <span class="material-symbols-outlined text-[18px]">file_download</span>
 <span>Export CSV / Report</span>
 </button>
-<button class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
+<button onclick="alert('Batch Actions: Selected pet listings exported.')" class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
 <span class="material-symbols-outlined text-[18px]">tune</span>
 <span>Batch Actions</span>
 <span class="material-symbols-outlined text-[16px]">expand_more</span>
@@ -175,13 +178,13 @@
 </div>
 <div class="flex items-center gap-3">
 <span class="font-mono text-[11px] text-gray-500">Policy Engine: V2.4-STABLE</span>
-<button class="text-[#E05A4F] text-[12px] font-bold hover:underline" type="button">Config Rules</button>
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="text-[#E05A4F] text-[12px] font-bold hover:underline cursor-pointer" type="button">Config Rules</button>
 </div>
 </div>
 <!-- 4 KPI Inventory Cards -->
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 <!-- Card 1: Total Inventory -->
-<div class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs">
+<div onclick="window.location.reload()" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#E05A4F] transition-colors" title="Reload active inventory">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total Inventory</span>
 <div class="w-7 h-7 rounded bg-gray-100 flex items-center justify-center text-gray-600">
@@ -199,7 +202,7 @@
 </div>
 </div>
 <!-- Card 2: Available Pets -->
-<div class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs">
+<div onclick="window.location.href='PET_LISTING_V1.php?status=available'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#4CAF50] transition-colors" title="Filter Available">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Available Pets</span>
 <div class="w-7 h-7 rounded bg-emerald-50 flex items-center justify-center text-[#4CAF50]">
@@ -215,7 +218,7 @@
 </div>
 </div>
 <!-- Card 3: Pending Adoption -->
-<div class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs">
+<div onclick="window.location.href='ADOPTION_REVIEW_V1.php'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#d97706] transition-colors" title="Go to Applications Review">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pending Adoption</span>
 <div class="w-7 h-7 rounded bg-amber-50 flex items-center justify-center text-[#d97706]">
@@ -233,7 +236,7 @@
 </div>
 </div>
 <!-- Card 4: Adopted / Placed -->
-<div class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs">
+<div onclick="window.location.href='READY_FOR_ADOPTION_V1.php'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-blue-500 transition-colors" title="Go to Final Handover">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Adopted / Placed</span>
 <div class="w-7 h-7 rounded bg-blue-50 flex items-center justify-center text-blue-600">
@@ -341,13 +344,9 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-3">
-<!-- Pet Avatar Wireframe placeholder -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-<svg class="w-full h-full text-gray-300 absolute inset-0" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<span class="material-symbols-outlined text-[20px] text-gray-400 z-10">pets</span>
+<!-- Pet Avatar Image -->
+<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden">
+<img src="<?= get_admin_pet_image('Barnaby') ?>" alt="Barnaby" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
@@ -399,7 +398,7 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="#">
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Barnaby">
 <span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
 <span>3 Applicants</span>
 </a>
@@ -408,14 +407,14 @@
 </td>
 <td class="px-4 py-2 text-center">
 <div class="flex items-center justify-center gap-1">
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
 <span class="material-symbols-outlined text-[18px]">edit</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
 <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="More Options" type="button">
-<span class="material-symbols-outlined text-[18px]">more_vert</span>
+<button onclick="window.location.href='Adoption_Contracts_.php?pet=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Placement &amp; Contracts" type="button">
+<span class="material-symbols-outlined text-[18px]">description</span>
 </button>
 </div>
 </td>
@@ -427,17 +426,13 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-3">
-<!-- Wireframe placeholder -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-<svg class="w-full h-full text-gray-300 absolute inset-0" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<span class="material-symbols-outlined text-[20px] text-gray-400 z-10">cruelty_free</span>
+<!-- Pet Avatar Image -->
+<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'">
+<img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
-<span class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Polly</span>
+<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Polly</span>
 </div>
 <span class="text-[12px] text-gray-500">Domestic Short Hair Mix</span>
 <span class="font-mono text-[11px] text-gray-400">#MC-8492018814</span>
@@ -481,7 +476,7 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 text-[12px] font-semibold transition-colors" href="#">
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 text-[12px] font-semibold transition-colors" href="ADOPTION_REVIEW_V1.php?search=Polly">
 <span class="material-symbols-outlined text-[15px]">pending_actions</span>
 <span>1 Active Review</span>
 </a>
@@ -489,14 +484,14 @@
 </td>
 <td class="px-4 py-2 text-center">
 <div class="flex items-center justify-center gap-1">
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
 <span class="material-symbols-outlined text-[18px]">edit</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
 <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="More Options" type="button">
-<span class="material-symbols-outlined text-[18px]">more_vert</span>
+<button onclick="window.location.href='Meet_and_Greet_V1_.php?pet=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Schedule Meet &amp; Greet" type="button">
+<span class="material-symbols-outlined text-[18px]">calendar_month</span>
 </button>
 </div>
 </td>
@@ -508,13 +503,9 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-3">
-<!-- Wireframe placeholder -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-<svg class="w-full h-full text-gray-300 absolute inset-0" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<span class="material-symbols-outlined text-[20px] text-gray-400 z-10">pets</span>
+<!-- Pet Avatar Image -->
+<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden">
+<img src="<?= get_admin_pet_image('Jasper') ?>" alt="Jasper" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
@@ -562,7 +553,7 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="#">
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Jasper">
 <span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
 <span>8 Applicants</span>
 </a>
@@ -571,14 +562,14 @@
 </td>
 <td class="px-4 py-2 text-center">
 <div class="flex items-center justify-center gap-1">
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
 <span class="material-symbols-outlined text-[18px]">edit</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
 <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="More Options" type="button">
-<span class="material-symbols-outlined text-[18px]">more_vert</span>
+<button onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Medical Clearance" type="button">
+<span class="material-symbols-outlined text-[18px]">medical_services</span>
 </button>
 </div>
 </td>
@@ -590,17 +581,13 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-3">
-<!-- Wireframe placeholder -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-<svg class="w-full h-full text-gray-300 absolute inset-0" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<span class="material-symbols-outlined text-[20px] text-gray-400 z-10">cruelty_free</span>
+<!-- Pet Avatar Image -->
+<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Mochi'">
+<img src="<?= get_admin_pet_image('Mochi') ?>" alt="Mochi" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
-<span class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Mochi</span>
+<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Mochi'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Mochi</span>
 <span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
 </div>
 <span class="text-[12px] text-gray-500">Scottish Fold Mix</span>
@@ -645,18 +632,18 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-2">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 text-gray-700 text-[12px] font-medium">
+<a href="Adoption_Contracts_.php?pet=Mochi" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-blue-50 text-gray-700 hover:text-blue-700 text-[12px] font-medium transition-colors" title="View Placement Record">
 <span class="material-symbols-outlined text-[15px] text-gray-500">verified_user</span>
 <span>Placed #AD-490</span>
-</span>
+</a>
 </div>
 </td>
 <td class="px-4 py-2 text-center">
 <div class="flex items-center justify-center gap-1">
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="View Placement Contract" type="button">
+<button onclick="window.location.href='Adoption_Contracts_.php?pet=Mochi'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="View Placement Contract" type="button">
 <span class="material-symbols-outlined text-[18px]">description</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Archive Pet" type="button">
+<button onclick="alert('Mochi (#MC-1108239924) placement archive record saved.');" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Archive Pet" type="button">
 <span class="material-symbols-outlined text-[18px]">archive</span>
 </button>
 </div>
@@ -669,17 +656,13 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-3">
-<!-- Wireframe placeholder -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 flex items-center justify-center relative overflow-hidden">
-<svg class="w-full h-full text-gray-300 absolute inset-0" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<span class="material-symbols-outlined text-[20px] text-gray-400 z-10">pets</span>
+<!-- Pet Avatar Image -->
+<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'">
+<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
-<span class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Bella</span>
+<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Bella</span>
 <span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
 </div>
 <span class="text-[12px] text-gray-500">Border Collie Mix</span>
@@ -724,7 +707,7 @@
 </td>
 <td class="px-4 py-2">
 <div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="#">
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Bella">
 <span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
 <span>5 Applicants</span>
 </a>
@@ -732,14 +715,14 @@
 </td>
 <td class="px-4 py-2 text-center">
 <div class="flex items-center justify-center gap-1">
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
 <span class="material-symbols-outlined text-[18px]">edit</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
 <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
 </button>
-<button class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="More Options" type="button">
-<span class="material-symbols-outlined text-[18px]">more_vert</span>
+<button onclick="window.location.href='READY_FOR_ADOPTION_V1.php?pet=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Ready for Handover" type="button">
+<span class="material-symbols-outlined text-[18px]">task_alt</span>
 </button>
 </div>
 </td>
@@ -823,14 +806,14 @@
 <span class="px-2 py-0.5 rounded-full bg-[#FFE1DD] text-[#E53935] text-[11px] font-bold">5 Action Items</span>
 </div>
 <div class="space-y-2.5">
-<div class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100">
+<div onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-red-50/50 hover:border-red-200 transition-colors" title="Review Rabies Boosters">
 <div class="flex items-center gap-2.5">
 <span class="material-symbols-outlined text-[20px] text-[#E53935]">warning</span>
 <span class="text-[13px] font-medium text-[#1F1F1F]">Pending Rabies Boosters</span>
 </div>
 <span class="font-mono text-[12px] font-bold text-[#E53935]">3 Dogs</span>
 </div>
-<div class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100">
+<div onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-amber-50/50 hover:border-amber-200 transition-colors" title="Review Spay/Neuter Appts">
 <div class="flex items-center gap-2.5">
 <span class="material-symbols-outlined text-[20px] text-[#d97706]">pending</span>
 <span class="text-[13px] font-medium text-[#1F1F1F]">Awaiting Spay/Neuter Appt</span>
@@ -858,7 +841,7 @@
 <span class="text-[12px] text-gray-500 leading-snug">Fully vetted, microchipped &amp; dossier published online.</span>
 </div>
 </div>
-<button class="text-left text-[12px] font-bold text-[#E05A4F] hover:underline flex items-center gap-1 mt-3" type="button">
+<button onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="text-left text-[12px] font-bold text-[#E05A4F] hover:underline flex items-center gap-1 mt-3 cursor-pointer" type="button">
 <span>Review Medical Queue</span>
 <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
 </button>
@@ -867,4 +850,29 @@
 </div>
 </main>
 </div>
+<script>
+  // Table search & filter synchronization
+  document.addEventListener('DOMContentLoaded', function() {
+    const tableSearch = document.querySelector('input[placeholder*="microchip"]');
+    if (tableSearch) {
+      tableSearch.addEventListener('input', function(e) {
+        const val = e.target.value.toLowerCase().trim();
+        const rows = document.querySelectorAll('tbody tr');
+        rows.forEach(r => {
+          const text = r.textContent.toLowerCase();
+          r.style.display = text.includes(val) ? '' : 'none';
+        });
+      });
+    }
+
+    const resetBtn = document.querySelector('button[title="Reset Filters"]');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function() {
+        if (tableSearch) tableSearch.value = '';
+        const rows = document.querySelectorAll('tbody tr');
+        rows.forEach(r => r.style.display = '');
+      });
+    }
+  });
+</script>
 </body></html>

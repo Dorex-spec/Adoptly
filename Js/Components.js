@@ -1,5 +1,14 @@
 const appRoot = new URL("../", document.currentScript.src);
 const appPath = (path) => new URL(path, appRoot).href;
+
+// Ensure unified lazy loading engine is active on all pages using Components.js
+if (!window.AdoptlyLazy) {
+  const lazyScript = document.createElement("script");
+  lazyScript.src = appPath("Js/lazy-load.js");
+  lazyScript.async = true;
+  document.head ? document.head.appendChild(lazyScript) : document.documentElement.appendChild(lazyScript);
+}
+
 const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   "&": "&amp;",
   "<": "&lt;",
@@ -8,11 +17,31 @@ const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (character) => (
   "'": "&#39;"
 }[character]));
 
-const navbarHTML = (headerPlaceholder) => `
+function computeClientInitials(name) {
+  if (!name || !name.trim()) return "NA";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return "NA";
+}
+
+const navbarHTML = (headerPlaceholder) => {
+  const rawInitials = headerPlaceholder.dataset.userInitials;
+  const name = headerPlaceholder.dataset.userName || "New Adopter";
+  const initials = (rawInitials && rawInitials !== "NA" && rawInitials.trim() !== "")
+    ? rawInitials
+    : computeClientInitials(name);
+  const role = headerPlaceholder.dataset.userRole || "New Adopter";
+
+  return `
   <header class="w-full bg-white border-b border-gray-100 sticky top-0 z-50 shadow-sm">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between">
-      <a class="group relative flex items-center" href="${appPath(headerPlaceholder.dataset.loggedIn === "true" ? "Welcome_page.php" : "Html/index.html")}" aria-label="Adoptly home" title="Back to Home">
-        <img src="${appPath("photos/logoNav.png")}" alt="Adoptly Logo" class="h-10 w-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      <a class="group relative flex items-center gap-2" href="${appPath("Html/index.html")}" aria-label="Adoptly home" title="Back to Home">
+        <img src="${appPath("photos/logoNav.png")}" alt="Adoptly Logo" class="h-10 w-auto" loading="lazy" decoding="async">
         <span aria-hidden="true" class="pointer-events-none absolute left-1/2 top-full z-50 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">Back to Home</span>
       </a>
       <nav class="hidden h-full items-center gap-8 text-sm font-medium text-gray-600 md:flex" aria-label="Main navigation">
@@ -28,13 +57,15 @@ const navbarHTML = (headerPlaceholder) => `
           </svg>
         </a>
         ${headerPlaceholder.dataset.loggedIn === "true" ? `
-        <a href="${appPath("Resume_profile.php")}" class="flex h-10 shrink-0 items-center gap-2.5 border-l border-gray-200 pl-4 text-left" aria-label="Adopter profile: ${escapeHTML(headerPlaceholder.dataset.userName)}">
-          <span class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-sm font-bold text-[#E05A4F]">${headerPlaceholder.dataset.userPhoto ? `<img class="h-full w-full object-cover" src="${appPath(escapeHTML(headerPlaceholder.dataset.userPhoto))}" alt="${escapeHTML(headerPlaceholder.dataset.userName)} profile photo">` : escapeHTML(headerPlaceholder.dataset.userInitials || "NA")}</span>
-          <span class="hidden sm:flex flex-col text-xs">
-            <strong class="font-semibold text-gray-900">${escapeHTML(headerPlaceholder.dataset.userName)}</strong>
-            <small class="text-gray-500">${escapeHTML(headerPlaceholder.dataset.userRole || "New Adopter")}</small>
+        <a href="${appPath("Resume_profile.php")}" class="user-pill flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full border border-[#EAE5E3] bg-white hover:border-[#E05A4F] transition-all shadow-xs text-left group" aria-label="Adopter profile: ${escapeHTML(name)}">
+          <span id="hdr-avatar" class="avatar flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-xs font-bold text-[#E05A4F] flex-shrink-0">${headerPlaceholder.dataset.userPhoto ? `<img class="h-full w-full object-cover" src="${appPath(escapeHTML(headerPlaceholder.dataset.userPhoto))}" alt="${escapeHTML(name)} profile photo" loading="lazy" decoding="async">` : escapeHTML(initials)}</span>
+          <span class="user-pill__text hidden sm:flex flex-col text-left">
+            <strong id="hdr-name" class="font-bold text-gray-900 leading-tight text-xs group-hover:text-[#E05A4F] transition-colors">${escapeHTML(name)}</strong>
+            <small class="text-gray-500 font-medium text-[11px] leading-tight mt-0.5">${escapeHTML(role)}</small>
           </span>
-          <span aria-hidden="true" class="text-gray-400">⌄</span>
+          <svg class="w-3.5 h-3.5 text-gray-400 group-hover:text-[#E05A4F] transition-colors shrink-0 ml-0.5 hidden sm:inline-block" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+          </svg>
         </a>
         ` : `
         <a class="inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-[#E05A4F] transition-colors hidden sm:inline-flex" href="${appPath("Html/log_in.html")}">Login</a>
@@ -44,25 +75,44 @@ const navbarHTML = (headerPlaceholder) => `
     </div>
   </header>
 `;
+};
 
 const footerHTML = `
-  <footer class="bg-[#181818] text-gray-300 pt-16 pb-8 border-t border-gray-800">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+  <footer class="bg-[#181818] text-gray-300 pt-16 pb-8 border-t border-gray-800" data-purpose="global-footer">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-gray-800">
         <div class="md:col-span-4 space-y-4">
           <div class="flex items-center space-x-2">
-            <img src="${appPath("photos/adoptly logo.png")}" alt="Adoptly Logo" class="h-10 w-auto">
+            <a href="${appPath("Html/index.html")}"><img src="${appPath("photos/adoptly logo.png")}" alt="Adoptly Logo" class="h-9 w-auto object-contain" loading="lazy" decoding="async"></a>
           </div>
           <p class="text-xs text-gray-400 max-w-xs leading-relaxed">
-            Helping rescue pets find safe, loving homes and lifelong companionship.
+            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
           </p>
-          <div class="pt-2">
-            <a class="text-xs text-gray-300 hover:text-white transition" href="mailto:helloadoptly@gmail.com">Contact Adoptly</a>
+          <!-- Social Media Links -->
+          <div class="flex items-center gap-2.5 pt-2">
+            <a href="https://www.facebook.com/share/1GYJLEyYbJ/" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Facebook" aria-label="Facebook">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+            </a>
+            <a href="https://x.com/yka_syy" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Twitter / X" aria-label="Twitter">
+              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+            </a>
+            <a href="https://www.instagram.com/adoptly_2026?mdxt=MXJ2Z2U4NTI4bHRtNw==" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Instagram" aria-label="Instagram">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+            </a>
+            <a href="https://www.facebook.com/meraki.jz" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Li / LinkedIn" aria-label="LinkedIn">
+              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
+            </a>
+            <a href="https://youtube.com/@adoptly_2026?si=8xIdk6oKWuvZ1n2U" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="YouTube" aria-label="YouTube">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            </a>
+          </div>
+          <div class="pt-1">
+            <a class="text-xs text-gray-300 hover:text-[#E05A4F] transition" href="mailto:support@adoptly.org">Contact Adoptly Support</a>
           </div>
         </div>
         <div class="hidden md:block md:col-span-1"></div>
         <div class="md:col-span-2 space-y-3">
-          <h4 class="text-sm font-bold text-white tracking-wide">Browse</h4>
+          <h4 class="text-sm font-bold text-white tracking-wide uppercase">Browse</h4>
           <ul class="space-y-2 text-xs text-gray-400">
             <li><a class="hover:text-white transition" href="${appPath("Html/Browse_page.html")}">Browse Pets</a></li>
             <li><a class="hover:text-white transition" href="${appPath("Html/Adoption_process.html")}">Adoption Process</a></li>
@@ -71,24 +121,28 @@ const footerHTML = `
           </ul>
         </div>
         <div class="md:col-span-2 space-y-3">
-          <h4 class="text-sm font-bold text-white tracking-wide">Resources</h4>
+          <h4 class="text-sm font-bold text-white tracking-wide uppercase">Resources</h4>
           <ul class="space-y-2 text-xs text-gray-400">
             <li><a class="hover:text-white transition" href="${appPath("Html/Adoption_process.html")}#faq">FAQ</a></li>
-            <li><a class="hover:text-white transition" href="${appPath("Html/heart.html")}">Saved Pets</a></li>
           </ul>
         </div>
         <div class="md:col-span-3 space-y-3">
-          <h4 class="text-sm font-bold text-white tracking-wide">Contact</h4>
+          <h4 class="text-sm font-bold text-white tracking-wide uppercase">Contact</h4>
           <ul class="space-y-2 text-xs text-gray-400">
-            <li><a class="hover:text-white transition" href="mailto:helloadoptly@gmail.com">helloadoptly@gmail.com</a></li>
-            <li><a class="hover:text-white transition" href="tel:+1234567890">+1 (234) 567-890</a></li>
+            <li><a class="hover:text-[#E05A4F] transition-colors" href="mailto:support@adoptly.org">support@adoptly.org</a></li>
+            <li><a class="hover:text-[#E05A4F] transition-colors" href="tel:+15550192834">(555) 019-2834</a></li>
+            <li>Hours: 9am - 6pm EST</li>
             <li>New York, USA</li>
           </ul>
         </div>
       </div>
       <div class="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500">
-        <p>&copy; 2026 Adoptly. All rights reserved.</p>
-        <span class="mt-3 sm:mt-0">Adoptly animal adoption services</span>
+        <p>&copy; 2026 Adoptly Pet Adoption Organization. All rights reserved.</p>
+        <div class="flex items-center gap-4 mt-3 sm:mt-0">
+          <a class="hover:text-gray-300 transition" href="${appPath("Html/Privacy.html")}">Privacy Policy</a>
+          <span>|</span>
+          <a class="hover:text-gray-300 transition" href="${appPath("Html/Term_of_Service.html")}">Terms of Service</a>
+        </div>
       </div>
     </div>
   </footer>

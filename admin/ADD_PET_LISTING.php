@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html>
 
 <html lang="en"><head>
@@ -155,22 +158,22 @@
 <span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span>
 </div>
 <div class="flex items-center gap-space-lg">
-<div class="relative flex items-center">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span>
-<input class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/>
+<input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/>
 <div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant bg-surface-container-low font-code-num text-[10px] text-secondary select-none">⌘K</div>
-</div>
+</form>
 <div class="flex items-center gap-space-xs">
-<button class="relative p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
 <span class="absolute top-1 right-1 w-4 h-4 bg-error text-on-error font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
 </button>
-<button class="p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-outline-variant"></div>
-<div class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
 <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
 </div>
@@ -189,11 +192,11 @@
 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md pb-space-lg pt-4">
 <div class="flex flex-col gap-1">
 <div class="flex items-center gap-space-xs font-label-sm text-label-sm text-secondary">
-<span>Admin Portal</span>
+<a href="v1_dashboard.php" class="hover:text-primary transition-colors">Admin Portal</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-<span>Pet Management</span>
+<a href="PET_LISTING_V1.php" class="hover:text-primary transition-colors">Pet Management</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-<span>Pet Listings</span>
+<a href="PET_LISTING_V1.php" class="hover:text-primary transition-colors">Pet Listings</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="text-primary font-bold">Add New Pet</span>
 </div>
@@ -203,15 +206,15 @@
             </p>
 </div>
 <div class="flex items-center gap-space-sm self-start lg:self-center">
-<button class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<button onclick="alert('Pet dossier saved as draft.'); window.location.href='PET_LISTING_V1.php';" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
 <span class="material-symbols-outlined text-[18px]">save</span>
 <span>Save as Draft</span>
 </button>
-<button class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<button onclick="window.open('../Pet_details.php?pet=Bella', '_blank')" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
 <span class="material-symbols-outlined text-[18px]">open_in_new</span>
 <span>Preview Public Profile</span>
 </button>
-<button class="h-[34px] px-4 rounded bg-primary hover:bg-[#d44f44] text-on-primary font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs font-semibold" type="button">
+<button onclick="alert('Pet listing successfully published to the live adoption directory!'); window.location.href='PET_LISTING_V1.php';" class="h-[34px] px-4 rounded bg-primary hover:bg-[#d44f44] text-on-primary font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs font-semibold" type="button">
 <span class="material-symbols-outlined text-[18px]">check_circle</span>
 <span>Publish Pet Listing</span>
 </button>
@@ -561,10 +564,7 @@
 <label class="font-label-md text-label-md text-on-surface font-semibold">Featured Main Hero Image (Catalog Card Cover)</label>
 <div class="bg-surface-container-low border border-outline-variant p-space-md rounded-lg flex flex-col md:flex-row items-center gap-space-md">
 <div class="w-32 h-32 rounded-lg overflow-hidden shrink-0 shadow-xs relative group bg-[#EAEAEA] border border-outline-variant">
-<svg class="w-full h-full bg-[#EAEAEA]" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="#9ca3af" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="#9ca3af" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
+<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella Hero" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 <div class="absolute inset-0 bg-[#1F1F1F]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
 <span class="material-symbols-outlined text-on-primary text-[24px]">visibility</span>
 </div>
@@ -579,11 +579,12 @@
                       This image serves as the primary preview thumbnail across the marketplace, shelter catalog, and social cards.
                     </p>
 <div class="flex items-center gap-space-sm pt-2">
-<button class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<input type="file" id="petPhotoInput" class="hidden" accept="image/*" onchange="if(this.files[0]) alert('Selected image: ' + this.files[0].name);"/>
+<button onclick="document.getElementById('petPhotoInput').click()" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
 <span class="material-symbols-outlined text-[16px]">autorenew</span>
 <span>Replace Photo</span>
 </button>
-<button class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<button onclick="alert('Photo Crop &amp; Alignment Tool: Dimensions locked to 1920x1280px standard aspect ratio.');" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
 <span class="material-symbols-outlined text-[16px]">crop</span>
 <span>Crop &amp; Frame</span>
 </button>
@@ -600,39 +601,30 @@
 <div class="grid grid-cols-2 sm:grid-cols-4 gap-space-md">
 <!-- Thumbnail 1 -->
 <div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<svg class="w-full h-full bg-[#EAEAEA]" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="#9ca3af" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="#9ca3af" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<button class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
+<img src="../photos/images/pet/bella (3).jpg" alt="Photo 1" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+<button onclick="if(confirm('Remove Photo 1?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
 <span class="material-symbols-outlined text-[14px]">close</span>
 </button>
 <div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 1</div>
 </div>
 <!-- Thumbnail 2 -->
 <div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<svg class="w-full h-full bg-[#EAEAEA]" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="#9ca3af" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="#9ca3af" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<button class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
+<img src="../photos/BROWSE PAGE/BELLA.jpg" alt="Photo 2" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/pet/bella (3).jpg'"/>
+<button onclick="if(confirm('Remove Photo 2?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
 <span class="material-symbols-outlined text-[14px]">close</span>
 </button>
 <div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 2</div>
 </div>
 <!-- Thumbnail 3 -->
 <div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<svg class="w-full h-full bg-[#EAEAEA]" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="#9ca3af" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="#9ca3af" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<button class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
+<img src="../photos/images/polly (2).jpg" alt="Photo 3" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
+<button onclick="if(confirm('Remove Photo 3?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
 <span class="material-symbols-outlined text-[14px]">close</span>
 </button>
 <div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 3</div>
 </div>
 <!-- Add Slot 4 -->
-<div class="rounded-lg aspect-square bg-surface-container-low border border-dashed border-outline hover:bg-surface-container-lowest transition-colors flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer">
+<div onclick="document.getElementById('petPhotoInput').click()" class="rounded-lg aspect-square bg-surface-container-low border border-dashed border-outline hover:bg-surface-container-lowest transition-colors flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer">
 <span class="material-symbols-outlined text-[24px] text-primary">add_photo_alternate</span>
 <span class="font-label-sm text-label-sm font-semibold text-on-surface">Add Photo</span>
 <span class="font-code-num text-[10px] text-secondary">Slot 4 of 4</span>
@@ -654,12 +646,9 @@
 </div>
 <!-- The Catalog Mini Card Component -->
 <div class="rounded-xl overflow-hidden bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col">
-<!-- Card Image Wireframe Placeholder -->
-<div class="relative aspect-4/3 w-full bg-[#EAEAEA]">
-<svg class="w-full h-full bg-[#EAEAEA]" preserveaspectratio="none" viewbox="0 0 100 100">
-<line stroke="#9ca3af" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="#9ca3af" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
+<!-- Card Image Preview -->
+<div class="relative aspect-4/3 w-full bg-[#EAEAEA] overflow-hidden">
+<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 <div class="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1F1F1F]/80 text-on-primary backdrop-blur-xs font-label-sm text-label-sm font-semibold">
 <div class="w-2 h-2 rounded-full bg-[#4CAF50]"></div>
 <span>Available</span>

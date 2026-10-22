@@ -181,28 +181,11 @@ unset($link);
 </head>
 <body class="min-h-screen flex flex-col bg-dot-pattern">
 <!-- BEGIN: TopStickyNavigation -->
-<header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#EAE5E3] transition-all" data-purpose="site-navigation-header">
-<div class="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[68px] flex items-center justify-between gap-5">
-<a aria-label="Adoptly Home" class="flex items-center gap-1.5 text-2xl logo-font text-[#E05A4F] select-none" href="../Welcome_page.php">
-<img src="../photos/logoNav.png" alt="Adoptly" class="h-10 w-auto">
-</a>
-<nav class="hidden md:flex items-center gap-6 text-sm font-medium text-gray-600" aria-label="Main navigation">
-<?php foreach ($navLinks as $link): ?>
-<a class="hover:text-[#E05A4F] transition-colors" href="<?= e($link['href']) ?>"><?= e($link['label']) ?></a>
-<?php endforeach; ?>
-</nav>
-<div class="flex items-center gap-4">
-<a aria-label="Saved Pets" class="text-[#64748B] hover:text-[#E05A4F] transition-colors p-1" href="../Html/heart.html"><i class="fa-regular fa-heart text-[19px]"></i></a>
-<div class="flex items-center gap-3 cursor-pointer group select-none">
-<div class="w-9 h-9 rounded-full bg-[#FFE1DD] text-[#E05A4F] flex items-center justify-center font-bold text-xs"<?= $user['photo'] !== '' ? ' style="background-image:url(&quot;../' . e($user['photo']) . '&quot;);background-size:cover;background-position:center"' : '' ?>><?= $user['photo'] === '' ? e($user['initials'] !== '' ? $user['initials'] : '👤') : '' ?></div>
-<div class="hidden sm:flex flex-col text-left">
-<span class="text-xs font-bold text-[#1F1F1F] leading-tight group-hover:text-[#E05A4F] transition-colors"><?= e($fullName !== '' ? $fullName : 'New Applicant') ?></span>
-<span class="text-[11px] font-medium text-[#4CAF50]"><?= e($user['role']) ?></span>
-</div>
-</div>
-</div>
-</div>
-</header>
+<div id="navbar-placeholder"
+  data-user-name="<?= e($fullName !== '' ? $fullName : 'New Applicant') ?>"
+  data-user-initials="<?= e($user['initials'] !== '' ? $user['initials'] : 'NA') ?>"
+  data-user-photo="<?= e($user['photo']) ?>"
+  data-user-role="<?= e($user['role']) ?>"></div>
 <!-- END: TopStickyNavigation -->
 <!-- BEGIN: MainContentWrapper -->
 <main class="flex-grow max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
@@ -221,7 +204,7 @@ unset($link);
 </li>
 <li class="flex items-center">
 <span class="text-gray-300 mx-1">/</span>
-<a class="hover:text-[#E05A4F] transition-colors" href="../Welcome_page.php">Dashboard</a>
+<a class="hover:text-[#E05A4F] transition-colors" href="../Dashboard_userProfile.php">Dashboard</a>
 </li>
 <li class="flex items-center">
 <span class="text-gray-300 mx-1">/</span>
@@ -335,7 +318,7 @@ unset($link);
 <div class="my-4 border-t border-[#F0EBE9]"></div>
 <!-- Utility Links -->
 <div class="space-y-1">
-<a class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#71717A] hover:text-[#1F1F1F] hover:bg-gray-50 transition-colors" href="../Welcome_page.php">
+<a class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#71717A] hover:text-[#1F1F1F] hover:bg-gray-50 transition-colors" href="../Dashboard_userProfile.php">
 <i class="fa-solid fa-house text-[15px]"></i>
 <span>Dashboard</span>
 </a>
@@ -492,87 +475,7 @@ unset($link);
 </main>
 <!-- END: MainContentWrapper -->
 <!-- BEGIN: GlobalDarkFooter -->
-<footer class="bg-[#1F1F1F] text-[#A0AEC0] text-xs mt-16 border-t border-gray-800" data-purpose="site-footer">
-<div class="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-<div class="grid grid-cols-1 md:grid-cols-5 gap-8">
-<!-- Left Brand Description -->
-<div class="md:col-span-2 space-y-4">
-<div class="flex items-center gap-1.5 text-2xl logo-font text-[#E05A4F]">
-<span class="text-white">AD</span>
-<i class="fa-solid fa-paw text-[20px] text-[#E05A4F] -mt-0.5"></i>
-<span class="text-white">PTLY</span>
-</div>
-<p class="text-xs leading-relaxed max-w-sm text-gray-400">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
-          </p>
-<!-- Social Links -->
-<div class="flex items-center gap-2.5 pt-2">
-<a aria-label="Facebook" class="w-8 h-8 rounded-full bg-[#2A2A2A] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors text-xs" href="#">
-<i class="fa-brands fa-facebook-f"></i>
-</a>
-<a aria-label="Twitter" class="w-8 h-8 rounded-full bg-[#2A2A2A] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors text-xs" href="#">
-<i class="fa-brands fa-x-twitter"></i>
-</a>
-<a aria-label="Instagram" class="w-8 h-8 rounded-full bg-[#2A2A2A] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors text-xs" href="#">
-<i class="fa-brands fa-instagram"></i>
-</a>
-<a aria-label="LinkedIn" class="w-8 h-8 rounded-full bg-[#2A2A2A] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors text-xs" href="#">
-<i class="fa-brands fa-linkedin-in"></i>
-</a>
-<a aria-label="YouTube" class="w-8 h-8 rounded-full bg-[#2A2A2A] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors text-xs" href="#">
-<i class="fa-brands fa-youtube"></i>
-</a>
-</div>
-</div>
-<!-- Column 1: Browse -->
-<div>
-<h3 class="text-xs font-bold text-white uppercase tracking-wider mb-3">Browse</h3>
-<ul class="space-y-2">
-<li><a class="hover:text-white transition-colors" href="../Html/Browse_page.html">Browse Pets</a></li>
-<li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html">Adoption Process</a></li>
-<li><a class="hover:text-white transition-colors" href="../Html/donation.html">Success Stories</a></li>
-<li><a class="hover:text-white transition-colors" href="../Html/about_us.html">About Us</a></li>
-</ul>
-</div>
-<!-- Column 2: Resources -->
-<div>
-<h3 class="text-xs font-bold text-white uppercase tracking-wider mb-3">Resources</h3>
-<ul class="space-y-2">
-<li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html#faq">FAQ</a></li>
-<li><a class="hover:text-white transition-colors" href="../Html/Adoption_process.html#faq">Pet Care Tips</a></li>
-<li><a class="hover:text-white transition-colors" href="../Html/about_us.html">Volunteer</a></li>
-<li><a class="hover:text-white transition-colors" href="mailto:support@adoptly.org">Support Center</a></li>
-</ul>
-</div>
-<!-- Column 3: Contact -->
-<div>
-<h3 class="text-xs font-bold text-white uppercase tracking-wider mb-3">Contact</h3>
-<ul class="space-y-2">
-<li class="flex items-center gap-2">
-<i class="fa-regular fa-envelope text-gray-500"></i>
-<a class="hover:text-white transition-colors" href="mailto:helloadoptly@gmail.com">helloadoptly@gmail.com</a>
-</li>
-<li class="flex items-center gap-2">
-<i class="fa-solid fa-phone text-gray-500"></i>
-<span>+1 (234) 567-890</span>
-</li>
-<li class="flex items-center gap-2">
-<i class="fa-solid fa-location-dot text-gray-500"></i>
-<span>New York, USA</span>
-</li>
-</ul>
-</div>
-</div>
-<!-- Copyright Sub-footer -->
-<div class="mt-10 pt-6 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-3">
-<p>© 2026 Adoptly. All rights reserved.</p>
-<div class="flex items-center gap-4">
-<a class="hover:text-white transition-colors" href="#">Privacy Policy</a>
-<span>|</span>
-<a class="hover:text-white transition-colors" href="#">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
+<div id="footer-placeholder"></div>
+<script src="../Js/Components.js"></script>
 <!-- END: GlobalDarkFooter -->
 </body></html>

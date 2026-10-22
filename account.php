@@ -53,6 +53,11 @@ $_SESSION['profile_complete'] = true;
 $_SESSION['full_name'] = trim($profile['first_name'] . ' ' . $profile['last_name']);
 $_SESSION['loggedInUser'] = strtolower($profile['email']);
 
+// Keep user full name and profile synchronized in database
+require_once __DIR__ . '/database/db.php';
+db_save_user($_SESSION['loggedInUser'], $_SESSION['full_name'], '', $profile);
+db_sync_current_session_to_database();
+
 if ($photoPath !== null) {
     $_SESSION['profile_photo'] = $photoPath;
 }

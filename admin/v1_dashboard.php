@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html>
 
 <html class="h-full" lang="en"><head>
@@ -85,24 +88,24 @@
 <!-- Center & Right Utilities -->
 <div class="flex items-center gap-6">
 <!-- Universal Search Bar -->
-<div class="relative w-80">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative w-80">
 <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-[18px]">search</span>
-<input class="w-full h-9 pl-9 pr-12 rounded-lg bg-slate-100/80 border-transparent text-xs text-slate-700 placeholder-slate-400 focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search pets, applications, users..." type="text"/>
-<span class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] text-slate-400 select-none">⌘K</span>
-</div>
+<input name="search" class="w-full h-9 pl-9 pr-12 rounded-lg bg-slate-100/80 border-transparent text-xs text-slate-700 placeholder-slate-400 focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search pets, applications, users..." type="text"/>
+<button type="submit" class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] text-slate-400 select-none hover:text-slate-700">↵</button>
+</form>
 <!-- Notification & Help Icons -->
 <div class="flex items-center gap-2 text-slate-500">
-<button class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button" title="View Notifications">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
 <span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
 </button>
-<button class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button" title="System Alerts & Help">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- Admin User Profile -->
-<div class="flex items-center gap-3 cursor-pointer group">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 cursor-pointer group" title="Staff Role & Permissions">
 <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
 <span class="material-symbols-outlined text-[20px]">person</span>
 </div>
@@ -137,7 +140,7 @@
 <span>Today: Oct 24, 2026</span>
 <span class="material-symbols-outlined text-slate-400 text-[16px]">arrow_drop_down</span>
 </div>
-<button class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" title="Refresh data" type="button">
+<button onclick="window.location.reload()" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" title="Refresh data" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">refresh</span>
 <span>Refresh</span>
 </button>
@@ -157,7 +160,7 @@
 <h2 class="text-base font-bold text-slate-900">Action Items &amp; Recent Activity</h2>
 <p class="text-xs text-slate-500 mt-0.5">High-priority operational queue items across intake, licensing, and screening</p>
 </div>
-<a class="text-xs font-semibold text-brand hover:underline flex items-center gap-1 self-start sm:self-center" href="#">
+<a class="text-xs font-semibold text-brand hover:underline flex items-center gap-1 self-start sm:self-center" href="ADOPTION_REVIEW_V1.php">
 <span>View All 24 Tasks</span>
 <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
 </a>
@@ -165,10 +168,10 @@
 <!-- Filter Row Toolbar -->
 <div class="p-3.5 bg-slate-50/60 border-b border-slate-200/80 flex flex-col md:flex-row items-stretch md:items-center gap-2.5 text-xs">
 <!-- Search tasks input -->
-<div class="relative flex-1">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex-1">
 <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-[18px]">search</span>
-<input class="w-full h-9 pl-9 pr-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search tasks, applicants, pet IDs..." type="text"/>
-</div>
+<input name="search" class="w-full h-9 pl-9 pr-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search tasks, applicants, pet IDs..." type="text"/>
+</form>
 <!-- Task filter dropdown -->
 <div class="flex items-center gap-1 px-3 h-9 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer hover:bg-slate-50 transition-colors">
 <span class="text-slate-400">Task:</span>
@@ -195,7 +198,7 @@
 </thead>
 <tbody class="divide-y divide-slate-100 text-slate-700">
 <!-- Row 1: Marcus Vance -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='ADOPTION_REVIEW_V1.php'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-slate-100 text-slate-700 font-mono font-bold text-xs flex items-center justify-center border border-slate-200 flex-shrink-0">
@@ -203,8 +206,9 @@
                       </div>
 <div class="flex flex-col">
 <span class="font-bold text-slate-900 text-[13px]">Marcus Vance</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1 mt-0.5">
-                          Target: <span class="font-medium text-slate-600">Bella (Cat #A8921)</span>
+<span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
+  <img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  Target: <span class="font-medium text-slate-600">Bella (Cat #A8921)</span>
 </span>
 </div>
 </div>
@@ -226,7 +230,7 @@
 </td>
 </tr>
 <!-- Row 2: Oakridge Animal Rescue -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-brand-50 text-brand font-mono font-bold text-xs flex items-center justify-center border border-brand-200 flex-shrink-0">
@@ -257,7 +261,7 @@
 </td>
 </tr>
 <!-- Row 3: Elena Rostova -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='Meet_and_Greet_V1_.php'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-blue-50 text-blue-600 font-mono font-bold text-xs flex items-center justify-center border border-blue-200 flex-shrink-0">
@@ -288,7 +292,7 @@
 </td>
 </tr>
 <!-- Row 4: David & Clara Lin -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=verify_documents'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-purple-50 text-purple-700 font-mono font-bold text-xs flex items-center justify-center border border-purple-200 flex-shrink-0">
@@ -296,8 +300,9 @@
                       </div>
 <div class="flex flex-col">
 <span class="font-bold text-slate-900 text-[13px]">David &amp; Clara Lin</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1 mt-0.5">
-                          Target: <span class="font-medium text-slate-600">Polly (Cat #A9011)</span>
+<span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
+  <img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
+  Target: <span class="font-medium text-slate-600">Polly (Cat #A9011)</span>
 </span>
 </div>
 </div>
@@ -319,7 +324,7 @@
 </td>
 </tr>
 <!-- Row 5: Silver Springs Shelter -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 font-mono font-bold text-xs flex items-center justify-center border border-emerald-200 flex-shrink-0">
@@ -377,14 +382,14 @@
 <h3 class="text-sm font-bold text-slate-900">Upcoming Interviews</h3>
 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 font-mono">3 Today</span>
 </div>
-<a class="text-xs font-semibold text-brand hover:underline" href="#">Calendar</a>
+<a class="text-xs font-semibold text-brand hover:underline" href="Meet_and_Greet_V1_.php">Calendar</a>
 </div>
 <div class="flex flex-col gap-3 mt-3.5">
 <!-- Item 1: Jordan Lee -->
 <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col gap-2">
 <div class="flex items-center justify-between">
 <span class="px-2 py-0.5 rounded bg-brand text-white font-mono text-[10px] font-bold">2:30 PM (in 45m)</span>
-<a class="text-brand font-semibold text-xs flex items-center gap-0.5 hover:underline" href="#">
+<a class="text-brand font-semibold text-xs flex items-center gap-0.5 hover:underline" href="Meet_and_Greet_V1_.php">
                     Join <span class="material-symbols-outlined text-[14px]">videocam</span>
 </a>
 </div>
@@ -401,7 +406,7 @@
 <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col gap-2">
 <div class="flex items-center justify-between">
 <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">4:00 PM</span>
-<a class="text-slate-600 font-semibold text-xs flex items-center gap-0.5 hover:text-slate-900" href="#">
+<a class="text-slate-600 font-semibold text-xs flex items-center gap-0.5 hover:text-slate-900" href="ADOPTION_REVIEW_V1.php?tab=verify_documents">
                     Prep <span class="material-symbols-outlined text-[14px]">description</span>
 </a>
 </div>

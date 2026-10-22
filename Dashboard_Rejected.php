@@ -1,3 +1,30 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+
+// Restore user data from database if logged in
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+    db_restore_user_session($loggedInUser);
+}
+
+$userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
+$_SESSION['adoption_submitted'] = true;
+$_SESSION['adoption_milestone_stage'] = 3;
+$_SESSION['adoption_decision'] = 'rejected';
+
+$ans = $_SESSION['adoptly']['answers'] ?? [];
+$petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
+$_SESSION['target_pet'] = $petTarget;
+
+// Sync application in database as Rejected
+db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Application Rejected');
+?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -45,62 +72,14 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col justify-between text-slate-800 antialiased">
-<!-- BEGIN: MainHeader -->
-<header class="border-b border-slate-200 bg-white sticky top-0 z-50">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-<!-- Logo & Primary Navigation -->
-<div class="flex items-center space-x-10">
-<a class="flex items-center space-x-2 text-decoration-none" href="#">
-<span class="text-2xl font-black tracking-tight text-brand">ADOPTLY</span>
-<span class="text-xs px-1.5 py-0.5 rounded border border-slate-300 text-slate-500 font-medium tracking-wide">[WF]</span>
-</a>
-<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-600">
-<a class="hover:text-brand transition-colors" href="#">Browse Pets</a>
-<a class="hover:text-brand transition-colors" href="#">Adoption Process</a>
-<a class="hover:text-brand transition-colors" href="#">Donate</a>
-<a class="hover:text-brand transition-colors" href="#">About</a>
-</nav>
-</div>
-<!-- User Utility Controls -->
-<div class="flex items-center space-x-5">
-<!-- Favorites with Badge -->
-<button class="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-full transition-colors" title="Favorites">
-<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path>
-</svg>
-<span class="absolute top-1 right-1 bg-slate-900 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">4</span>
-</button>
-<!-- Notification Bell with Ping -->
-<button class="relative p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded-full transition-colors" title="Notifications">
-<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path>
-</svg>
-<span class="absolute top-2 right-2 w-2 h-2 bg-brand rounded-full ring-2 ring-white"></span>
-</button>
-<!-- User Profile Pill -->
-<div class="flex items-center space-x-3 pl-2 border-l border-slate-200">
-<div class="w-9 h-9 rounded-full bg-slate-200 text-slate-700 font-semibold flex items-center justify-center text-xs">
-            SJ
-          </div>
-<div class="hidden sm:block text-left text-xs">
-<div class="font-bold text-slate-900 leading-tight">Sarah Jenkins</div>
-<div class="text-slate-400 font-medium">Applicant ID #MG-9034</div>
-</div>
-<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-</div>
-</div>
-</div>
-</header>
-<!-- END: MainHeader -->
+<div id="navbar-placeholder"></div>
 <!-- BEGIN: PageContent -->
 <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-grow space-y-6">
 <!-- Breadcrumb -->
 <nav class="flex items-center space-x-2 text-xs text-slate-500 font-medium">
-<a class="hover:text-slate-800 transition-colors" href="#">Home</a>
+<a class="hover:text-slate-800 transition-colors" href="Welcome_page.php">Home</a>
 <span class="">/</span>
-<a class="hover:text-slate-800 transition-colors" href="#">Adopter Portal</a>
+<a class="hover:text-slate-800 transition-colors" href="Dashboard_userProfile.php">Dashboard</a>
 <span class="">/</span>
 <a class="hover:text-slate-800 transition-colors" href="#">Application Status</a>
 <span class="">/</span>
@@ -115,7 +94,7 @@
 <span class="px-2.5 py-1 bg-red-600 text-white text-[11px] font-bold uppercase rounded tracking-wider">
               Decision Concluded
             </span>
-<span class="text-xs font-semibold text-slate-400">REF <span class="text-slate-700">#APP-8492</span></span>
+<span class="text-xs font-semibold text-slate-400">REF <span class="text-slate-700"><?= htmlspecialchars($appRef) ?></span></span>
 <span class="text-slate-300">•</span>
 <span class="text-xs text-slate-500 font-medium">Updated Today, 11:30 AM CST</span>
 </div>
@@ -123,7 +102,7 @@
             Application Decision Notice
           </h1>
 <p class="text-slate-600 text-sm leading-relaxed">
-            Detailed outcome statement regarding your adoption application for <strong class="text-slate-900">Bella</strong>. Please review the shelter screening findings, counselor feedback, and recommended fast-track alternatives below.
+            Detailed outcome statement regarding your adoption application for <strong class="text-slate-900"><?= htmlspecialchars($petTarget) ?></strong>. Please review the shelter screening findings, counselor feedback, and recommended fast-track alternatives below.
           </p>
 </div>
 <!-- Right: Action Buttons Group -->
@@ -201,7 +180,7 @@
 </div>
 </a>
 <div class="pt-2 border-t border-slate-100 space-y-1">
-<a class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 text-white shadow-sm transition" href="#">
+<a class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 text-white shadow-sm transition" href="Dashboard_userProfile.php">
 <div class="flex items-center space-x-2.5">
 <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -400,12 +379,12 @@
                   Explore available pets pre-filtered for your approved home setup (<strong class="text-slate-700">Good with Kids, Apartment/Townhouse friendly</strong>).
                 </p>
 </div>
-<button class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-xs font-semibold bg-brand hover:bg-brand-hover text-white shadow-sm transition">
+<a href="Html/Browse_page.html" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-xs font-semibold bg-brand hover:bg-brand-hover text-white shadow-sm transition">
 <span class="">Browse Compatible Pets</span>
 <svg class="w-3.5 h-3.5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 <path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
-</button>
+</a>
 </div>
 <!-- Update Your Profile Card -->
 <div class="border border-slate-200 rounded-xl p-4 flex flex-col justify-between space-y-4 hover:border-slate-300 transition">
@@ -420,9 +399,9 @@
                   Keep your application dossier active. Upload updated landlord letters, revised preferences, or supplemental references.
                 </p>
 </div>
-<button class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm transition">
+<a href="Adoption_application_form.php" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm transition">
 <span class="">Update Profile &amp; Files</span>
-</button>
+</a>
 </div>
 </div>
 <!-- Bottom Appeal Link Strip -->
@@ -454,11 +433,7 @@
 <!-- Pet Info Row with Wireframe/Photo Placeholder -->
 <div class="flex items-center space-x-4">
 <div class="w-20 h-20 bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<svg class="w-full h-full text-slate-300 stroke-current" preserveAspectRatio="none" viewBox="0 0 100 100">
-<line stroke-width="1" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke-width="1" x1="0" x2="100" y1="100" y2="0"></line>
-</svg>
-<span class="absolute text-[10px] font-bold text-slate-400 tracking-wider">[BELLA]</span>
+<img src="photos/images/pet/bella (3).jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="space-y-1">
 <div class="flex items-center space-x-2">
@@ -527,11 +502,7 @@
 <div class="border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3 hover:border-slate-300 transition">
 <div class="flex items-center space-x-3">
 <div class="w-12 h-12 bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<svg class="w-full h-full text-slate-300 stroke-current" preserveAspectRatio="none" viewBox="0 0 100 100">
-<line stroke-width="1" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke-width="1" x1="0" x2="100" y1="100" y2="0"></line>
-</svg>
-<span class="absolute text-[8px] font-bold text-slate-400">[POLLY]</span>
+<img src="photos/images/polly (2).jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/POLLY.jpg'"/>
 </div>
 <div class="space-y-1">
 <div class="text-xs font-bold text-slate-900">Polly</div>
@@ -541,19 +512,15 @@
                 </div>
 </div>
 </div>
-<button class="px-3 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg shadow-sm transition">
+<a href="Adoption_application_form.php?pet=Polly" class="px-3 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg shadow-sm transition inline-flex items-center">
               Apply
-            </button>
+            </a>
 </div>
 <!-- Candidate Pet 2: Bailey -->
 <div class="border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3 hover:border-slate-300 transition">
 <div class="flex items-center space-x-3">
 <div class="w-12 h-12 bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<svg class="w-full h-full text-slate-300 stroke-current" preserveAspectRatio="none" viewBox="0 0 100 100">
-<line stroke-width="1" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke-width="1" x1="0" x2="100" y1="100" y2="0"></line>
-</svg>
-<span class="absolute text-[8px] font-bold text-slate-400">[BAILEY]</span>
+<img src="photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 <div class="space-y-1">
 <div class="text-xs font-bold text-slate-900">Bailey</div>
@@ -563,94 +530,17 @@
                 </div>
 </div>
 </div>
-<button class="px-3 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg shadow-sm transition">
+<a href="Adoption_application_form.php?pet=Bailey" class="px-3 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg shadow-sm transition inline-flex items-center">
               Apply
-            </button>
+            </a>
 </div>
 </div>
 </aside>
 </div>
 </main>
 <!-- END: PageContent -->
-<!-- BEGIN: MainFooter -->
-<footer class="bg-black text-white mt-16 pt-16 pb-12 border-t border-slate-800">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-<!-- Footer Columns -->
-<div class="grid grid-cols-1 md:grid-cols-5 gap-8">
-<!-- Brand Info (Col span 2) -->
-<div class="md:col-span-2 space-y-4">
-<div class="flex items-center space-x-2">
-<span class="text-2xl font-black tracking-tight text-white">ADOPTLY</span>
-<span class="text-xs px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 font-medium">[WF]</span>
-</div>
-<p class="text-xs text-slate-400 max-w-sm leading-relaxed">
-            Helping rescue pets find safe, loving homes through transparent adoption workflows and compassionate shelter networks.
-          </p>
-<div class="flex items-center space-x-3 pt-2">
-<a class="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-400 hover:text-white transition" href="#">f</a>
-<a class="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-400 hover:text-white transition" href="#">t</a>
-<a class="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-400 hover:text-white transition" href="#">in</a>
-<a class="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-400 hover:text-white transition" href="#">yt</a>
-</div>
-</div>
-<!-- Links: Browse -->
-<div class="space-y-3">
-<div class="text-xs font-bold uppercase tracking-wider text-slate-300">Browse</div>
-<ul class="space-y-2 text-xs text-slate-400 font-medium">
-<li class=""><a class="hover:text-white transition-colors" href="#">Browse Pets</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Adoption Process</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Success Stories</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">About Us</a></li>
-</ul>
-</div>
-<!-- Links: Resources -->
-<div class="space-y-3">
-<div class="text-xs font-bold uppercase tracking-wider text-slate-300">Resources</div>
-<ul class="space-y-2 text-xs text-slate-400 font-medium">
-<li class=""><a class="hover:text-white transition-colors" href="#">Adopter FAQ</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Pet Care Tips</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Volunteer Opportunities</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Support Center</a></li>
-</ul>
-</div>
-<!-- Links: Contact -->
-<div class="space-y-3">
-<div class="text-xs font-bold uppercase tracking-wider text-slate-300">Contact</div>
-<ul class="space-y-2 text-xs text-slate-400 font-medium">
-<li class="flex items-center space-x-2">
-<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-<span class="">hello@adoptly@gmail.com</span>
-</li>
-<li class="flex items-center space-x-2">
-<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-<span class="">+1 (234) 567-890</span>
-</li>
-<li class="flex items-center space-x-2">
-<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-<path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-<span class="">Austin &amp; New York, USA</span>
-</li>
-</ul>
-</div>
-</div>
-<!-- Copyright Bar -->
-<div class="pt-8 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
-<div class="">© 2026 Adoptly. All rights reserved.</div>
-<div class="flex items-center space-x-6">
-<a class="hover:text-slate-400 transition-colors" href="#">Privacy Policy</a>
-<span class="">|</span>
-<a class="hover:text-slate-400 transition-colors" href="#">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
-<!-- END: MainFooter -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 
 
 </body></html>

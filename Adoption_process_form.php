@@ -445,6 +445,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   if ($action === 'restart') {
     $_SESSION['adoptly'] = ['page' => 0, 'answers' => [], 'files' => []];
+    $_SESSION['adoption_submitted'] = false;
+    $_SESSION['adoption_milestone_stage'] = 0;
   } else {
     // Preserve edits on both Next and Back. Clear checkbox groups first so
     // unchecking every option is also saved correctly.
@@ -473,7 +475,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'goto') {
       $_SESSION['adoptly']['page'] = max(0, min(12, (int) ($_POST['target'] ?? 0)));
     } else {
-      $_SESSION['adoptly']['page'] = min(12, $page + 1);
+      $nextPage = min(12, $page + 1);
+      $_SESSION['adoptly']['page'] = $nextPage;
+      if ($nextPage >= 12) {
+        $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+
+        // Only process and submit if a real user is signed in / logged in
+        if ($loggedInUser !== '') {
+          $_SESSION['adoptly']['submitted'] = true;
+          $_SESSION['adoption_submitted'] = true;
+          if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 1) {
+            $_SESSION['adoption_milestone_stage'] = 1;
+          }
+
+          // Save application to database for admin ADOPTION_REVIEW_V1.php
+          require_once __DIR__ . '/database/db.php';
+          $ans = $_SESSION['adoptly']['answers'] ?? [];
+          $appApplicant = trim((string)($_SESSION['full_name'] ?? ($ans['full_name'] ?? ''))) ?: $loggedInUser;
+          $appPet = trim((string)($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella'))) ?: 'Bella';
+          $appEmail = $loggedInUser;
+          $appPhone = trim((string)($ans['phone'] ?? ''));
+          $appAddress = trim((string)($ans['address'] ?? ''));
+          $appIntent = trim((string)($ans['intent'] ?? 'Cat')) ?: 'Cat';
+
+          $appPhoto = 'photos/BROWSE PAGE/' . strtoupper($appPet) . '.jpg';
+          if (!file_exists(__DIR__ . '/' . $appPhoto)) {
+            $appPhoto = 'photos/BROWSE PAGE/BELLA.jpg';
+          }
+
+          if (empty($_SESSION['current_app_ref'])) {
+            $_SESSION['current_app_ref'] = '#APP-' . strtoupper(substr(md5($loggedInUser . time()), 0, 4));
+          }
+          $appRef = $_SESSION['current_app_ref'];
+
+          $householdParts = [];
+          if (!empty($ans['housing_type'])) $householdParts[] = 'Type: ' . $ans['housing_type'];
+          if (!empty($ans['ownership'])) $householdParts[] = 'Ownership: ' . $ans['ownership'];
+          if (!empty($ans['adults_count'])) $householdParts[] = $ans['adults_count'] . ' Adults';
+          if (!empty($ans['children_count'])) $householdParts[] = $ans['children_count'] . ' Children';
+          $householdInfo = !empty($householdParts) ? implode(' • ', $householdParts) : ($appAddress ?: 'Detached Residence');
+
+          db_save_or_update_application([
+            'user_email' => $loggedInUser,
+            'reference_id' => $appRef,
+            'applicant_name' => $appApplicant,
+            'email' => $appEmail,
+            'phone' => $appPhone,
+            'location' => $appAddress ?: 'Austin, TX',
+            'pet_name' => $appPet,
+            'pet_type' => ucfirst($appIntent),
+            'pet_breed' => 'Companion Pet',
+            'pet_id' => '#' . strtoupper(substr($appIntent, 0, 3)) . '-' . rand(1000, 9999),
+            'pet_photo' => $appPhoto,
+            'shelter_location' => 'Austin Animal Center',
+            'tab_category' => 'review_applications',
+            'stage' => 1,
+            'status' => 'pending_review',
+            'status_label' => 'Under Review',
+            'reviewer' => 'Unassigned',
+            'sla_badge' => 'Just Now',
+            'sla_type' => 'normal',
+            'household_info' => $householdInfo,
+            'care_experience' => (string)($ans['prior_experience'] ?? 'Experienced pet guardian.'),
+            'income_range' => (string)($ans['income'] ?? ''),
+            'documents_status' => 'Pending Initial Review',
+            'interview_slot' => 'Not Scheduled',
+            'notes' => (string)($ans['adoption_reason'] ?? 'Submitted through Adoptly process form.'),
+            'form_data' => json_encode($ans),
+          ]);
+        } else {
+          // If no user is signed in or logged in, do not advance to submitted page.
+          // Require authentication first so no orphan/fake account is created in database.
+          header('Location: php/log_in.php?msg=login_required');
+          exit;
+        }
+      }
     }
   }
   header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
@@ -1564,6 +1640,11 @@ function labelFor(string $key, array $sections): string
                 back to edit any section if changes are needed.</p>
             </div>
           </div>
+          <?php if (empty($_SESSION['loggedInUser'])): ?>
+            <div style="background:#fff3cd;color:#856404;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-size:12px;border:1px solid #ffeeba;">
+              <strong>Notice:</strong> You are not currently signed in. To submit this application and track its progress, please <a href="php/sign_in.php" style="color:#df594d;font-weight:700;text-decoration:underline;">Sign In</a> or <a href="php/log_in.php" style="color:#df594d;font-weight:700;text-decoration:underline;">Log In</a>.
+            </div>
+          <?php endif; ?>
           <div class="summary">
             <?php foreach ([
               ['Chosen Pet & Motivation', labelFor('target_pet', $sections), labelFor('shelter', $sections), 4],
@@ -1594,7 +1675,7 @@ function labelFor(string $key, array $sections): string
           <h1>Thank You! Your Application Has Been Received</h1>
           <p>We’re thrilled you’ve taken the first step toward giving a rescue pet their forever home. Our adoption review
             specialists are already screening your responses.</p>
-          <code>Reference ID: <strong>#AD-92841</strong></code>
+          <code>Reference ID: <strong><?= htmlspecialchars($_SESSION['current_app_ref'] ?? '#APP-8492') ?></strong></code>
           <div class="milestones"><small>Application milestones & timeline</small>
             <div><span class="done">✓</span><strong>1. Submitted</strong><em>Today</em></div>
             <div><span class="current">•</span><strong>2. Screening & Review</strong><em>Est. 24–48 hours</em></div>
@@ -1613,9 +1694,13 @@ function labelFor(string $key, array $sections): string
           <div class="confirmation-notice"><strong>Confirmation sent:</strong> A verification link, application copy, and
             initial screening checklist have been emailed to you.</div>
           <div class="confirmation-actions">
+            <a class="primary" href="Dashboard_userProfile.php" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:#e05a4f;color:#fff;font-weight:700;padding:0.75rem 1.5rem;border-radius:0.5rem;box-shadow:0 1px 2px rgba(0,0,0,0.05);gap:0.5rem;">
+              <span>Go to Application Dashboard</span>
+              <span>→</span>
+            </a>
             <form method="post"><input type="hidden" name="page" value="12"><input type="hidden" name="target"
                 value="11"><button class="secondary" name="action" value="goto">Review Answers</button></form>
-            <form method="post"><input type="hidden" name="page" value="12"><button class="primary" name="action"
+            <form method="post"><input type="hidden" name="page" value="12"><button class="secondary" name="action"
                 value="restart">Start New Application</button></form>
           </div>
         </section>
@@ -1624,6 +1709,7 @@ function labelFor(string $key, array $sections): string
     <footer class="site-footer">“A small act of love can change <strong>two</strong> lives.”<small>Adoptly • Connecting
         pets to loving homes and hearts.</small></footer>
   </div>
+  <script src="Js/lazy-load.js" async></script>
 </body>
 
 </html>

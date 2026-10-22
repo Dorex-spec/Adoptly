@@ -21,6 +21,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&amp;display=swap"
     rel="stylesheet">
 
+  <!-- Unified Lazy Loading & Transition Engine -->
+  <script src="../Js/lazy-load.js"></script>
+
   <!-- Tailwind Configuration -->
   <script>
     tailwind.config = {
@@ -73,7 +76,7 @@
       </p>
 
       <!-- Hero Pet Image -->
-      <img src="../photos/New_Hero_Bg.png" alt="Group of pets looking out of a cardboard box"
+      <img src="../photos/New_Hero_Bg.png" alt="Group of pets looking out of a cardboard box" loading="eager" fetchpriority="high" decoding="async"
         class="mt-8 mx-auto max-w-3xl w-full h-72 sm:h-80 md:h-[420px] object-cover rounded-2xl">
 
       <!-- Search Filter Widget -->
@@ -286,9 +289,8 @@
         <!-- Card 1: Bella (Black Cat) -->
         <article data-species="cat"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/bella.jpg" alt="Bella - Black Cat"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/bella.jpg" alt="Bella - Black Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -310,12 +312,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Bella"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Bella"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -323,9 +325,8 @@
         <!-- Card 2: Polly (Cat) -->
         <article data-species="cat"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/POLLY.jpg" alt="Polly - Tabby Cat"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/POLLY.jpg" alt="Polly - Tabby Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -346,12 +347,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Polly"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Polly"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -359,9 +360,8 @@
         <!-- Card 3: Marley (Australian Shepherd Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/MARLEY.jpg" alt="Marley - Australian Shepherd Dog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/MARLEY.jpg" alt="Marley - Australian Shepherd Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -382,12 +382,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Marley"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Marley"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -395,9 +395,8 @@
         <!-- Card 4: Beau (French Bulldog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/extra phto/4.jpg" alt="Beau - French Bulldog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/extra phto/4.jpg" alt="Beau - French Bulldog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -418,12 +417,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Beau"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Beau"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -431,9 +430,8 @@
         <!-- Card 5: Casper (Samoyed Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/CASPER.jpg" alt="Casper - Samoyed Dog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/CASPER.jpg" alt="Casper - Samoyed Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -454,12 +452,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Casper"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Casper"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -467,9 +465,8 @@
         <!-- Card 6: Maleficent (Husky Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/MALEFICENT.jpg" alt="Maleficent - Siberian Husky Dog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/MALEFICENT.jpg" alt="Maleficent - Siberian Husky Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -490,12 +487,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Maleficent"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Maleficent"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -503,9 +500,8 @@
         <!-- Card 7: Bailey (White Longhair Cat) -->
         <article data-species="cat"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey - White Longhair Cat"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey - White Longhair Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -527,12 +523,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Bailey"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Bailey"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -540,9 +536,8 @@
         <!-- Card 8: Ali (Pug Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/extra phto/8.jpg" alt="Ali - Pug Dog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/extra phto/8.jpg" alt="Ali - Pug Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -563,12 +558,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Ali"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Ali"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -576,9 +571,8 @@
         <!-- Card 9: Lemon (Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/LEMON.jpg" alt="Lemon - Mixed Breed Puppy"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/LEMON.jpg" alt="Lemon - Mixed Breed Puppy" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -599,12 +593,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Lemon"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Lemon"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -612,9 +606,8 @@
         <!-- Card 10: Danny (Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/DANNY.jpg" alt="Danny - American Bulldog Dog"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/DANNY.jpg" alt="Danny - American Bulldog Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -636,12 +629,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Danny"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Danny"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -649,9 +642,8 @@
         <!-- Card 11: Mary Kate (Dog) -->
         <article data-species="dog"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/BROWSE PAGE/MARY KATE.jpg" alt="Mary Kate - Mixed Breed Puppy"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/BROWSE PAGE/MARY KATE.jpg" alt="Mary Kate - Mixed Breed Puppy" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -672,12 +664,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Mary%20Kate"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Mary%20Kate"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -685,9 +677,8 @@
         <!-- Card 12: Hunter (Cat) -->
         <article data-species="cat"
           class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
-          <div class="relative h-48 bg-white flex items-end p-3 border-b border-gray-100">
-            <img src="../photos/extra phto/3.jpg" alt="Hunter - Maine Coon Cat"
-              class="w-full h-full absolute inset-0 object-cover">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/extra phto/3.jpg" alt="Hunter - Maine Coon Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
               class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -709,12 +700,12 @@
               </div>
             </div>
             <div class="pt-3 flex items-center gap-2">
-              <button
-                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition">Adopt
-                Me</button>
-              <button
-                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition">More
-                About Me</button>
+              <a href="../Pet_details.php?pet=Hunter"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt
+                Me</a>
+              <a href="../Pet_details.php?pet=Hunter"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More
+                About Me</a>
             </div>
           </div>
         </article>
@@ -752,9 +743,8 @@
 
         <!-- Feature Image -->
         <div
-          class="relative mx-auto w-full max-w-md h-80 sm:h-96 rounded-3xl bg-white border border-gray-200 shadow-sm overflow-hidden">
-          <img src="../photos/cat dog.jpg" alt="A cat and dog sitting together on a bed"
-            class="w-full h-full object-cover">
+          class="relative mx-auto w-full max-w-md h-80 sm:h-96 rounded-3xl bg-gray-100 lazy-skeleton border border-gray-200 shadow-sm overflow-hidden">
+          <img src="../photos/cat dog.jpg" alt="A cat and dog sitting together on a bed" class="w-full h-full object-cover" loading="lazy" decoding="async">
         </div>
 
         <!-- 4 Value Proposition Cards -->
@@ -888,9 +878,8 @@
       <div
         class="bg-white rounded-3xl overflow-hidden shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-2">
         <!-- Sarah & Charlie Photo -->
-        <div class="w-full h-72 md:h-auto min-h-[320px] bg-white border-r border-gray-100 overflow-hidden relative">
-          <img src="../photos/Sarah&corgi.webp" alt="Sarah and her Corgi, Charlie"
-            class="w-full h-full object-cover absolute inset-0">
+        <div class="w-full h-72 md:h-auto min-h-[320px] bg-gray-100 lazy-skeleton border-r border-gray-100 overflow-hidden relative">
+          <img src="../photos/Sarah&corgi.webp" alt="Sarah and her Corgi, Charlie" class="w-full h-full object-cover absolute inset-0" loading="lazy" decoding="async">
         </div>
 
         <!-- Content Area -->
@@ -936,9 +925,8 @@
   <!-- BEGIN: CallToActionBanner -->
   <section class="py-20 relative bg-stone-700 text-white overflow-hidden">
     <!-- Background Image -->
-    <div class="absolute inset-0">
-      <img src="../photos/livingroomwithfamily&pets.avif" alt="Family with adopted pets in living room"
-        class="w-full h-full object-cover">
+    <div class="absolute inset-0 bg-stone-900 lazy-skeleton">
+      <img src="../photos/livingroomwithfamily&pets.avif" alt="Family with adopted pets in living room" class="w-full h-full object-cover" loading="lazy" decoding="async">
     </div>
 
     <!-- Subtle overlay -->
@@ -973,6 +961,7 @@
   <!-- BEGIN: MainFooter -->
   <div id="footer-placeholder"></div>
   <!-- END: MainFooter -->
+  <script src="../Js/lazy-load.js"></script>
   <script src="../Js/Components.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {

@@ -1,3 +1,47 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+
+// Restore user application and milestone state from database
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+    db_restore_user_session($loggedInUser);
+}
+
+$flow = get_adoption_milestone_state();
+$isSubmitted = $flow['is_submitted'];
+$stage = $flow['stage'];
+$decision = $flow['decision'];
+$stage3Url = $flow['stage3_url'];
+
+// Adopter profile details (from session or real signed in user)
+$adopter = $_SESSION['adopter_profile_draft'] ?? ($_SESSION['adopter_profile'] ?? []);
+$firstName = trim((string)($adopter['first_name'] ?? ''));
+$lastName = trim((string)($adopter['last_name'] ?? ''));
+$userName = trim((string)($_SESSION['full_name'] ?? ''));
+if ($userName === '' && ($firstName !== '' || $lastName !== '')) {
+    $userName = trim($firstName . ' ' . $lastName);
+}
+if ($userName === '') {
+    $userName = trim((string)($_SESSION['adoptly']['answers']['full_name'] ?? ''));
+}
+if ($userName === '') {
+    $userName = trim((string)($_SESSION['loggedInUser'] ?? 'New Adopter'));
+}
+
+$userInitials = compute_user_initials($firstName, $lastName, $userName);
+
+// Target Pet details
+$targetPetName = $_SESSION['adoptly']['answers']['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella');
+if (empty($targetPetName)) $targetPetName = 'Bella';
+$targetPetPhoto = 'photos/BROWSE PAGE/' . strtoupper(trim($targetPetName)) . '.jpg';
+if (!file_exists(__DIR__ . '/' . $targetPetPhoto)) {
+    $targetPetPhoto = 'photos/BROWSE PAGE/BELLA.jpg';
+}
+?>
 <!DOCTYPE html><html class="h-full bg-[#FCF9F8] stitch-anim-fade-in" lang="en" style=""><head>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -53,66 +97,16 @@
   </style>
 </head>
 <body class="flex flex-col min-h-screen text-[#1F1F1F] bg-[#FCF9F8] antialiased w-full">
-<!-- BEGIN: Sticky MainHeader -->
-<header class="sticky top-0 z-50 bg-white border-b border-[#EAE5E3]">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-<!-- Brand Logo -->
-<div class="flex items-center flex-shrink-0">
-<a aria-label="Adoptly Home" class="flex items-center gap-1 group" href="#home">
-<span class="text-2xl font-black font-display tracking-tight text-[#E05A4F] flex items-center">
-            AD<svg class="w-6 h-6 text-[#E05A4F] inline-block -mt-1 mx-0.5" fill="currentColor" viewBox="0 0 24 24"><circle cx="7" cy="8" r="2.2"></circle><circle cx="17" cy="8" r="2.2"></circle><circle cx="11.5" cy="5" r="2.2"></circle><circle cx="4.5" cy="12.5" r="1.8"></circle><path d="M7 16.5c0-2.5 2.5-4.5 5-4.5s5 2 5 4.5c0 2-2 3.5-5 3.5s-5-1.5-5-3.5z"></path></svg>PTLY
-          </span>
-</a>
-</div>
-<!-- Center Navigation Links -->
-<nav class="hidden md:flex flex-1 items-center justify-center gap-8 text-sm font-medium text-neutral-600">
-<a class="hover:text-[#E05A4F] transition-colors" href="#browse">Browse Pets</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#adoption-process">Adoption Process</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#donate">Donate</a>
-<a class="hover:text-[#E05A4F] transition-colors" href="#about">About</a>
-</nav>
-<!-- Right Actions: Wishlist, Notification & Adopter Profile -->
-<div class="flex items-center gap-4 flex-shrink-0">
-<!-- Favorites Badge -->
-<button aria-label="Favorites list" class="relative p-2 text-neutral-600 hover:text-[#E05A4F] rounded-full hover:bg-neutral-100 transition-colors" type="button">
-<svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
-<path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute -top-0.5 -right-0.5 bg-neutral-900 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center border-2 border-white">0</span>
-</button>
-<!-- Notification Bell -->
-<button aria-label="Notifications" class="relative p-2 text-neutral-600 hover:text-[#E05A4F] rounded-full hover:bg-neutral-100 transition-colors" type="button">
-<svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
-<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute top-1.5 right-1.5 w-2 h-2 bg-[#E05A4F] rounded-full ring-2 ring-white"></span>
-</button>
-<!-- Verified Adopter Profile Pill -->
-<div class="flex items-center gap-2.5 pl-2 py-1 pr-3 rounded-full border border-[#EAE5E3] bg-white hover:border-neutral-400 transition-all cursor-pointer shadow-sm">
-<div class="w-8 h-8 rounded-full bg-[#F7E9D7] text-[#665D4F] font-bold flex items-center justify-center text-xs">SJ</div>
-<div class="hidden sm:flex flex-col text-left">
-<span class="font-bold text-neutral-900 leading-tight text-xs">Sarah Jenkins</span>
-<span class="text-neutral-500 font-medium flex items-center gap-1 text-[10px] mt-0.5">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Verified Adopter
-            </span>
-</div>
-<svg class="w-3.5 h-3.5 text-neutral-400 ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-</div>
-</div>
-</div>
-</header>
-<!-- END: Sticky MainHeader -->
+<div id="navbar-placeholder"></div>
 <!-- BEGIN: BreadcrumbNavigation -->
 <div class="border-b border-[#EAE5E3] bg-white/60 backdrop-blur-xs">
 <nav aria-label="Breadcrumb" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 w-full">
 <ol class="flex items-center space-x-2 text-xs text-neutral-500 font-medium">
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#home">Home</a></li>
+<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="Welcome_page.php">Home</a></li>
 <li class=""><span class="text-neutral-300">/</span></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#dashboard">Dashboard</a></li>
+<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="Dashboard_userProfile.php">Dashboard</a></li>
 <li class=""><span class="text-neutral-300">/</span></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#account-settings">Account Settings</a></li>
+<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="Resume_profile.php">Account Settings</a></li>
 <li class=""><span class="text-neutral-300">/</span></li>
 <li aria-current="page" class="text-neutral-900 font-semibold">Application Progress</li>
 </ol>
@@ -127,11 +121,11 @@
 <!-- Profile Mini Header Card -->
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm flex flex-col gap-3">
 <div class="flex items-center gap-3 pb-3 border-b border-[#EAE5E3]">
-<div class="w-10 h-10 rounded-full bg-[#F7E9D7] flex items-center justify-center text-neutral-800 font-bold text-sm">
-              SJ
+<div class="w-10 h-10 rounded-full border border-[#F8B7B0] bg-[#FFE1DD] flex items-center justify-center text-[#E05A4F] font-bold text-sm flex-shrink-0">
+              <?= htmlspecialchars($userInitials) ?>
             </div>
 <div class="flex flex-col min-w-0">
-<span class="font-bold text-neutral-900 text-sm truncate">Sarah Jenkins</span>
+<span class="font-bold text-neutral-900 text-sm truncate"><?= htmlspecialchars($userName) ?></span>
 <span class="text-neutral-400 text-xs flex items-center gap-1.5">
 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> ID #AD-84091
               </span>
@@ -143,32 +137,32 @@
 <!-- Navigation Items -->
 <nav aria-label="Adopter Account Navigation" class="flex flex-col gap-1">
 <!-- Applicant's Personal Information -->
-<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="#personal-info">
+<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="Resume_profile.php">
 <span class="truncate">Applicant's Personal Information</span>
 <span class="w-4 h-4 rounded-full bg-[#E8F5E9] text-emerald-600 flex items-center justify-center text-[10px] font-bold flex-shrink-0">✓</span>
 </a>
 <!-- Adoption Information -->
-<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="#adoption-info">
+<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="php/Adoption_information.php">
 <span class="truncate">Adoption Information</span>
 <span class="w-4 h-4 rounded-full bg-[#E8F5E9] text-emerald-600 flex items-center justify-center text-[10px] font-bold flex-shrink-0">✓</span>
 </a>
 <!-- Household Information -->
-<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="#household">
+<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="Household.php">
 <span class="truncate">Household Information</span>
 <span class="w-4 h-4 rounded-full bg-[#E8F5E9] text-emerald-600 flex items-center justify-center text-[10px] font-bold flex-shrink-0">✓</span>
 </a>
 <!-- Security -->
-<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="#security">
+<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="Security.php">
 <span class="truncate">Security</span>
 <span class="w-4 h-4 rounded-full bg-[#E8F5E9] text-emerald-600 flex items-center justify-center text-[10px] font-bold flex-shrink-0">✓</span>
 </a>
 <!-- Requirements & Eligibility -->
-<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="#requirements">
+<a class="flex items-center justify-between px-3 py-2 rounded-xl text-neutral-700 hover:bg-[#FCF9F8] transition-all text-xs font-medium" href="php/requirements.php">
 <span class="truncate">Requirements &amp; Eligibility</span>
 <span class="w-4 h-4 rounded-full bg-[#E8F5E9] text-emerald-600 flex items-center justify-center text-[10px] font-bold flex-shrink-0">✓</span>
 </a>
 <!-- Dashboard (Active) -->
-<a class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#E05A4F] text-white font-semibold text-xs shadow-sm transition-all" href="#dashboard">
+<a class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#E05A4F] text-white font-semibold text-xs shadow-sm transition-all" href="Dashboard_userProfile.php">
 <div class="flex items-center gap-2">
 <span class="w-1.5 h-1.5 rounded-full bg-white"></span>
 <span class="">Dashboard</span>
@@ -177,7 +171,7 @@
 </a>
 <div class="my-1.5 border-t border-[#EAE5E3]"></div>
 <!-- Sign Out -->
-<a class="flex items-center gap-2 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50/70 transition-all text-xs font-medium" href="#signout">
+<a class="flex items-center gap-2 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50/70 transition-all text-xs font-medium" href="php/sign_out.php">
 <span class="material-symbols-outlined text-[16px]">logout</span>
 <span class="">Sign Out</span>
 </a>
@@ -215,20 +209,34 @@
             </p>
 </div>
 <div class="inline-flex items-center gap-2 bg-neutral-100 border border-[#EAE5E3] px-3.5 py-1.5 rounded-full self-start md:self-auto">
-<span class="w-2 h-2 rounded-full bg-neutral-400"></span>
-
-
+<?php if (!$isSubmitted): ?>
+  <span class="w-2 h-2 rounded-full bg-neutral-400"></span>
+  <span class="text-xs font-semibold text-neutral-600">Pending Application Form</span>
+<?php elseif ($stage === 1): ?>
+  <span class="w-2 h-2 rounded-full bg-[#E05A4F] animate-pulse"></span>
+  <span class="text-xs font-bold text-[#E05A4F]">Stage 01: Application Sent &amp; In Review</span>
+<?php elseif ($stage === 2): ?>
+  <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+  <span class="text-xs font-bold text-amber-700">Stage 02: Virtual Meet &amp; Greet Active</span>
+<?php elseif ($decision === 'rejected'): ?>
+  <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+  <span class="text-xs font-bold text-rose-700">Stage 03: Decision Notice (Rejected)</span>
+<?php else: ?>
+  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+  <span class="text-xs font-bold text-emerald-700">Stage 03: Home Match &amp; Handover (Approved)</span>
+<?php endif; ?>
 </div>
 </div>
-<!-- Informative Notice Banner -->
+<?php if (!$isSubmitted): ?>
+<!-- Informative Notice Banner (Not Applied Yet) -->
 <div class="rounded-xl bg-amber-50/80 border border-amber-200/90 p-4 text-xs text-amber-900 flex items-start space-x-3 shadow-xs">
 <span class="material-symbols-outlined filled text-amber-600 text-[20px] flex-shrink-0 mt-0.5">lightbulb</span>
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
 <p class="leading-relaxed text-amber-950">
-<strong class="font-bold text-amber-900">Notice:</strong> This dashboard is designed specifically to display and track your live adoption application progress. You need to apply to adopt a pet first before any tracking features, timeline updates, or status details will appear here.
-            </p>
-<a class="flex-shrink-0 font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-1 text-xs whitespace-nowrap" href="#how-to-apply">
-<span class="">Learn how to apply</span>
+<strong class="font-bold text-amber-900">Notice:</strong> This dashboard is designed specifically to display and track your live adoption application progress. You need to apply to adopt a pet first by submitting <a href="Adoption_process_form.php" class="underline font-bold text-[#E05A4F]">Adoption_process_form.php</a> before any tracking features, timeline updates, or status details will appear here.
+</p>
+<a class="flex-shrink-0 font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-1 text-xs whitespace-nowrap" href="Adoption_process_form.php">
+<span class="">Fill Application Form</span>
 <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
 </a>
 </div>
@@ -253,66 +261,216 @@
 </div>
 <h2 class="font-display font-bold text-xl text-neutral-900 mb-2">No Active Applications Found</h2>
 <p class="max-w-lg mx-auto text-xs text-neutral-600 mb-6 leading-relaxed">
-            You haven't applied to adopt a pet yet. Ready to start your journey? Browse our adoptable animals, submit your application, and return here anytime to monitor your application progress, scheduled interviews, and final approval!
+            You haven't applied to adopt a pet yet. Ready to start your journey? Fill out the adoption process form, or browse our adoptable animals, and return here anytime to monitor your application progress, scheduled interviews, and final approval!
           </p>
 <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-<a class="px-6 py-2.5 rounded-full bg-[#E05A4F] hover:bg-[#cf4f44] text-white font-bold text-xs shadow-sm transition inline-flex items-center space-x-2" href="#browse-pets">
+<a class="px-6 py-2.5 rounded-full bg-[#E05A4F] hover:bg-[#cf4f44] text-white font-bold text-xs shadow-sm transition inline-flex items-center space-x-2" href="Adoption_process_form.php">
+<span class="material-symbols-outlined text-[16px]">edit_document</span>
+<span class="">Fill Adoption Process Form</span>
+</a>
+<a class="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs transition inline-flex items-center space-x-1.5" href="Html/Browse_page.html">
 <span class="material-symbols-outlined text-[16px]">pets</span>
 <span class="">Browse Available Pets</span>
 </a>
-<a class="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs transition inline-flex items-center space-x-1.5" href="#how-adoption-works">
-<span class="material-symbols-outlined text-[16px]">menu_book</span>
-<span class="">View How Adoption Works</span>
-</a>
-<a class="px-4 py-2.5 rounded-full border border-[#EAE5E3] hover:border-neutral-400 bg-white text-[#E05A4F] font-bold text-xs transition inline-flex items-center space-x-1.5" href="#favorites">
+<a class="px-4 py-2.5 rounded-full border border-[#EAE5E3] hover:border-neutral-400 bg-white text-[#E05A4F] font-bold text-xs transition inline-flex items-center space-x-1.5" href="Html/heart.html">
 <span class="material-symbols-outlined filled text-[15px]">favorite</span>
 <span class="">Check Saved Pets (4)</span>
 </a>
 </div>
 </div>
+<?php else: ?>
+<!-- Active Application Hero Card -->
+<div class="bg-white rounded-2xl border border-[#EAE5E3] p-6 md:p-8 shadow-sm relative overflow-hidden">
+<div class="absolute -right-16 -top-16 w-56 h-56 rounded-full bg-[#FFE1DD]/30 blur-3xl pointer-events-none"></div>
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+  <div class="flex items-center gap-4">
+    <div class="relative w-18 h-18 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200 flex-shrink-0 shadow-sm">
+      <img src="<?= htmlspecialchars($targetPetPhoto) ?>" alt="<?= htmlspecialchars($targetPetName) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async">
+      <span class="absolute bottom-1 right-1 bg-neutral-900/80 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">RESCUE</span>
+    </div>
+    <div class="space-y-1">
+      <div class="flex items-center gap-2">
+        <h2 class="font-display font-bold text-lg text-neutral-900"><?= htmlspecialchars($targetPetName) ?></h2>
+        <span class="text-[10px] font-bold bg-[#FFE1DD] text-[#E05A4F] px-2 py-0.5 rounded-full">Ref: #AD-92841</span>
+      </div>
+      <p class="text-xs text-neutral-600">Current Milestone: 
+        <strong class="text-neutral-900">
+          <?php if ($stage === 1): ?>
+            Stage 01: Application Sent &amp; Review (Staff Screening)
+          <?php elseif ($stage === 2): ?>
+            Stage 02: Virtual Meet &amp; Greet (Consultation Scheduled)
+          <?php elseif ($decision === 'rejected'): ?>
+            Stage 03: Decision Concluded (Application Rejected)
+          <?php else: ?>
+            Stage 03: Final Home Match &amp; Handover (Approved by Admin)
+          <?php endif; ?>
+        </strong>
+      </p>
+      <div class="flex items-center gap-4 text-[11px] text-neutral-400">
+        <span>Applicant: <strong class="text-neutral-700"><?= htmlspecialchars($userName) ?></strong></span>
+        <span>•</span>
+        <span>Shelter: <strong class="text-neutral-700">Austin Animal Center</strong></span>
+      </div>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-2.5">
+    <?php if ($stage === 1): ?>
+      <a href="Dashboard_applicationReview.php" class="px-5 py-2.5 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[16px]">visibility</span>
+        <span>Open Stage 01 Review</span>
+      </a>
+    <?php elseif ($stage === 2): ?>
+      <a href="Dashboard_Meet&Greet.php" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[16px]">video_call</span>
+        <span>Open Stage 02 Meet &amp; Greet</span>
+      </a>
+    <?php else: ?>
+      <a href="<?= htmlspecialchars($stage3Url) ?>" class="px-5 py-2.5 rounded-xl <?= ($decision === 'rejected') ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' ?> text-white font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[16px]"><?= ($decision === 'rejected') ? 'visibility' : 'celebration' ?></span>
+        <span>Open Stage 03 Decision Notice</span>
+      </a>
+    <?php endif; ?>
+    <a href="Html/Browse_page.html" class="px-4 py-2.5 rounded-xl border border-[#EAE5E3] hover:border-neutral-400 bg-white text-neutral-700 font-bold text-xs transition inline-flex items-center gap-1.5">
+      <span class="material-symbols-outlined text-[16px]">pets</span>
+      <span>Browse More Pets</span>
+    </a>
+  </div>
+</div>
+</div>
+<?php endif; ?>
 <!-- 3-Step Unlock Preview Grid -->
 <div class="flex flex-col gap-3">
-<div class="flex flex-col">
-<h3 class="font-display font-bold text-sm text-neutral-800">What Unlocks on This Dashboard Once You Apply</h3>
-<p class="text-xs text-neutral-500">Our automated milestone pipeline keeps you informed at each adoption stage with clear review actions.</p>
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+  <div>
+    <h3 class="font-display font-bold text-sm text-neutral-800">What Unlocks on This Dashboard Once You Apply</h3>
+    <p class="text-xs text-neutral-500">
+      <?php if (!$isSubmitted): ?>
+        Locked Preview: Complete and submit the adoption process form to unlock Stage 01.
+      <?php elseif ($stage === 1): ?>
+        <strong class="text-[#E05A4F]">Stage 01 is unlocked!</strong> Click "Application Sent &amp; Review" to view real-time clearance.
+      <?php elseif ($stage === 2): ?>
+        <strong class="text-amber-600">Stage 02 is unlocked!</strong> Click "Virtual Meet &amp; Greet" to access the consultation hub.
+      <?php elseif ($decision === 'rejected'): ?>
+        <strong class="text-rose-600">Stage 03 is unlocked!</strong> Click below to review the decision notice.
+      <?php else: ?>
+        <strong class="text-emerald-600">Stage 03 is unlocked!</strong> Approved by Admin! Click to proceed with handover.
+      <?php endif; ?>
+    </p>
+  </div>
+  <!-- Interactive Stage Simulator for Testing & Grading -->
+  <div class="flex flex-wrap items-center gap-1 p-1 bg-neutral-100 rounded-lg text-[10px] text-neutral-600">
+    <span class="px-1.5 font-bold text-neutral-400 uppercase">Test Stage:</span>
+    <a href="?stage=0" class="px-2 py-0.5 rounded <?= (!$isSubmitted || $stage === 0) ? 'bg-neutral-800 text-white font-bold shadow-xs' : 'bg-white hover:bg-neutral-200 text-neutral-700' ?>">Locked</a>
+    <a href="?stage=1" class="px-2 py-0.5 rounded <?= ($isSubmitted && $stage === 1) ? 'bg-[#E05A4F] text-white font-bold shadow-xs' : 'bg-white hover:bg-neutral-200 text-neutral-700' ?>">Stage 1</a>
+    <a href="?stage=2" class="px-2 py-0.5 rounded <?= ($isSubmitted && $stage === 2) ? 'bg-amber-600 text-white font-bold shadow-xs' : 'bg-white hover:bg-neutral-200 text-neutral-700' ?>">Stage 2</a>
+    <a href="?stage=3_approved" class="px-2 py-0.5 rounded <?= ($isSubmitted && $stage === 3 && $decision !== 'rejected') ? 'bg-emerald-600 text-white font-bold shadow-xs' : 'bg-white hover:bg-neutral-200 text-neutral-700' ?>">Stage 3 (Approved)</a>
+    <a href="?stage=3_rejected" class="px-2 py-0.5 rounded <?= ($isSubmitted && $stage === 3 && $decision === 'rejected') ? 'bg-rose-600 text-white font-bold shadow-xs' : 'bg-white hover:bg-neutral-200 text-neutral-700' ?>">Stage 3 (Rejected)</a>
+  </div>
 </div>
 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 <!-- Stage 1 -->
-<div class="rounded-xl border border-[#EAE5E3] bg-white p-5 shadow-sm relative flex flex-col justify-between hover:shadow-md transition">
+<?php if ($flow['stage1_unlocked']): ?>
+<a href="Dashboard_applicationReview.php" class="rounded-xl border-2 <?= ($stage === 1) ? 'border-[#E05A4F] bg-white ring-2 ring-[#FFE1DD]' : 'border-emerald-500 bg-white' ?> p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between group">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="text-[10px] font-bold <?= ($stage === 1) ? 'text-[#E05A4F] bg-[#FFE1DD]' : 'text-emerald-700 bg-emerald-50' ?> px-2 py-0.5 rounded-full uppercase tracking-wider">
+<?= ($stage === 1) ? 'STAGE 01 • ACTIVE IN REVIEW' : 'STAGE 01 • COMPLETED' ?>
+</span>
+<span class="material-symbols-outlined <?= ($stage === 1) ? 'text-[#E05A4F]' : 'text-emerald-600' ?> text-[18px] group-hover:translate-x-1 transition-transform">
+<?= ($stage === 1) ? 'arrow_forward' : 'check_circle' ?>
+</span>
+</div>
+<div class="w-9 h-9 rounded-full <?= ($stage === 1) ? 'bg-[#FFE1DD] text-[#E05A4F]' : 'bg-[#E8F5E9] text-emerald-600' ?> flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
+</div>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-900 group-hover:text-[#E05A4F] transition-colors">Application Sent &amp; Review</h4>
+<p class="text-xs text-neutral-500 leading-relaxed mt-1">
+Track document verification, shelter staff triage, and background clearances in real time with timestamped status logs.
+</p>
+</div>
+</div>
+<div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+<div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
+<div class="<?= ($stage === 1) ? 'bg-[#E05A4F] w-1/2' : 'bg-emerald-500 w-full' ?> h-full"></div>
+</div>
+<span class="flex items-center gap-1 font-bold <?= ($stage === 1) ? 'text-[#E05A4F]' : 'text-emerald-600' ?>">
+<?= ($stage === 1) ? 'Open Review Hub →' : 'Completed ✓' ?>
+</span>
+</div>
+</a>
+<?php else: ?>
+<div class="rounded-xl border border-[#EAE5E3] bg-[#FCF9F8] p-5 shadow-xs relative flex flex-col justify-between opacity-70 select-none">
 <div class="flex flex-col gap-3">
 <div class="flex items-center justify-between">
 <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">STAGE 01 PREVIEW</span>
 <span class="material-symbols-outlined text-neutral-400 text-[18px]">lock</span>
 </div>
-<div class="w-9 h-9 rounded-full bg-[#FFE1DD] text-[#E05A4F] flex items-center justify-center">
+<div class="w-9 h-9 rounded-full bg-neutral-100 text-neutral-400 flex items-center justify-center">
 <span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
 </div>
-<h4 class="font-display font-bold text-xs text-neutral-900">Application Sent &amp; Review</h4>
-<p class="text-xs text-neutral-500 leading-relaxed">
-                  Track document verification, shelter staff triage, and background clearances in real time with timestamped status logs.
-                </p>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-600">Application Sent &amp; Review</h4>
+<p class="text-xs text-neutral-400 leading-relaxed mt-1">
+Track document verification, shelter staff triage, and background clearances in real time with timestamped status logs.
+</p>
+</div>
 </div>
 <div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-400">
 <div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
-<div class="bg-neutral-300 w-1/3 h-full"></div>
+<div class="bg-neutral-300 w-0 h-full"></div>
 </div>
-<span class="flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[13px]">lock</span> Locked</span>
+<span class="flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[13px]">lock</span> Locked (Submit Form)</span>
 </div>
 </div>
+<?php endif; ?>
 <!-- Stage 2 -->
-<div class="rounded-xl border border-[#EAE5E3] bg-white p-5 shadow-sm relative flex flex-col justify-between hover:shadow-md transition">
+<?php if ($flow['stage2_unlocked']): ?>
+<a href="Dashboard_Meet&Greet.php" class="rounded-xl border-2 <?= ($stage === 2) ? 'border-amber-500 bg-white ring-2 ring-amber-100' : 'border-emerald-500 bg-white' ?> p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between group">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="text-[10px] font-bold <?= ($stage === 2) ? 'text-amber-800 bg-[#F7E9D7]' : 'text-emerald-700 bg-emerald-50' ?> px-2 py-0.5 rounded-full uppercase tracking-wider">
+<?= ($stage === 2) ? 'STAGE 02 • SCHEDULED' : 'STAGE 02 • COMPLETED' ?>
+</span>
+<span class="material-symbols-outlined <?= ($stage === 2) ? 'text-amber-600' : 'text-emerald-600' ?> text-[18px] group-hover:translate-x-1 transition-transform">
+<?= ($stage === 2) ? 'arrow_forward' : 'check_circle' ?>
+</span>
+</div>
+<div class="w-9 h-9 rounded-full <?= ($stage === 2) ? 'bg-[#F7E9D7] text-neutral-800' : 'bg-[#E8F5E9] text-emerald-600' ?> flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">video_call</span>
+</div>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-900 group-hover:text-amber-600 transition-colors">Virtual Meet &amp; Greet</h4>
+<p class="text-xs text-neutral-500 leading-relaxed mt-1">
+View interview availability slots, lock counselor dates, and launch video room links directly from your dashboard hub.
+</p>
+</div>
+</div>
+<div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+<div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
+<div class="<?= ($stage === 2) ? 'bg-amber-500 w-2/3' : 'bg-emerald-500 w-full' ?> h-full"></div>
+</div>
+<span class="flex items-center gap-1 font-bold <?= ($stage === 2) ? 'text-amber-700' : 'text-emerald-600' ?>">
+<?= ($stage === 2) ? 'Open Meet & Greet Hub →' : 'Completed ✓' ?>
+</span>
+</div>
+</a>
+<?php else: ?>
+<div class="rounded-xl border border-[#EAE5E3] bg-[#FCF9F8] p-5 shadow-xs relative flex flex-col justify-between opacity-70 select-none">
 <div class="flex flex-col gap-3">
 <div class="flex items-center justify-between">
 <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">STAGE 02 PREVIEW</span>
 <span class="material-symbols-outlined text-neutral-400 text-[18px]">lock</span>
 </div>
-<div class="w-9 h-9 rounded-full bg-[#F7E9D7] text-neutral-800 flex items-center justify-center">
+<div class="w-9 h-9 rounded-full bg-neutral-100 text-neutral-400 flex items-center justify-center">
 <span class="material-symbols-outlined text-[20px]">video_call</span>
 </div>
-<h4 class="font-display font-bold text-xs text-neutral-900">Virtual Meet &amp; Greet</h4>
-<p class="text-xs text-neutral-500 leading-relaxed">
-                  View interview availability slots, lock counselor dates, and launch video room links directly from your dashboard hub.
-                </p>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-600">Virtual Meet &amp; Greet</h4>
+<p class="text-xs text-neutral-400 leading-relaxed mt-1">
+View interview availability slots, lock counselor dates, and launch video room links directly from your dashboard hub.
+</p>
+</div>
 </div>
 <div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-400">
 <div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
@@ -321,20 +479,86 @@
 <span class="flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[13px]">lock</span> Locked</span>
 </div>
 </div>
+<?php endif; ?>
 <!-- Stage 3 -->
-<div class="rounded-xl border border-[#EAE5E3] bg-white p-5 shadow-sm relative flex flex-col justify-between hover:shadow-md transition">
+<?php if ($flow['stage3_unlocked']): ?>
+<?php if ($decision === 'rejected'): ?>
+<a href="Dashboard_Rejected.php" class="rounded-xl border-2 border-rose-500 bg-white ring-2 ring-rose-100 p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between group">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="text-[10px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full uppercase tracking-wider">
+STAGE 03 • DECISION NOTICE
+</span>
+<span class="material-symbols-outlined text-rose-600 text-[18px] group-hover:translate-x-1 transition-transform">
+arrow_forward
+</span>
+</div>
+<div class="w-9 h-9 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">cancel</span>
+</div>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-900 group-hover:text-rose-600 transition-colors">Home Match &amp; Handover</h4>
+<p class="text-xs text-neutral-500 leading-relaxed mt-1">
+Application review concluded. View shelter feedback and explore alternative matching rescues.
+</p>
+</div>
+</div>
+<div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+<div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
+<div class="bg-rose-500 w-full h-full"></div>
+</div>
+<span class="flex items-center gap-1 font-bold text-rose-600">
+View Decision Notice →
+</span>
+</div>
+</a>
+<?php else: ?>
+<a href="Dashboard_successfulApplication.php" class="rounded-xl border-2 border-emerald-500 bg-white ring-2 ring-emerald-100 p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex flex-col justify-between group">
+<div class="flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<span class="text-[10px] font-bold text-emerald-800 bg-[#E8F5E9] px-2 py-0.5 rounded-full uppercase tracking-wider">
+STAGE 03 • APPROVED BY ADMIN
+</span>
+<span class="material-symbols-outlined text-emerald-600 text-[18px] group-hover:translate-x-1 transition-transform">
+arrow_forward
+</span>
+</div>
+<div class="w-9 h-9 rounded-full bg-[#E8F5E9] text-emerald-700 flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">celebration</span>
+</div>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-900 group-hover:text-emerald-600 transition-colors">Home Match &amp; Handover</h4>
+<p class="text-xs text-neutral-500 leading-relaxed mt-1">
+Review digital contract signing, settle medical fees, and schedule safe facility pickup or shelter handover.
+</p>
+</div>
+</div>
+<div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+<div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
+<div class="bg-emerald-500 w-full h-full"></div>
+</div>
+<span class="flex items-center gap-1 font-bold text-emerald-600">
+Finalize Adoption →
+</span>
+</div>
+</a>
+<?php endif; ?>
+<?php else: ?>
+<div class="rounded-xl border border-[#EAE5E3] bg-[#FCF9F8] p-5 shadow-xs relative flex flex-col justify-between opacity-70 select-none">
 <div class="flex flex-col gap-3">
 <div class="flex items-center justify-between">
 <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">STAGE 03 PREVIEW</span>
 <span class="material-symbols-outlined text-neutral-400 text-[18px]">lock</span>
 </div>
-<div class="w-9 h-9 rounded-full bg-[#E8F5E9] text-emerald-700 flex items-center justify-center">
+<div class="w-9 h-9 rounded-full bg-neutral-100 text-neutral-400 flex items-center justify-center">
 <span class="material-symbols-outlined text-[20px]">home_pin</span>
 </div>
-<h4 class="font-display font-bold text-xs text-neutral-900">Home Match &amp; Handover</h4>
-<p class="text-xs text-neutral-500 leading-relaxed">
-                  Review digital contract signing, settle medical fees, and schedule safe facility pickup or shelter handover.
-                </p>
+<div>
+<h4 class="font-display font-bold text-xs text-neutral-600">Home Match &amp; Handover</h4>
+<p class="text-xs text-neutral-400 leading-relaxed mt-1">
+Review digital contract signing, settle medical fees, and schedule safe facility pickup or shelter handover.
+</p>
+</div>
 </div>
 <div class="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-400">
 <div class="w-20 bg-neutral-100 h-1 rounded-full overflow-hidden">
@@ -343,6 +567,7 @@
 <span class="flex items-center gap-1 font-medium"><span class="material-symbols-outlined text-[13px]">lock</span> Locked</span>
 </div>
 </div>
+<?php endif; ?>
 </div>
 </div>
 <!-- Fast-Track Placement Section -->
@@ -352,7 +577,7 @@
 <span class="text-[10px] font-bold text-[#E05A4F] uppercase tracking-wider block">FAST-TRACK PLACEMENT</span>
 <h3 class="font-display font-bold text-base text-neutral-900">Popular Rescue Pets Ready for You</h3>
 </div>
-<a class="text-xs font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-0.5" href="#browse-all">
+<a class="text-xs font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-0.5" href="Html/Browse_page.html">
 <span class="">Explore All Pets</span>
 <span class="material-symbols-outlined text-[16px]">chevron_right</span>
 </a>
@@ -362,7 +587,7 @@
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between">
 <div class="flex flex-col gap-3">
 <div class="relative w-full h-44 rounded-xl overflow-hidden bg-neutral-100">
-<div class="w-full h-full bg-neutral-100 border border-[#EAE5E3] flex flex-col items-center justify-center text-neutral-400 gap-1"><span class="material-symbols-outlined text-[24px]">photo_camera</span><span class="text-[11px] font-medium text-neutral-500">[Pet Photo - Bella]</span></div>
+<img src="photos/BROWSE%20PAGE/BELLA.jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async">
 <span class="absolute top-2.5 right-2.5 bg-white/90 backdrop-blur-xs p-1.5 rounded-full text-[#E05A4F] shadow-sm flex items-center justify-center">
 <span class="material-symbols-outlined filled text-[16px]">favorite</span>
 </span>
@@ -383,10 +608,10 @@
 </div>
 </div>
 <div class="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-neutral-100">
-<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="#pet-bella">
+<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="Pet_details.php?pet=Bella">
                   View Profile
                 </a>
-<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="#apply-bella">
+<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="Html/Adoption_process.html">
                   Apply Now
                 </a>
 </div>
@@ -395,7 +620,7 @@
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between">
 <div class="flex flex-col gap-3">
 <div class="relative w-full h-44 rounded-xl overflow-hidden bg-neutral-100">
-<div class="w-full h-full bg-neutral-100 border border-[#EAE5E3] flex flex-col items-center justify-center text-neutral-400 gap-1"><span class="material-symbols-outlined text-[24px]">photo_camera</span><span class="text-[11px] font-medium text-neutral-500">[Pet Photo - Marley]</span></div>
+<img src="photos/BROWSE%20PAGE/MARLEY.jpg" alt="Marley" class="w-full h-full object-cover" loading="lazy" decoding="async">
 <span class="absolute top-2.5 right-2.5 bg-white/90 backdrop-blur-xs p-1.5 rounded-full text-neutral-400 hover:text-[#E05A4F] shadow-sm flex items-center justify-center transition">
 <span class="material-symbols-outlined text-[16px]">favorite</span>
 </span>
@@ -416,10 +641,10 @@
 </div>
 </div>
 <div class="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-neutral-100">
-<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="#pet-marley">
+<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="Pet_details.php?pet=Marley">
                   View Profile
                 </a>
-<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="#apply-marley">
+<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="Html/Adoption_process.html">
                   Apply Now
                 </a>
 </div>
@@ -428,7 +653,7 @@
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between">
 <div class="flex flex-col gap-3">
 <div class="relative w-full h-44 rounded-xl overflow-hidden bg-neutral-100">
-<div class="w-full h-full bg-neutral-100 border border-[#EAE5E3] flex flex-col items-center justify-center text-neutral-400 gap-1"><span class="material-symbols-outlined text-[24px]">photo_camera</span><span class="text-[11px] font-medium text-neutral-500">[Pet Photo - Polly]</span></div>
+<img src="photos/BROWSE%20PAGE/POLLY.jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async">
 <span class="absolute top-2.5 right-2.5 bg-white/90 backdrop-blur-xs p-1.5 rounded-full text-neutral-400 hover:text-[#E05A4F] shadow-sm flex items-center justify-center transition">
 <span class="material-symbols-outlined text-[16px]">favorite</span>
 </span>
@@ -449,10 +674,10 @@
 </div>
 </div>
 <div class="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-neutral-100">
-<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="#pet-polly">
+<a class="inline-flex items-center justify-center text-xs font-semibold py-2 px-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 transition" href="Pet_details.php?pet=Polly">
                   View Profile
                 </a>
-<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="#apply-polly">
+<a class="inline-flex items-center justify-center text-xs font-bold py-2 px-3 rounded-xl bg-[#E05A4F] hover:bg-[#cf4f44] text-white shadow-xs transition" href="Html/Adoption_process.html">
                   Apply Now
                 </a>
 </div>
@@ -463,69 +688,8 @@
 </div>
 </main>
 <!-- END: MainContentArea -->
-<!-- BEGIN: Global Dark Footer -->
-<footer class="bg-[#1F1F1F] text-white pt-16 pb-8 mt-auto" data-purpose="global-footer">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-<div class="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-neutral-800">
-<!-- Left Brand & Mission -->
-<div class="md:col-span-5 space-y-4">
-<div class="flex items-center gap-1">
-<span class="text-2xl font-black font-display text-[#E05A4F] tracking-tight">AD🐾PTLY</span>
-</div>
-<p class="text-xs text-neutral-400 max-w-sm leading-relaxed">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
-          </p>
-<!-- Social Icons -->
-<div class="flex items-center gap-2.5 pt-2">
-<a aria-label="Facebook" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-[#E05A4F] text-neutral-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors" href="#facebook">f</a>
-<a aria-label="Twitter" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-[#E05A4F] text-neutral-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors" href="#twitter">t</a>
-<a aria-label="Instagram" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-[#E05A4F] text-neutral-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors" href="#instagram">in</a>
-<a aria-label="LinkedIn" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-[#E05A4F] text-neutral-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors" href="#linkedin">li</a>
-<a aria-label="YouTube" class="w-8 h-8 rounded-full bg-neutral-800 hover:bg-[#E05A4F] text-neutral-300 hover:text-white flex items-center justify-center text-xs font-bold transition-colors" href="#youtube">yt</a>
-</div>
-</div>
-<!-- Links: Browse -->
-<div class="md:col-span-2 space-y-3">
-<p class="text-[11px] font-bold uppercase tracking-wider text-neutral-200">Browse</p>
-<ul class="space-y-2 text-xs text-neutral-400">
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#browse-pets">Browse Pets</a></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#adoption-process">Adoption Process</a></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#success-stories">Success Stories</a></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#about-us">About Us</a></li>
-</ul>
-</div>
-<!-- Links: Resources -->
-<div class="md:col-span-2 space-y-3">
-<p class="text-[11px] font-bold uppercase tracking-wider text-neutral-200">Resources</p>
-<ul class="space-y-2 text-xs text-neutral-400">
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#faq">FAQ</a></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="#pet-care-tips">Pet Care Tips</a></li>
-<li class=""></li>
-<li class=""></li>
-</ul>
-</div>
-<!-- Links: Contact -->
-<div class="md:col-span-3 space-y-3">
-<p class="text-[11px] font-bold uppercase tracking-wider text-neutral-200">Contact</p>
-<ul class="space-y-2 text-xs text-neutral-400">
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="mailto:helloadoptly@gmail.com">helloadoptly@gmail.com</a></li>
-<li class=""><a class="hover:text-[#E05A4F] transition-colors" href="tel:+1234567890">+1 (234) 567-890</a></li>
-<li class=""><span class="text-neutral-400">New York, USA</span></li>
-</ul>
-</div>
-</div>
-<!-- Bottom Bar -->
-<div class="pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-neutral-500 gap-4">
-<p class="">© 2026 Adoptly. All rights reserved.</p>
-<div class="flex items-center gap-4">
-<a class="hover:text-neutral-300 transition-colors" href="#privacy">Privacy Policy</a>
-<span class="text-neutral-700">|</span>
-<a class="hover:text-neutral-300 transition-colors" href="#terms">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
-<!-- END: Global Dark Footer -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 
 
 

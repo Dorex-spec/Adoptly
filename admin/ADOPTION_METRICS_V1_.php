@@ -67,35 +67,35 @@
 <header class="sticky top-0 right-0 h-16 bg-white border-b border-[#E5E5E5] z-40 px-8 flex items-center justify-between">
 <!-- Breadcrumbs -->
 <div class="flex items-center gap-2 text-xs font-medium text-[#71717A]">
-<span>Admin Portal</span>
+<a href="v1_dashboard.php" class="hover:text-[#1F1F1F]">Admin Portal</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-<span>Analytics &amp; Reports</span>
+<a href="ADOPTION_METRICS_V1_.php" class="hover:text-[#1F1F1F]">Analytics &amp; Reports</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="text-[#1F1F1F] font-bold">Adoption Metrics</span>
 </div>
 <!-- Search & Admin Actions -->
 <div class="flex items-center gap-4">
 <!-- Search bar -->
-<div class="relative flex items-center">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-3 text-[18px] text-[#8C8C8C]">search</span>
-<input class="w-72 h-9 pl-9 pr-12 rounded-lg bg-[#F8F8F8] border border-[#E5E5E5] text-xs text-[#1F1F1F] placeholder:text-[#8C8C8C] focus:outline-none focus:border-[#E05A4F] focus:bg-white transition-all" placeholder="Search pets, applications, users..." type="text"/>
+<input name="search" class="w-72 h-9 pl-9 pr-12 rounded-lg bg-[#F8F8F8] border border-[#E5E5E5] text-xs text-[#1F1F1F] placeholder:text-[#8C8C8C] focus:outline-none focus:border-[#E05A4F] focus:bg-white transition-all" placeholder="Search pets, applications, users..." type="text"/>
 <div class="absolute right-2 px-1.5 py-0.5 rounded border border-[#E5E5E5] bg-white font-mono text-[10px] text-[#8C8C8C] shadow-2xs">
             ⌘K
           </div>
-</div>
+</form>
 <!-- Action Icons -->
 <div class="flex items-center gap-1">
-<button class="relative p-2 rounded-lg hover:bg-[#F8F8F8] text-[#555555] transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-[#F8F8F8] text-[#555555] transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
 <span class="absolute top-1 right-1 w-4 h-4 bg-[#E05A4F] text-white font-mono text-[9px] font-bold rounded-full flex items-center justify-center">4</span>
 </button>
-<button class="p-2 rounded-lg hover:bg-[#F8F8F8] text-[#555555] transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-[#F8F8F8] text-[#555555] transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-[#E5E5E5]"></div>
 <!-- User Avatar / Profile -->
-<div class="flex items-center gap-2.5 cursor-pointer pl-1 hover:opacity-90 transition-opacity">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-2.5 cursor-pointer pl-1 hover:opacity-90 transition-opacity" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-[#E05A4F] flex items-center justify-center text-white font-semibold text-xs shadow-xs">
             AU
           </div>
@@ -139,7 +139,7 @@
 <span class="material-symbols-outlined text-[16px] text-[#71717A]">arrow_drop_down</span>
 </div>
 <!-- Export Button (#E05A4F) -->
-<button class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#C84B41] text-white text-xs font-semibold tracking-wide uppercase transition-colors shadow-xs" type="button">
+<button onclick="alert('Export complete: Adoption_Analytics_October2026.csv downloaded.');" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#C84B41] text-white text-xs font-semibold tracking-wide uppercase transition-colors shadow-xs" type="button">
 <span class="material-symbols-outlined text-[16px]">file_download</span>
 <span>Export CSV / PDF</span>
 </button>
@@ -426,7 +426,7 @@
 <!-- 5 Pipeline Verification Stages -->
 <div class="space-y-3 mt-4">
 <!-- Step 1 -->
-<div class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5">
+<div onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=review_applications'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Review Stage 1 Applications">
 <div class="flex items-center justify-between text-xs">
 <span class="font-semibold text-[#1F1F1F]">1. ID &amp; Screening</span>
 <span class="font-mono font-bold text-[#1F1F1F]">6.2 hrs</span>
@@ -437,7 +437,7 @@
 <span class="text-[11px] text-[#71717A] block">99.4% automated via LexisNexis identity API</span>
 </div>
 <!-- Step 2 -->
-<div class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5">
+<div onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=verify_documents'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Verify Landlord &amp; Documents">
 <div class="flex items-center justify-between text-xs">
 <span class="font-semibold text-[#1F1F1F]">2. Landlord Clearance</span>
 <span class="font-mono font-bold text-[#1F1F1F]">19.4 hrs</span>
@@ -448,7 +448,7 @@
 <span class="text-[11px] text-[#71717A] block">HOA &amp; lease verification confirmation queue</span>
 </div>
 <!-- Step 3 -->
-<div class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5">
+<div onclick="window.location.href='Meet_and_Greet_V1_.php'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="View Meet &amp; Greet Sessions">
 <div class="flex items-center justify-between text-xs">
 <span class="font-semibold text-[#1F1F1F]">3. Meet &amp; Greet Interaction</span>
 <span class="font-mono font-bold text-[#1F1F1F]">36.8 hrs</span>
@@ -459,7 +459,7 @@
 <span class="text-[11px] text-[#71717A] block">Weekend adoption drives expedite speed by 2.4x</span>
 </div>
 <!-- Step 4 -->
-<div class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5">
+<div onclick="window.location.href='ADOPTION_REVIEW_V1.php'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Review Final Decisions">
 <div class="flex items-center justify-between text-xs">
 <span class="font-semibold text-[#1F1F1F]">4. Final Director Review</span>
 <span class="font-mono font-bold text-[#E53935]">14.7 hrs</span>
@@ -470,7 +470,7 @@
 <span class="text-[11px] text-[#71717A] block">Manual committee sign-off on special behavior cases</span>
 </div>
 <!-- Step 5 -->
-<div class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5">
+<div onclick="window.location.href='Adoption_Contracts_.php'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="View Contracts &amp; Agreements">
 <div class="flex items-center justify-between text-xs">
 <span class="font-semibold text-[#1F1F1F]">5. Contract &amp; Fee</span>
 <span class="font-mono font-bold text-[#4CAF50]">4.5 hrs</span>
@@ -483,7 +483,7 @@
 </div>
 </div>
 <!-- Bottleneck Alert Banner -->
-<div class="p-3 rounded-lg bg-[#FFE5E5] border border-[#FFD0D0] flex items-start gap-2.5">
+<div onclick="window.location.href='Adopters_and_User_Management_V1.php'" class="p-3 rounded-lg bg-[#FFE5E5] border border-[#FFD0D0] flex items-start gap-2.5 cursor-pointer hover:bg-red-100/60 transition-colors" title="Inspect Volunteer Assignments">
 <span class="material-symbols-outlined text-[20px] text-[#E53935] shrink-0 mt-0.5">warning</span>
 <div class="flex flex-col">
 <span class="text-xs font-bold text-[#E53935]">Bottleneck Alert: North Subnet Hub</span>

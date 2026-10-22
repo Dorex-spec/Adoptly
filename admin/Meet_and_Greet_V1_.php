@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html>
 
 <html class="h-full" lang="en"><head>
@@ -87,24 +90,24 @@
 <!-- Center & Right Utilities -->
 <div class="flex items-center gap-6">
 <!-- Universal Search Bar -->
-<div class="relative w-80">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative w-80">
 <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-[18px]">search</span>
-<input class="w-full h-9 pl-9 pr-12 rounded-lg bg-slate-100/80 border-transparent text-xs text-slate-700 placeholder-slate-400 focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search pets, applications, users..." type="text"/>
-<span class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] text-slate-400 select-none">⌘K</span>
-</div>
+<input name="search" class="w-full h-9 pl-9 pr-12 rounded-lg bg-slate-100/80 border-transparent text-xs text-slate-700 placeholder-slate-400 focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search pets, applications, users..." type="text"/>
+<div class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] text-slate-400 select-none">⌘K</div>
+</form>
 <!-- Notification & Help Icons -->
 <div class="flex items-center gap-2 text-slate-500">
-<button class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
 <span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
 </button>
-<button class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button">
+<button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- Admin User Profile -->
-<div class="flex items-center gap-3 cursor-pointer group">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 cursor-pointer group" title="Staff Access Settings">
 <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
 <span class="material-symbols-outlined text-[20px]">person</span>
 </div>
@@ -121,9 +124,9 @@
 <!-- Breadcrumb Header Link Strip -->
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-1.5 text-xs text-slate-400">
-<span class="hover:text-slate-700 cursor-pointer">Admin Portal</span>
+<a href="v1_dashboard.php" class="hover:text-slate-700 cursor-pointer">Admin Portal</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-<span class="hover:text-slate-700 cursor-pointer">Adoption Management</span>
+<a href="ADOPTION_REVIEW_V1.php" class="hover:text-slate-700 cursor-pointer">Adoption Management</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="text-brand font-semibold">Meet &amp; Greets</span>
 </div>
@@ -143,15 +146,15 @@
         </p>
 </div>
 <div class="flex items-center gap-2.5">
-<button class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="alert('Batch Confirm: Selected interview sessions confirmed and calendar invites dispatched.');" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">checklist</span>
 <span>Batch Confirm</span>
 </button>
-<button class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="window.location.href='ADOPTION_METRICS_V1_.php?tab=export'" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">file_download</span>
 <span>Export Agenda (.ICS/CSV)</span>
 </button>
-<button class="px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-600 transition-all flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=schedule_interviews'" class="px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-600 transition-all flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-white text-[18px]">add</span>
 <span>+ Schedule Session</span>
 </button>
@@ -284,10 +287,15 @@
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-semibold text-slate-900">Bella</span>
-<span class="text-slate-400 text-[11px]">DSH Cat • <span class="font-mono text-brand font-semibold">#CAT-8921</span></span>
-<span class="text-slate-500 text-[11px] mt-0.5">Austin Main Cattery Rm 2</span>
+<div class="flex items-center gap-2.5">
+  <div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0 border border-slate-200">
+    <img alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= get_admin_pet_image('Bella') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  </div>
+  <div class="flex flex-col">
+    <span class="font-semibold text-slate-900">Bella</span>
+    <span class="text-slate-400 text-[11px]">DSH Cat • <span class="font-mono text-brand font-semibold">#CAT-8921</span></span>
+    <span class="text-slate-500 text-[11px] mt-0.5">Austin Main Cattery Rm 2</span>
+  </div>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
@@ -321,10 +329,15 @@
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-semibold text-slate-900">Barnaby</span>
-<span class="text-slate-400 text-[11px]">Retriever Mix • <span class="font-mono text-slate-500 font-medium">#DOG-4410</span></span>
-<span class="text-slate-500 text-[11px] mt-0.5">Courtyard B Play Yard</span>
+<div class="flex items-center gap-2.5">
+  <div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0 border border-slate-200">
+    <img alt="Barnaby" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= get_admin_pet_image('Barnaby') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  </div>
+  <div class="flex flex-col">
+    <span class="font-semibold text-slate-900">Barnaby</span>
+    <span class="text-slate-400 text-[11px]">Retriever Mix • <span class="font-mono text-slate-500 font-medium">#DOG-4410</span></span>
+    <span class="text-slate-500 text-[11px] mt-0.5">Courtyard B Play Yard</span>
+  </div>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
@@ -358,10 +371,15 @@
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-semibold text-slate-900">Jasper</span>
-<span class="text-slate-400 text-[11px]">Border Collie • <span class="font-mono text-slate-500 font-medium">#DOG-1198</span></span>
-<span class="text-slate-500 text-[11px] mt-0.5">Off-Campus Foster</span>
+<div class="flex items-center gap-2.5">
+  <div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0 border border-slate-200">
+    <img alt="Jasper" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= get_admin_pet_image('Jasper') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  </div>
+  <div class="flex flex-col">
+    <span class="font-semibold text-slate-900">Jasper</span>
+    <span class="text-slate-400 text-[11px]">Border Collie • <span class="font-mono text-slate-500 font-medium">#DOG-1198</span></span>
+    <span class="text-slate-500 text-[11px] mt-0.5">Off-Campus Foster</span>
+  </div>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
@@ -395,10 +413,15 @@
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-semibold text-slate-900">Mochi</span>
-<span class="text-slate-400 text-[11px]">Mini Lop • <span class="font-mono text-slate-500 font-medium">#SML-3012</span></span>
-<span class="text-slate-500 text-[11px] mt-0.5">Small Critter Wing</span>
+<div class="flex items-center gap-2.5">
+  <div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0 border border-slate-200">
+    <img alt="Mochi" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= get_admin_pet_image('Mochi') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  </div>
+  <div class="flex flex-col">
+    <span class="font-semibold text-slate-900">Mochi</span>
+    <span class="text-slate-400 text-[11px]">Mini Lop • <span class="font-mono text-slate-500 font-medium">#SML-3012</span></span>
+    <span class="text-slate-500 text-[11px] mt-0.5">Small Critter Wing</span>
+  </div>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
@@ -490,17 +513,17 @@
 </div>
 <!-- Pet Photo Thumbnail -->
 <div class="w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 border border-slate-200 shadow-sm">
-<img alt="Bella the cat" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCOhiJAgeCjYe7IPIELqEuESfpxGcDYKEQ8zGc8OxZkQxpSZJmovd1zo874nVGJAIA39glBxeP213Yc_lTbkkJofnfqhTvmHX-_AH7Rp-bYFfhGl3-5xDr_OoL1PFb7zKJTvY0JFdV0uxX_2sG_FaWTVkraE7yG-o_8dldnPP1AiZnsdsLo3-0rYfX6-AhT5Sel8_pPfOln8RJY8kyNOwBxrSoofrblqYWTdvlqP4blChnryIvJevH0Xg"/>
+<img alt="Bella the cat" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= get_admin_pet_image('Bella') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 </div>
 </div>
 <!-- Video Call Launch Bar -->
 <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex flex-col gap-1.5">
 <div class="flex items-center gap-2">
-<button class="flex-1 py-2 px-3 rounded-lg bg-brand text-white font-semibold text-xs hover:bg-brand-600 transition-all flex items-center justify-center gap-1.5 shadow-sm" type="button">
+<button onclick="window.open('https://meet.google.com/new', '_blank')" class="flex-1 py-2 px-3 rounded-lg bg-brand text-white font-semibold text-xs hover:bg-brand-600 transition-all flex items-center justify-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">videocam</span>
 <span>Launch Meeting Room</span>
 </button>
-<button class="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 transition-colors" title="Copy Meeting Link" type="button">
+<button onclick="navigator.clipboard.writeText('https://meet.google.com/xrq-mpta-vjk'); alert('Google Meet link copied to clipboard!');" class="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 transition-colors" title="Copy Meeting Link" type="button">
 <span class="material-symbols-outlined text-[18px]">content_copy</span>
 </button>
 </div>
@@ -585,15 +608,15 @@
 <!-- Drawer Action Footer (Bridge to Adoption Contracts) -->
 <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-2.5 mt-auto">
 <div class="grid grid-cols-2 gap-2">
-<button class="py-2 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-100 transition-colors shadow-sm" type="button">
+<button onclick="alert('Follow-up 2nd visit request noted for adopter.');" class="py-2 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-100 transition-colors shadow-sm" type="button">
               Request 2nd Visit
             </button>
-<button class="py-2 px-3 rounded-lg bg-white border border-rose-200 text-rose-600 font-semibold text-xs hover:bg-rose-50 transition-colors shadow-sm" type="button">
+<button onclick="if(confirm('Flag match as incompatible? This will notify the adopter with alternative compatible pets.')){ window.location.href='ADOPTION_REVIEW_V1.php'; }" class="py-2 px-3 rounded-lg bg-white border border-rose-200 text-rose-600 font-semibold text-xs hover:bg-rose-50 transition-colors shadow-sm" type="button">
               Incompatible Match
             </button>
 </div>
 <!-- Primary Full-Width CTA -->
-<button class="w-full py-2.5 px-4 rounded-lg bg-brand text-white font-bold text-xs hover:bg-brand-600 flex items-center justify-center gap-1.5 transition-all shadow-sm" type="button">
+<button onclick="window.location.href='Adoption_Contracts_.php?adopter=Sarah+Jenkins&pet=Bella'" class="w-full py-2.5 px-4 rounded-lg bg-brand text-white font-bold text-xs hover:bg-brand-600 flex items-center justify-center gap-1.5 transition-all shadow-sm" type="button">
 <span>Approve &amp; Advance to Contract</span>
 <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
 </button>

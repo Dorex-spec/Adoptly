@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
     darkMode: "class",
@@ -195,10 +198,10 @@
   }</script><style>body, h1, h2, h3, h4, h5, h6, p, span, div, label, input, select, textarea, button, a { font-family: 'Poppins', sans-serif; } .material-symbols-outlined, .material-icons { font-family: 'Material Symbols Outlined' !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest { background-color: #FFFFFF !important; } .bg-surface, .bg-surface-container-low, .bg-surface-container { background-color: #FAFAFA !important; } .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50, .border-outline-variant\/60 { border-color: #E5E5E5 !important; } .text-on-surface { color: #1F1F1F !important; } .text-secondary { color: #666666 !important; } .text-primary { color: #E05A4F !important; } .bg-primary, .bg-primary-container, .peer-checked\:bg-primary { background-color: #E05A4F !important; } .bg-primary:hover, .hover\:bg-primary-container:hover { background-color: #CB4E44 !important; } .bg-primary-fixed, .bg-primary-fixed\/20 { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #9A2C23 !important; } .text-on-primary, .text-on-primary-container { color: #FFFFFF !important; } .focus\:border-primary:focus { border-color: #E05A4F !important; } .focus\:ring-primary:focus { --tw-ring-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-\[\#d1fae5\] { background-color: #E8F5E9 !important; } .text-\[\#065f46\] { color: #2E7D32 !important; } .text-error, .hover\:text-error:hover { color: #E53935 !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased w-full" style="font-family: Poppins, sans-serif !important; background-color: rgb(242, 242, 242) !important; color: rgb(31, 31, 31) !important;"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64 w-full min-w-0"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm">
           <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span>
           <span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span>
-          <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Pet Management</span>
+          <a href="PET_LISTING_V1.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Pet Management</a>
           <span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span>
           <span class="font-label-sm text-label-sm text-primary font-bold">Intake &amp; Health</span>
-        </div><div class="flex items-center gap-space-lg"><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></div><div class="flex items-center gap-space-xs"><button class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full max-w-[1600px]" style="margin-left: auto; margin-right: auto;">
+        </div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full max-w-[1600px]" style="margin-left: auto; margin-right: auto;">
 <!-- Interactive Script for Workspace Navigation Highlighting and Dynamic State -->
 <script>
     document.addEventListener('DOMContentLoaded', () => {
@@ -256,15 +259,15 @@
 </div>
 <!-- Actions Toolbar -->
 <div class="flex items-center flex-wrap gap-space-xs sm:gap-space-sm">
-<button class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
+<button onclick="alert('Exporting clinical health record PDF...'); window.location.href='ADOPTION_METRICS_V1_.php?tab=export';" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
 <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
 <span class="">Export Medical PDF</span>
 </button>
-<button class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
+<button onclick="alert('Clinical examination draft saved to local records.');" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
 <span class="material-symbols-outlined text-[17px]">save</span>
 <span class="">Save Clinical Draft</span>
 </button>
-<button class="inline-flex items-center gap-1.5 h-9 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="button">
+<button onclick="alert('Intake completed! Advancing to Pet Listings Dossier.'); window.location.href='ADD_PET_LISTING.php?intake_id=IN-2026-MED-0418';" class="inline-flex items-center gap-1.5 h-9 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">verified</span>
 <span class="">Complete Intake &amp; Log Animal</span>
 </button>
@@ -666,19 +669,11 @@
 <span class="font-code-num text-[11px] text-tertiary font-bold">ID: 2026-FEL-0913</span>
 </div>
 <div class="p-space-md flex flex-col gap-space-md">
-<!-- Wireframe Pet Photo Placeholder with diagonal cross-lines (X placeholder requested) -->
+<!-- Pet Photo Profile -->
 <div class="relative w-full h-48 bg-surface-container rounded-lg overflow-hidden flex items-center justify-center border border-outline-variant/30">
-<!-- Diagonal Cross SVG Lines -->
-<svg class="absolute inset-0 w-full h-full text-outline-variant/40" fill="none" preserveAspectRatio="none" viewBox="0 0 100 100">
-<line stroke="currentColor" stroke-width="1.5" x1="0" x2="100" y1="0" y2="100"></line>
-<line stroke="currentColor" stroke-width="1.5" x1="100" x2="0" y1="0" y2="100"></line>
-</svg>
-<div class="relative z-10 flex flex-col items-center gap-1 bg-surface-container-lowest/90 px-3 py-1.5 rounded border border-outline-variant/30 shadow-xs">
-<span class="material-symbols-outlined text-secondary text-[24px]">add_a_photo</span>
-<span class="font-label-sm text-[10px] text-secondary uppercase font-bold tracking-wider">Pending Intake Photo</span>
-</div>
+<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
 <!-- Quick badge on top of photo -->
-<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-surface-container-lowest/95 border border-outline-variant/30 font-code-num text-[11px] font-bold text-on-surface">
+<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-surface-container-lowest/95 border border-outline-variant/30 font-code-num text-[11px] font-bold text-on-surface shadow-xs">
               Cat Ward - C12
             </span>
 </div>
@@ -769,21 +764,21 @@
 <!-- Fast Action Cage Management Bar -->
 <div class="bg-surface-container-lowest rounded-xl border border-outline-variant/40 p-space-md shadow-sm flex flex-col gap-2">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Facility Workflows</span>
-<button class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
+<button onclick="window.print()" class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
 <span class="flex items-center gap-2">
 <span class="material-symbols-outlined text-[17px] text-secondary">print</span>
 <span class="">Print Cage Card / Kennel Tag</span>
 </span>
 <span class="font-code-num text-[11px] text-secondary">C12</span>
 </button>
-<button class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
+<button onclick="const bay = prompt('Assign animal to quarantine bay number (e.g. Q-04):', 'Q-02'); if(bay) alert('Assigned to bay ' + bay);" class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
 <span class="flex items-center gap-2">
 <span class="material-symbols-outlined text-[17px] text-secondary">sync_problem</span>
 <span class="">Assign Quarantine Bay</span>
 </span>
 <span class="material-symbols-outlined text-[16px] text-secondary">chevron_right</span>
 </button>
-<button class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-primary hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
+<button onclick="alert('Animal flagged for 48-hr veterinary re-examination.');" class="w-full inline-flex items-center justify-between h-9 px-3 rounded bg-surface border border-outline-variant/40 text-primary hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
 <span class="flex items-center gap-2">
 <span class="material-symbols-outlined text-[17px] text-primary">flag</span>
 <span class="">Flag for Clinical Re-Check</span>

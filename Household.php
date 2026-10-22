@@ -181,78 +181,27 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 <body class="min-h-screen flex flex-col bg-[#FCF9F8] text-[#2D2D2D]">
 	<!-- BEGIN: MainHeader -->
-	<header class="bg-white border-b border-warmBorder sticky top-0 z-50">
+	<div id="navbar-placeholder"
+		data-user-name="<?= e($fullName !== '' ? $fullName : 'New Applicant') ?>"
+		data-user-initials="<?= e($user['initials'] !== '' ? $user['initials'] : 'NA') ?>"
+		data-user-photo="<?= e($user['photo']) ?>"
+		data-user-role="<?= e($user['role']) ?>"></div>
+
+	<!-- Breadcrumbs -->
+	<div class="bg-surface border-b border-warmBorder/70 py-2.5">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-			<div class="flex items-center justify-between h-20">
-				<!-- Left Brand & Main Nav -->
-				<div class="flex items-center gap-10">
-					<a class="flex items-center" href="Welcome_page.php">
-						<img src="photos/logoNav.png" alt="Adoptly Logo" class="h-10 w-auto">
-					</a>
-					<nav class="hidden md:flex items-center space-x-7 text-[14px] font-medium text-gray-700">
-						<?php foreach ($navLinks as $link): ?>
-							<a class="hover:text-coral-500 transition-colors" href="<?= e($link['href']) ?>"><?= e($link['label']) ?></a>
-						<?php endforeach; ?>
-					</nav>
-				</div>
-				<!-- Right User Actions -->
-				<div class="flex items-center space-x-5">
-					<!-- Wishlist Heart -->
-					<a class="fav" href="Html/heart.html" aria-label="View Saved Pets">
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20"
-							height="20">
-							<path
-								d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
-						</svg>
-					</a>
-					<!-- Notification Bell -->
-					<button aria-label="Notifications"
-						class="relative p-2 text-gray-600 hover:text-coral-500 transition-colors">
-						<svg class="w-6 h-6 stroke-current" fill="none" stroke-width="1.8" viewBox="0 0 24 24">
-							<path
-								d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
-								stroke-linecap="round" stroke-linejoin="round"></path>
-						</svg>
-						<span
-							class="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-coral-500 rounded-full ring-2 ring-white"></span>
-					</button>
-					<!-- User Pill -->
-					<div class="flex items-center gap-3 pl-2 border-l border-warmBorder">
-						<div
-							class="w-10 h-10 rounded-full bg-coral-100 text-coral-600 font-semibold flex items-center justify-center text-sm shadow-sm"<?= $user['photo'] !== '' ? ' style="background-image:url(&quot;' . e($user['photo']) . '&quot;);background-size:cover;background-position:center"' : '' ?>>
-							<?= $user['photo'] === '' ? e($user['initials'] !== '' ? $user['initials'] : '👤') : '' ?>
-						</div>
-						<div class="hidden lg:flex flex-col text-left text-xs">
-							<span class="font-semibold text-gray-900 leading-tight"><?= e($fullName !== '' ? $fullName : 'New Applicant') ?></span>
-							<span class="text-emerald-600 font-medium flex items-center gap-1 text-[11px] mt-0.5">
-								<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-								<?= e($user['role']) ?>
-							</span>
-						</div>
-						<svg class="w-4 h-4 text-gray-400 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
-							</path>
-						</svg>
-					</div>
-				</div>
-			</div>
+			<ol class="flex items-center space-x-2 text-xs text-gray-500 font-medium">
+				<li class=""><a class="hover:text-gray-800" href="Welcome_page.php">Home</a></li>
+				<li class=""><span class="">/</span></li>
+				<li class=""><a class="hover:text-gray-800" href="Dashboard_userProfile.php">Dashboard</a></li>
+				<li class=""><span class="">/</span></li>
+				<li class=""><a class="hover:text-gray-800" href="Resume_profile.php">Account Settings</a>
+				</li>
+				<li class=""><span class="">/</span></li>
+				<li class="text-gray-900 font-semibold">Household Information</li>
+			</ol>
 		</div>
-		<!-- Breadcrumbs -->
-		<div class="bg-surface border-t border-warmBorder/70 py-2.5">
-			<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-				<ol class="flex items-center space-x-2 text-xs text-gray-500 font-medium">
-					<li class=""><a class="hover:text-gray-800" href="Welcome_page.php">Home</a></li>
-					<li class=""><span class="">/</span></li>
-					<li class=""><a class="hover:text-gray-800" href="Welcome_page.php">Dashboard</a></li>
-					<li class=""><span class="">/</span></li>
-					<li class=""><a class="hover:text-gray-800" href="Resume_profile.php">Account Settings</a>
-					</li>
-					<li class=""><span class="">/</span></li>
-					<li class="text-gray-900 font-semibold">Household Information</li>
-				</ol>
-			</div>
-		</div>
-	</header>
+	</div>
 	<!-- END: MainHeader -->
 	<!-- BEGIN: PageContent -->
 	<main class="flex-grow max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
@@ -395,7 +344,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 					<!-- Secondary Actions -->
 					<div class="space-y-1 text-sm font-medium">
 						<a class="flex items-center gap-3 px-3 py-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-50 transition-colors"
-							href="Welcome_page.php">
+							href="Dashboard_userProfile.php">
 							<svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 								<path
 									d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
@@ -1124,6 +1073,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 			updatePetsUI();
 		})();
 	</script>
+	<div id="footer-placeholder"></div>
+	<script src="Js/Components.js"></script>
 </body>
 
 </html>

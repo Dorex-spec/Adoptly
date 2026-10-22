@@ -12,12 +12,10 @@ $completedProfileStages = count(array_filter(
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
 $isLoggedIn = trim((string)($_SESSION['loggedInUser'] ?? '')) !== '';
 $displayName = $fullName !== '' ? $fullName : 'New Adopter';
-$nameParts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-$initials = '';
-foreach (array_slice($nameParts, 0, 2) as $part) {
-  $initials .= strtoupper(substr($part, 0, 1));
-}
-$initials = $initials !== '' ? $initials : 'NA';
+$savedProfile = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
+$firstName = trim((string)($savedProfile['first_name'] ?? ''));
+$lastName = trim((string)($savedProfile['last_name'] ?? ''));
+$initials = compute_user_initials($firstName, $lastName, $fullName);
 $escapedDisplayName = htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8');
 $profilePhoto = (string)($_SESSION['profile_photo'] ?? '');
 if ($profilePhoto !== '' && !is_file(__DIR__ . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $profilePhoto))) {
@@ -36,7 +34,7 @@ $petImages = [
 // Footer columns (same content as the Adoption Process page)
 $footerCols = [
   'Help Tabs' => [['Process Overview', 'Html/Adoption_process.html#process'], ['Requirements Check', 'Html/Adoption_process.html#requirements'], ['Adoption Fees', 'Html/Adoption_process.html#fees'], ['Adoption FAQ', 'Html/Adoption_process.html#faq'], ['Online Application', 'Html/Adoption_process.html#next-steps']],
-  'Resources' => [['Pet Care Guides', 'Html/Adoption_process.html#faq'], ['Foster Program', 'Html/about_us.html#what-is-adoptly'], ['Volunteer Network', 'Html/about_us.html#what-is-adoptly'], ['Donate to Us', 'Html/donation.html'], ['Post-Adoption Support', 'Html/Adoption_process.html#faq']],
+  'Resources' => [['FAQ', 'Html/Adoption_process.html#faq']],
 ];
 ?>
 
@@ -83,46 +81,11 @@ $footerCols = [
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-<!-- BEGIN: MainHeader -->
-<header class="w-full bg-white border-b border-brand-border sticky top-0 z-50">
-<div class="max-w-[1440px] mx-auto px-8 h-20 flex items-center justify-between">
-<div class="flex items-center gap-2">
-<!-- Logo (same image/size as the Adoption Process page) -->
-<a class="block" href="Welcome_page.php"><img src="photos/logoNav.png" alt="Adoptly" class="h-11 max-sm:h-9 w-auto"></a>
-</div>
-<nav class="hidden md:flex items-center space-x-9 text-[15px] font-medium text-[#4A4A4A]">
-<a class="hover:text-brand-coral transition-colors" href="Html/Browse_page.html">Browse Pets</a>
-<a class="hover:text-brand-coral transition-colors" href="Html/Adoption_process.html">Adoption Process</a>
-<a class="hover:text-brand-coral transition-colors" href="Html/donation.html">Donate</a>
-<a class="hover:text-brand-coral transition-colors" href="Html/about_us.html">About</a>
-</nav>
-<div class="flex h-full shrink-0 items-center gap-4">
-<!-- Heart icon (same style as the Adoption Process navigation) -->
-<a class="relative inline-flex h-10 w-10 shrink-0 self-center items-center justify-center rounded-full bg-[#FFE1DD] text-[#E05A4F] text-base leading-none hover:bg-[#E05A4F] hover:text-white transition-colors" href="Html/heart.html" title="Saved Animals" aria-label="Favorites">
-<span>❤</span>
-</a>
-<?php if ($isLoggedIn): ?>
-<div class="h-8 w-px bg-gray-200" aria-hidden="true"></div>
-<a href="Resume_profile.php" class="flex h-10 items-center gap-3 text-left group" aria-label="Open adopter profile">
-<div class="w-10 h-10 rounded-full bg-brand-coral-light border border-brand-coral/30 flex items-center justify-center text-brand-coral font-bold text-sm tracking-wide overflow-hidden"><?php if ($profilePhoto !== ''): ?><img src="<?= $escapedProfilePhoto ?>" alt="<?= $escapedDisplayName ?> profile photo" class="w-full h-full object-cover"><?php else: ?><?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?><?php endif; ?></div>
-<div class="text-left hidden sm:block">
-<div class="text-sm font-semibold text-gray-900 group-hover:text-brand-coral transition-colors flex items-center gap-1">
-<?= $escapedDisplayName ?>
-<svg class="w-4 h-4 text-gray-400 group-hover:text-brand-coral" fill="currentColor" viewBox="0 0 20 20">
-<path clip-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" fill-rule="evenodd"></path>
-</svg>
-</div>
-<div class="text-[11px] font-medium text-gray-500">New Adopter</div>
-</div>
-</a>
-<?php else: ?>
-<a class="inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-brand-coral" href="Html/log_in.html">Login</a>
-<a class="inline-flex h-10 items-center rounded-full bg-brand-coral px-5 text-xs font-bold text-white hover:bg-brand-coral-hover" href="Html/sign_in.html">Sign in</a>
-<?php endif; ?>
-</div>
-</div>
-</header>
-<!-- END: MainHeader -->
+<div id="navbar-placeholder"
+  data-user-name="<?= $escapedDisplayName ?>"
+  data-user-initials="<?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?>"
+  data-user-photo="<?= $escapedProfilePhoto ?>"
+  data-user-role="New Adopter"></div>
 
 <!-- BEGIN: MainContent -->
 <main class="w-full max-w-[1440px] mx-auto px-8 py-10 space-y-12">
@@ -237,7 +200,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <!-- 🖼️ IMAGE URL HERE → $petImages['bella'] sa taas ng file -->
   <?php if (!empty($petImages['bella'])): ?>
     <img src="<?= htmlspecialchars($petImages['bella']) ?>" alt="Bella"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy">
+         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
   <?php else: ?>
     <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
       <span class="text-[11px] font-bold block">bella.jpg</span>
@@ -278,7 +241,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <!-- 🖼️ IMAGE URL HERE → $petImages['polly'] sa taas ng file -->
   <?php if (!empty($petImages['polly'])): ?>
     <img src="<?= htmlspecialchars($petImages['polly']) ?>" alt="Polly"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy">
+         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
   <?php else: ?>
     <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
       <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
@@ -318,7 +281,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <!-- 🖼️ IMAGE URL HERE → $petImages['marley'] sa taas ng file -->
   <?php if (!empty($petImages['marley'])): ?>
     <img src="<?= htmlspecialchars($petImages['marley']) ?>" alt="Marley"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy">
+         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
   <?php else: ?>
     <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
       <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
@@ -358,7 +321,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <!-- 🖼️ IMAGE URL HERE → $petImages['bailey'] sa taas ng file -->
   <?php if (!empty($petImages['bailey'])): ?>
     <img src="<?= htmlspecialchars($petImages['bailey']) ?>" alt="Bailey"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy">
+         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
   <?php else: ?>
     <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
       <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
@@ -396,48 +359,9 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 </main>
 <!-- END: MainContent -->
 
-<!-- BEGIN: GlobalFooter (same design/layout as the Adoption Process page) -->
-<footer class="w-full bg-[#1F1F1F] text-white mt-16 pt-16 pb-6">
-<div class="max-w-[1200px] mx-auto px-5">
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12">
-
-<div>
-<a class="inline-block mb-4" href="Welcome_page.php"><img src="photos/logoNav.png" alt="Adoptly" class="h-9 w-auto"></a>
-<p class="text-xs text-white/60 leading-relaxed max-w-[300px]">Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
-</div>
-
-<?php foreach ($footerCols as $heading => $links): ?>
-<div>
-<h4 class="text-sm font-semibold uppercase tracking-[.06em] mb-4"><?= $heading ?></h4>
-<ul class="space-y-2.5">
-<?php foreach ($links as [$label, $href]): ?>
-<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="<?= $href ?>"><?= $label ?></a></li>
-<?php endforeach; ?>
-</ul>
-</div>
-<?php endforeach; ?>
-
-<div>
-<h4 class="text-sm font-semibold uppercase tracking-[.06em] mb-4">Contact Information</h4>
-<ul class="space-y-2.5">
-<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org">support@adoptly.org</a></li>
-<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="tel:+15550192834">(555) 019-2834</a></li>
-<li class="text-xs text-white/60">Hours: 9am - 6pm EST</li>
-<li class="text-xs text-white/60"><a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Media%20inquiry">Media inquiries</a></li>
-</ul>
-</div>
-
-</div>
-<div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-6">
-<p class="text-xs text-white/50">© <?= date('Y') ?> Adoptly Pet Adoption Organization. All rights reserved.</p>
-<div class="flex gap-4 text-xs text-white/50">
-<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Privacy%20policy">Privacy questions</a>
-<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Terms%20of%20service">Terms questions</a>
-<a class="hover:text-brand-coral transition-colors" href="mailto:support@adoptly.org?subject=Accessibility">Accessibility</a>
-</div>
-</div>
-</div>
-</footer>
+<!-- BEGIN: GlobalFooter -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 <!-- END: GlobalFooter -->
 </body>
 </html>

@@ -17,7 +17,7 @@ require __DIR__ . '/data.php';
 
  <header class="header">
   <div class="container header-row">
-    <a href="#top" class="logo"><img src="image-removebg-preview (1).png"></a>
+    <a href="#top" class="logo"><img src="image-removebg-preview (1).png" loading="lazy" decoding="async"></a>
 
       <nav class="main-nav" aria-label="Main">
         <?php foreach ($navLinks as $link): ?>
@@ -76,7 +76,7 @@ require __DIR__ . '/data.php';
                        <article class="story-card">
               <div class="story-card__photo<?= empty($story['image']) ? ' wireframe' : '' ?>">
                 <?php if (!empty($story['image'])): ?>
-                  <img class="story-card__img" src="<?= e($story['image']) ?>" alt="<?= e($story['photo']) ?>">
+                  <img class="story-card__img" src="<?= e($story['image']) ?>" alt="<?= e($story['photo']) ?>" loading="lazy" decoding="async">
                 <?php else: ?>
                   <span class="photo-label">📷 <?= e($story['photo']) ?></span>
                 <?php endif; ?>
@@ -135,7 +135,7 @@ require __DIR__ . '/data.php';
                             <?php if (isset($ch['qr'])): ?>
                 <div class="qr">
                   <?php if (!empty($ch['qrImage'])): ?>
-                    <img class="qr__img" src="<?= e($ch['qrImage']) ?>" alt="<?= e($ch['qr']) ?>">
+                    <img class="qr__img" src="<?= e($ch['qrImage']) ?>" alt="<?= e($ch['qr']) ?>" loading="lazy" decoding="async">
                   <?php else: ?>
                     <div class="qr__box wireframe"><span class="qr__label"><?= e($ch['qr']) ?></span></div>
                   <?php endif; ?>
@@ -164,7 +164,7 @@ require __DIR__ . '/data.php';
     <section class="section container container--wide">
       <div class="stack">
         <div class="newsletter">
-          <img class="cover-img" src="https://images.unsplash.com/photo-1548767797-d8c844163c4c?auto=format&fit=crop&w=1600&q=80" alt="Shelter animals background">
+          <img class="cover-img" src="https://images.unsplash.com/photo-1548767797-d8c844163c4c?auto=format&fit=crop&w=1600&q=80" alt="Shelter animals background" loading="lazy" decoding="async">
           <div class="newsletter__overlay"></div>
           <div class="newsletter__content">
             <span class="newsletter__eyebrow">Adoptly Community Newsletter</span>
@@ -189,7 +189,7 @@ require __DIR__ . '/data.php';
         <div class="grid grid--2 grid--gap-sm">
           <?php foreach ($exploreCards as $card): ?>
             <div class="explore-card">
-              <img class="cover-img explore-card__img" src="<?= e($card['image']) ?>" alt="<?= e($card['alt']) ?>">
+              <img class="cover-img explore-card__img" src="<?= e($card['image']) ?>" alt="<?= e($card['alt']) ?>" loading="lazy" decoding="async">
               <div class="explore-card__overlay"></div>
               <div class="explore-card__top">
                 <span class="explore-card__tag"><?= e($card['tag']) ?></span>
@@ -210,7 +210,7 @@ require __DIR__ . '/data.php';
   <footer class="footer">
   <div class="container footer-grid">
     <div>
-      <a href="#top" class="logo footer-logo"><img src="footer logo.png"></a>
+      <a href="#top" class="logo footer-logo"><img src="footer logo.png" loading="lazy" decoding="async"></a>
       <p>Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
     </div>
     <?php foreach ($footerCols as $heading => $links): ?>

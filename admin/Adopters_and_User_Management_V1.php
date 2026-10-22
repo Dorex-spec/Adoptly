@@ -61,37 +61,37 @@
 <!-- Breadcrumbs & Global Search -->
 <div class="flex items-center gap-6">
 <div class="flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
-<span class="text-slate-400">ADMIN PORTAL</span>
+<a href="v1_dashboard.php" class="text-slate-400 hover:text-slate-700">ADMIN PORTAL</a>
 <span class="text-slate-300">›</span>
 <span class="text-slate-400">USER &amp; PARTNER MANAGEMENT</span>
 <span class="text-slate-300">›</span>
 <span class="text-primary-600">ADOPTERS &amp; USERS</span>
 </div>
 <!-- Search Input -->
-<div class="relative w-80">
+<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative w-80">
 <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </span>
-<input class="w-full pl-9 pr-10 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-all" placeholder="Search adopters, verification ID, phone..." type="text">
+<input name="search" class="w-full pl-9 pr-10 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-all" placeholder="Search adopters, verification ID, phone..." type="text">
 <span class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
 <kbd class="px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-slate-200/60 border border-slate-300 rounded font-mono">⌘K</kbd>
 </span>
-</div>
+</form>
 </div>
 <!-- Right Header Icons & Admin Profile -->
 <div class="flex items-center gap-4">
 <!-- Notification Bell -->
-<button class="relative p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors">
+<button onclick="window.location.href='alert_notif.php'" class="relative p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors" title="Notifications">
 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 <span class="absolute top-1.5 right-1.5 w-4 h-4 bg-primary-600 text-white text-[9px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">4</span>
 </button>
 <!-- Help Icon -->
-<button class="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors">
+<button onclick="window.location.href='alert_notif.php'" class="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors" title="Help">
 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </button>
 <div class="h-6 w-px bg-slate-200 mx-1"></div>
 <!-- Profile Badge -->
-<div class="flex items-center gap-3 pl-2">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 pl-2 cursor-pointer" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-600 font-bold text-xs">
   AU
 </div>
@@ -122,15 +122,15 @@
 </div>
 <!-- Header CTA Buttons -->
 <div class="flex items-center gap-2.5 shrink-0">
-<button class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
+<button onclick="alert('Exporting verified adopters CSV...'); window.location.href='ADOPTION_METRICS_V1_.php?tab=export';" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Export Adopters CSV
   </button>
-<button class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
+<button onclick="alert('Batch ID verification initiated for all pending adopters.');" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Run Batch ID Verification
   </button>
-<button class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors">
+<button onclick="window.location.href='Provision_New_Staff_Account_V1.php';" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors">
 <svg class="w-3.5 h-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
     Register New User
   </button>

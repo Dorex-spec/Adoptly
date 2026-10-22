@@ -1,3 +1,40 @@
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+
+// Restore user data from database if logged in
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+    db_restore_user_session($loggedInUser);
+}
+
+$userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
+$_SESSION['adoption_submitted'] = true;
+$_SESSION['adoption_milestone_stage'] = 3;
+$_SESSION['adoption_decision'] = 'approved';
+
+$adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
+$ans = $_SESSION['adoptly']['answers'] ?? [];
+
+$petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
+$_SESSION['target_pet'] = $petTarget;
+
+$applicantName = trim((string)($_SESSION['full_name'] ?? ($userApp['applicant_name'] ?? ($ans['full_name'] ?? ''))));
+if ($applicantName === '') {
+    $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
+}
+if ($applicantName === '') {
+    $applicantName = $loggedInUser ?: 'Sarah Jenkins';
+}
+
+// Sync application in database as Finalized Adoption (Record Adoptions)
+db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted / Finalized');
+?>
 <!DOCTYPE html><html class="scroll-smooth" lang="en"><head>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
@@ -65,75 +102,15 @@
   </style>
 </head>
 <body class="bg-[#F4F5F7] text-[#1F1F1F] min-h-screen flex flex-col antialiased">
-<!-- BEGIN: MainHeader -->
-<header class="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm" data-purpose="global-navigation">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-<!-- Brand Logo -->
-<div class="flex items-center space-x-3">
-<a class="flex items-center space-x-2 text-decoration-none group" href="#">
-<div class="flex items-center">
-<span class="text-2xl font-bold tracking-tight text-brand-dark">AD</span>
-<!-- Paw Heart Icon embedded in logo -->
-<svg class="w-7 h-7 text-brand-coral mx-0.5 inline-block transform group-hover:scale-105 transition-transform" fill="currentColor" viewBox="0 0 24 24">
-<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-</svg>
-<span class="text-2xl font-bold tracking-tight text-brand-dark">PTLY</span>
-</div>
-<span class="text-[10px] font-semibold text-gray-500 bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5 ml-1.5">[WF]</span>
-</a>
-</div>
-<!-- Navigation Links -->
-<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-gray-700">
-<a class="hover:text-brand-coral transition-colors" href="#">Browse Pets</a>
-<a class="hover:text-brand-coral transition-colors" href="#">Adoption Process</a>
-<a class="hover:text-brand-coral transition-colors" href="#">Donate</a>
-<a class="hover:text-brand-coral transition-colors" href="#">About</a>
-</nav>
-<!-- Right Utility / User Profile Area -->
-<div class="flex items-center space-x-5">
-<!-- Wishlist Icon with count badge -->
-<a class="relative p-2 text-gray-600 hover:text-brand-coral transition-colors" href="#" title="Favorites">
-<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-<path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute top-1 right-1 bg-brand-coral text-white text-[10px] font-bold rounded-full h-4 w-4 flex items-center justify-center">0</span>
-</a>
-<!-- Notification Bell -->
-<a class="relative p-2 text-gray-600 hover:text-brand-coral transition-colors" href="#" title="Notifications">
-<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-<span class="absolute top-2 right-2 w-2 h-2 bg-brand-coral rounded-full ring-2 ring-white"></span>
-</a>
-<!-- User Profile Pill -->
-<div class="flex items-center pl-2 border-l border-gray-200 cursor-pointer group">
-<div class="w-9 h-9 rounded-full bg-brand-dark text-white flex items-center justify-center font-semibold text-xs tracking-wider">
-            SJ
-          </div>
-<div class="ml-3 hidden sm:block text-left">
-<div class="text-xs font-bold text-brand-dark group-hover:text-brand-coral transition-colors flex items-center gap-1">
-              Sarah Jenkins
-              <svg class="w-3.5 h-3.5 text-gray-400 group-hover:text-brand-coral" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
-</svg>
-</div>
-<div class="text-[11px] font-medium text-brand-green flex items-center">
-<span class="w-1.5 h-1.5 rounded-full bg-brand-green mr-1 inline-block"></span> Verified Adopter
-            </div>
-</div>
-</div>
-</div>
-</div>
-</header>
-<!-- END: MainHeader -->
+<div id="navbar-placeholder"></div>
 <!-- BEGIN: BreadcrumbNavigation -->
 <section class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6 pb-2" data-purpose="breadcrumbs">
 <nav class="flex text-xs font-medium text-gray-500 space-x-2">
-<a class="hover:text-brand-dark transition-colors" href="#">Home</a>
+<a class="hover:text-brand-dark transition-colors" href="Welcome_page.php">Home</a>
 <span class="">/</span>
-<a class="hover:text-brand-dark transition-colors" href="#">Dashboard</a>
+<a class="hover:text-brand-dark transition-colors" href="Dashboard_userProfile.php">Dashboard</a>
 <span class="">/</span>
-<a class="hover:text-brand-dark transition-colors" href="#">Account Settings</a>
+<a class="hover:text-brand-dark transition-colors" href="Resume_profile.php">Account Settings</a>
 <span class="">/</span>
 <span class="text-brand-dark font-semibold">Adoption Information</span>
 </nav>
@@ -174,7 +151,7 @@
 <!-- Right Pet Mini Card -->
 <div class="w-full lg:w-80 bg-stone-50 border border-gray-200 rounded-xl p-3.5 flex items-center gap-4 shrink-0 shadow-sm hover:border-brand-coral/40 transition-colors">
 <div class="relative w-20 h-20 rounded-lg overflow-hidden bg-gray-200 shrink-0 border border-gray-100">
-<img alt="Bella the Domestic Cat" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCg63S7PdduSjpzZgSG7R-XiIH-FUeEZlFfiuurEbEmmEfQoqIx3Qe3l7EfBItFoGsTHp_cWFqs7iSVfVQhyfXUKKFfCCpWy1ss3N7oW_45ZDgltPRVYeidbeeUWrrhYehjQ9uKJmJoicW3PEcpefMatUEqtNqdksqO-vuYqtx3H15HVmI2jOT2rRbJLyUWsggk9xcf3Te13qJ2ZT1b9WY_7WdfDxxe5Jey4z2LYD6lFCH65mvwYRW_">
+<img alt="Bella the Domestic Cat" class="w-full h-full object-cover" loading="lazy" decoding="async" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCg63S7PdduSjpzZgSG7R-XiIH-FUeEZlFfiuurEbEmmEfQoqIx3Qe3l7EfBItFoGsTHp_cWFqs7iSVfVQhyfXUKKFfCCpWy1ss3N7oW_45ZDgltPRVYeidbeeUWrrhYehjQ9uKJmJoicW3PEcpefMatUEqtNqdksqO-vuYqtx3H15HVmI2jOT2rRbJLyUWsggk9xcf3Te13qJ2ZT1b9WY_7WdfDxxe5Jey4z2LYD6lFCH65mvwYRW_">
 <span class="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] font-bold px-1 rounded uppercase">Photo</span>
 </div>
 <div class="flex-1 min-w-0">
@@ -318,7 +295,7 @@
 <svg class="w-4 h-4 text-brand-green" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </a>
 <!-- Active Dashboard -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg bg-brand-coral text-white font-semibold shadow-sm" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg bg-brand-coral text-white font-semibold shadow-sm" href="Dashboard_userProfile.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Dashboard
@@ -402,10 +379,10 @@
 <span class="text-[10px] font-mono">SHA-256: 4f89ac...92b01</span>
 </div>
 <p class="leading-relaxed">
-<strong class="text-brand-dark font-semibold">PARTIES:</strong> This Agreement is executed between <span class="underline decoration-dotted font-medium">Austin Animal Center</span> (hereafter "Shelter") and <span class="underline decoration-dotted font-medium">Sarah Jenkins</span> (ID #SJ-88402, hereafter "Adopter").
+<strong class="text-brand-dark font-semibold">PARTIES:</strong> This Agreement is executed between <span class="underline decoration-dotted font-medium">Austin Animal Center</span> (hereafter "Shelter") and <span class="underline decoration-dotted font-medium"><?= htmlspecialchars($applicantName) ?></span> (Ref <?= htmlspecialchars($appRef) ?>, hereafter "Adopter").
             </p>
 <p class="leading-relaxed">
-<strong class="text-brand-dark font-semibold">IDENTIFICATION:</strong> Feline named <strong class="text-brand-dark">Bella</strong>. Domestic Short Hair, Age: 11 Months, Sex: Spayed Female, Microchip ID: <span class="font-bold text-brand-dark">985-1410-0923-481</span>.
+<strong class="text-brand-dark font-semibold">IDENTIFICATION:</strong> Companion named <strong class="text-brand-dark"><?= htmlspecialchars($petTarget) ?></strong>. Age: Young Companion, Microchip ID: <span class="font-bold text-brand-dark">985-1410-0923-481</span>.
             </p>
 <p class="leading-relaxed">
 <strong class="text-brand-dark font-semibold">TERMS:</strong> Adopter agrees to provide proper nourishment, humane shelter, medical treatment, and annual vaccination. Adopter confirms compliance with local leash, containment, and licensing laws. The Shelter holds rights of reclamation if gross negligence or abuse is formally reported.
@@ -418,7 +395,7 @@
 <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="legalName">
                   TYPE FULL LEGAL NAME (ELECTRONIC SIGNATURE)
                 </label>
-<input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5" id="legalName" type="text" value="Sarah Jenkins">
+<input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5" id="legalName" type="text" value="<?= htmlspecialchars($applicantName) ?>">
 </div>
 <div>
 <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="timestamp">
@@ -663,7 +640,7 @@
 </label>
 <label class="flex items-center space-x-2 text-xs font-medium text-gray-700 cursor-pointer">
 <input checked="" class="h-4 w-4 rounded border-gray-300 text-brand-coral focus:ring-brand-coral" type="checkbox">
-<span class="">Government Photo ID (Sarah Jenkins)</span>
+<span class="">Government Photo ID (<?= htmlspecialchars($applicantName) ?>)</span>
 </label>
 <label class="flex items-center space-x-2 text-xs font-medium text-gray-700 cursor-pointer">
 <input class="h-4 w-4 rounded border-gray-300 text-brand-coral focus:ring-brand-coral" type="checkbox">
@@ -813,72 +790,8 @@
 <!-- END: TwoColumnLayout -->
 </main>
 <!-- END: MainContent -->
-<!-- BEGIN: MainFooter -->
-<footer class="bg-brand-dark text-white border-t border-gray-800 mt-16" data-purpose="global-footer">
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-<div class="grid grid-cols-1 md:grid-cols-5 gap-8">
-<!-- Brand / About Column (2 cols wide) -->
-<div class="md:col-span-2 space-y-4">
-<div class="flex items-center space-x-2">
-<span class="text-2xl font-bold tracking-tight text-white">AD</span>
-<svg class="w-6 h-6 text-brand-coral" fill="currentColor" viewBox="0 0 24 24">
-<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-</svg>
-<span class="text-2xl font-bold tracking-tight text-white">PTLY</span>
-<span class="text-[10px] font-semibold text-gray-400 bg-gray-800 rounded px-1.5 py-0.5 ml-1">[WF]</span>
-</div>
-<p class="text-xs text-gray-400 leading-relaxed max-w-sm">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
-          </p>
-<div class="flex space-x-2.5 pt-2">
-<a class="w-8 h-8 rounded-full bg-gray-800 hover:bg-brand-coral flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#" title="Facebook">f</a>
-<a class="w-8 h-8 rounded-full bg-gray-800 hover:bg-brand-coral flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#" title="Twitter">t</a>
-<a class="w-8 h-8 rounded-full bg-gray-800 hover:bg-brand-coral flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#" title="Instagram">in</a>
-<a class="w-8 h-8 rounded-full bg-gray-800 hover:bg-brand-coral flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#" title="LinkedIn">li</a>
-<a class="w-8 h-8 rounded-full bg-gray-800 hover:bg-brand-coral flex items-center justify-center text-xs text-gray-300 hover:text-white transition-colors" href="#" title="YouTube">yt</a>
-</div>
-</div>
-<!-- Links: BROWSE -->
-<div>
-<h5 class="text-xs font-bold uppercase tracking-wider text-white mb-3">BROWSE</h5>
-<ul class="space-y-2 text-xs text-gray-400">
-<li class=""><a class="hover:text-white transition-colors" href="#">Browse Pets</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Adoption Process</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Success Stories</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">About Us</a></li>
-</ul>
-</div>
-<!-- Links: RESOURCES -->
-<div>
-<h5 class="text-xs font-bold uppercase tracking-wider text-white mb-3">RESOURCES</h5>
-<ul class="space-y-2 text-xs text-gray-400">
-<li class=""><a class="hover:text-white transition-colors" href="#">FAQ</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Pet Care Tips</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Volunteer</a></li>
-<li class=""><a class="hover:text-white transition-colors" href="#">Support Center</a></li>
-</ul>
-</div>
-<!-- Links: CONTACT -->
-<div>
-<h5 class="text-xs font-bold uppercase tracking-wider text-white mb-3">CONTACT</h5>
-<ul class="space-y-2 text-xs text-gray-400">
-<li class="">helloadoptly@gmail.com</li>
-<li class="">+1 (234) 567-890</li>
-<li class="">New York, USA</li>
-</ul>
-</div>
-</div>
-<!-- Bottom Copyright & Legal Links -->
-<div class="border-t border-gray-800 mt-10 pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500 gap-3">
-<p class="">© 2026 Adoptly. All rights reserved.</p>
-<div class="flex space-x-6">
-<a class="hover:text-gray-300 transition-colors" href="#">Privacy Policy</a>
-<a class="hover:text-gray-300 transition-colors" href="#">Terms of Service</a>
-</div>
-</div>
-</div>
-</footer>
-<!-- END: MainFooter -->
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 
 
 </body></html>

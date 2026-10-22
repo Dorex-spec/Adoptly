@@ -20,39 +20,19 @@ $profileReadiness = adoption_flow_percent('profile');
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap">
   <link rel="stylesheet" href="Css/style4.css">
+  <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body id="top">
 
-<header class="header">
-  <div class="container header-row">
-    <a href="Welcome_page.php" class="logo"><img src="photos/logoNav.png" alt="Adoptly"></a>
-
-    <nav class="main-nav" aria-label="Main">
-      <?php foreach ($navLinks as $link): ?>
-        <a class="main-nav__link<?= $link['active'] ? ' is-active' : '' ?>" href="<?= e($link['href']) ?>"><?= e($link['label']) ?></a>
-      <?php endforeach; ?>
-    </nav>
-
-    <div class="header-actions">
-<a class="fav" href="Html/heart.html" aria-label="View Saved Pets">
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.7 4.5 6.4 4.5c2.1 0 3.8 1.2 5.6 3.3 1.8-2.1 3.5-3.3 5.6-3.3 3.7 0 5.5 3.9 4 7.3C19.5 16.4 12 21 12 21z"/>
-  </svg>
-</a>
-      <button class="user-pill" type="button">
-        <span class="avatar" id="hdr-avatar"><?= e($user['initials'] !== '' ? $user['initials'] : '👤') ?></span>
-        <span class="user-pill__text">
-          <strong id="hdr-name"><?= e($fullName !== '' ? $fullName : 'New Applicant') ?></strong>
-          <small><?= e($user['role']) ?></small>
-        </span>
-      </button>
-    </div>
-  </div>
-</header>
+<div id="navbar-placeholder"
+  data-user-name="<?= e($fullName !== '' ? $fullName : 'New Applicant') ?>"
+  data-user-initials="<?= e($user['initials'] !== '' ? $user['initials'] : 'NA') ?>"
+  data-user-photo="<?= e($user['photo']) ?>"
+  data-user-role="<?= e($user['role']) ?>"></div>
 
 <main class="container page">
   <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a href="Welcome_page.php">Home</a><span>/</span><a href="Welcome_page.php">Dashboard</a><span>/</span><b>Account Settings</b>
+    <a href="Welcome_page.php">Home</a><span>/</span><a href="Dashboard_userProfile.php">Dashboard</a><span>/</span><a href="Resume_profile.php">Account Settings</a><span>/</span><b>Applicant's Personal Information</b>
   </nav>
 
   <section class="banner card">
@@ -87,7 +67,7 @@ $profileReadiness = adoption_flow_percent('profile');
           <a class="side-link<?= $item['active'] ? ' is-active' : '' ?>" href="<?= e($item['href']) ?>"><?= e($item['label']) ?></a>
         <?php endforeach; ?>
         <hr>
-        <a href="Welcome_page.php" class="side-link side-link--small">Dashboard</a>
+        <a href="Dashboard_userProfile.php" class="side-link side-link--small">Dashboard</a>
         <a href="php/sign_out.php" class="side-link side-link--small side-link--danger">Sign Out</a>
       </div>
 
@@ -104,7 +84,7 @@ $profileReadiness = adoption_flow_percent('profile');
           <p>Manage your legal name, contact credentials, and verified contact address. Fields marked <i class="req">*</i> are required.</p>
         </div>
         <div class="photo">
-          <div class="photo__box wireframe<?= $user['photo'] !== '' ? ' has-photo' : '' ?>" id="photo-box"<?= $user['photo'] !== '' ? ' style="background-image:url(&quot;' . e($user['photo']) . '&quot;)"' : '' ?>><span id="photo-ph"<?= $user['photo'] !== '' ? ' hidden' : '' ?>>[ PHOTO × ]</span></div>
+          <div class="photo__box wireframe<?= $user['photo'] !== '' ? ' has-photo' : '' ?>" id="photo-box"<?= $user['photo'] !== '' ? ' style="background-image:url(&quot;' . e($user['photo']) . '&quot;)"' : '' ?>><span id="photo-ph"<?= $user['photo'] !== '' ? ' hidden' : '' ?> style="font-size:1.4rem;font-weight:700;color:#E05A4F"><?= ($user['initials'] !== '' && $user['initials'] !== 'NA') ? e($user['initials']) : '[ PHOTO × ]' ?></span></div>
           <div class="photo__side">
             <strong>Profile Picture</strong>
             <button type="button" class="link" id="photo-btn" aria-haspopup="true" aria-expanded="false">Upload new photo</button>
@@ -226,34 +206,8 @@ $profileReadiness = adoption_flow_percent('profile');
   </div>
 </dialog>
 
-<footer class="footer">
-  <div class="container footer-grid">
-    <div>
-      <a href="Welcome_page.php" class="logo footer-logo"><img src="photos/adoptly logo.png" alt="Adoptly"></a>
-      <p>Adoptly is a non-profit companion animal rescue network dedicated to connecting shelter pets with safe, loving and permanent forever homes through nationwide solidarity.</p>
-    </div>
-    <?php foreach ($footerCols as $heading => $links): ?>
-      <div>
-        <h4><?= e($heading) ?></h4>
-        <ul>
-          <?php foreach ($links as [$label, $href]): ?><li><a href="<?= e($href) ?>"><?= e($label) ?></a></li><?php endforeach; ?>
-        </ul>
-      </div>
-    <?php endforeach; ?>
-    <div>
-      <h4>Contact Information</h4>
-      <ul>
-        <li><a href="mailto:support@adoptly.org">support@adoptly.org</a></li>
-        <li><a href="tel:+15550192834">(555) 019-2834</a></li>
-        <li>Hours: 9am - 6pm EST</li>
-      </ul>
-    </div>
-  </div>
-  <div class="container footer-bottom">
-    <p>© 2026 Adoptly Pet Adoption Organization. All rights reserved.</p>
-    <div><a href="#">Privacy Policy</a> <a href="#">Terms of Service</a> <a href="#">Accessibility</a></div>
-  </div>
-</footer>
+<div id="footer-placeholder"></div>
+<script src="Js/Components.js"></script>
 
 <script>
 (() => {

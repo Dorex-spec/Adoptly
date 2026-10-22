@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons|Material+Icons+Outlined" class=""><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
     darkMode: "class",
@@ -214,7 +217,7 @@
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'liga';
   }
-</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased" style="background-color: rgb(242, 242, 242); color: rgb(31, 31, 31);"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between" style="background-color: rgb(255, 255, 255); border-bottom: 1px solid rgb(230, 230, 230);"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></div><div class="flex items-center gap-space-xs"><button class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased" style="background-color: rgb(242, 242, 242); color: rgb(31, 31, 31);"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between" style="background-color: rgb(255, 255, 255); border-bottom: 1px solid rgb(230, 230, 230);"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Ready for Adoption</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <script>
     document.addEventListener('DOMContentLoaded', () => {
       const activeItem = document.querySelector('a[data-path="adoption-contracts"]');
@@ -243,11 +246,11 @@
 <p class="font-body-md text-body-md text-secondary mt-0.5">Coordinate confirmed pickup schedules, verify physical checklist prerequisites, and finalize custody transfers.</p>
 </div>
 <div class="flex items-center gap-space-sm">
-<button class="h-9 px-space-md rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="h-9 px-space-md rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">tune</span>
 <span class="">View Preferences</span>
 </button>
-<button class="h-9 px-space-md rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php'" class="h-9 px-space-md rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">add</span>
 <span class="">Queue Transfer Walk-in</span>
 </button>
@@ -352,7 +355,7 @@
 <td class="py-3.5 px-space-md">
 <div class="flex items-center gap-space-sm">
 <div class="w-9 h-9 rounded-lg bg-surface-container-high overflow-hidden shrink-0">
-<img class="w-full h-full object-cover" data-alt="Close up portrait photograph of Bella, a sleek Domestic Short Hair calico feline with inquisitive green eyes sitting inside an animal shelter adoption suite." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB6gdMYWB_Hch1IftPafhyirUPd7_EkGmpGiLTZZ4NnVQt1GgJcPObUT-Mm0HjCk_teNWj54hHoX__ZTzaFXhfLipBdrniGqXKeb70_P6fn3w894ebc70lvXScyvMOiqQpEuvlVOpCcFGwCeRMQvs32-_2kvE0mpiA2pFxq-OYW-ptIIg0pi-Na5zH-cr-jEPdkQImikc5U8odLkqt-TpxIlzF8gcP3KR0XDzLppNCWvZwpLYLNPxAGOw">
+<img class="w-full h-full object-cover" loading="lazy" decoding="async" data-alt="Close up portrait photograph of Bella" src="<?= get_admin_pet_image('Bella') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 </div>
 <div class="flex flex-col">
 <div class="flex items-center gap-1">
@@ -395,7 +398,7 @@
 <td class="py-3.5 px-space-md">
 <div class="flex items-center gap-space-sm">
 <div class="w-9 h-9 rounded-lg bg-surface-container overflow-hidden shrink-0">
-<img class="w-full h-full object-cover" data-alt="Portrait photograph of Barnaby, a warm golden retriever mix dog with floppy ears looking happily at the camera in a shelter kennel." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCUKwI0lwbsWH_m9xaqOV-lPByQ67XswK1IS0d-EKrhPfBbZwNfJPE47Acuwxf5SOEHav_gFbP-_IafBwlpWbd_oZlqXtN3i4DSQv8x7DobzTHIQAghKioFMoVM4kGfVOUqADI3TvrG3G5BMreRVRTBKd0vx6u5JgeEyh8bP6qUoWkY-iNDUOPamAOvw3bU6EGIsIWXOBJYdGLdj1jyxRpnYzGbWTYy58ARdw9ehcvaEKbpsDzl1pKDwA">
+<img class="w-full h-full object-cover" loading="lazy" decoding="async" data-alt="Portrait photograph of Barnaby" src="<?= get_admin_pet_image('Barnaby') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 </div>
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Barnaby</span>
@@ -432,7 +435,7 @@
 <td class="py-3.5 px-space-md">
 <div class="flex items-center gap-space-sm">
 <div class="w-9 h-9 rounded-lg bg-surface-container overflow-hidden shrink-0">
-<img class="w-full h-full object-cover" data-alt="Crisp studio style photograph of Jasper, a black and white Border Collie dog with alert eyes sitting politely on a clean wooden studio floor." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBCEfEOvi3KwrmK7ygStzcgPHphhsB6HtJ_qtgmQzohjL6IuHao-dLTlFh85zxRKDJdLPX2ZoFjiivL3rNPZwIGRNFmtdUgbEFIvVhTo-1DoDn3_rsnI2UzRb1tmmbzKUOsjcjxkueuNoc9U36fpDHnzEC2OITGj_716PIOVDxsMgicQ_8vZxmrA6rYZ819bCIieHPFKyb5bTK-pvBEyq009ea1olYNVhyxdUD7xIabqNwQqQEMbhaM0Q">
+<img class="w-full h-full object-cover" loading="lazy" decoding="async" data-alt="Portrait photograph of Jasper" src="<?= get_admin_pet_image('Jasper') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 </div>
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Jasper</span>
@@ -469,7 +472,7 @@
 <td class="py-3.5 px-space-md">
 <div class="flex items-center gap-space-sm">
 <div class="w-9 h-9 rounded-lg bg-surface-container overflow-hidden shrink-0">
-<img class="w-full h-full object-cover" data-alt="High detail macro photograph of Mochi, a small caramel colored mini lop rabbit with soft ears resting quietly on cozy hay bedding." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDzzV2pyZQSzysWkCnSLVX6bpbKNyEnqPY8Z_l2KEhtoIhK6wOyPrkSkjGZs9k5KgpPPFDXQrpm4_SdDu4IlSEmAgjkrpjg1A0Nu0lyf63aA_DzY0eP36WsOV19BV4a00ZoJ4gLcFVG4YOiFEqTH3OBvjk3etDkpl1ssyhlmqg0Ww-7fRNuMpcN-hVmvVA0Ub-VGfYMWHF-_9CcGRYZLoqeN9XbDuBzr_z7yOdNmyteFzmgoMz-Q3PF-g">
+<img class="w-full h-full object-cover" loading="lazy" decoding="async" data-alt="Portrait photograph of Mochi" src="<?= get_admin_pet_image('Mochi') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 </div>
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Mochi</span>
@@ -535,7 +538,7 @@
 <div class="flex items-center gap-space-sm">
 <div class="relative flex items-center">
 <div class="w-12 h-12 rounded-lg bg-surface-container overflow-hidden">
-<img class="w-full h-full object-cover" data-alt="Portrait headshot photo of Bella the Domestic Short Hair cat, showing expressive whiskers and attentive bright eyes." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAY5Krcb1JCT1SQycVoQqWb7AYi_lD92lPBT5YlDStptn39tD2Uw0r04TogQohyW5YUdoiRE4hC-zZJnErclaTCtjbrfQAzPhFPsdOaFWEwPFC8gl9JZ7frnbFOdRTIPbo94375e8AesE20COFQZLI6sgCCGlhw7s7-7-rRCjv6d9C1MiFnQ6QnGQ6PE9g4s-mxjDc_MPIbXburfPVDIU0_leFBM4JiI1qfjf1_sQm44m8w-nqT-5JWHg">
+<img class="w-full h-full object-cover" loading="lazy" decoding="async" data-alt="Portrait headshot photo of Bella the Domestic Short Hair cat" src="<?= get_admin_pet_image('Bella') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 </div>
 <div class="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center -ml-3 shadow-md">
 <span class="material-symbols-outlined text-primary text-[15px]">favorite</span>
@@ -696,7 +699,7 @@
 <span class="font-code-num text-[11px] text-secondary">E-Signed Oct 14, 2026 via DocuSign • Certificate Hash #e3b0c442</span>
 </div>
 </div>
-<button class="text-tertiary hover:text-primary transition-colors p-1" title="View Agreement Transcript" type="button">
+<button onclick="window.location.href='Adoption_Contracts_.php?pet=Bella'" class="text-tertiary hover:text-primary transition-colors p-1" title="View Agreement Transcript" type="button">
 <span class="material-symbols-outlined text-[18px]">visibility</span>
 </button>
 </div>
@@ -710,7 +713,7 @@
 <span class="font-code-num text-[11px] text-secondary">$150.00 settled via Stripe Card (Visa ending in 4022) • Rec #REC-4402</span>
 </div>
 </div>
-<button class="text-tertiary hover:text-primary transition-colors p-1" title="Download Receipt" type="button">
+<button onclick="alert('Receipt #REC-4402 downloaded to your workstation.');" class="text-tertiary hover:text-primary transition-colors p-1" title="Download Receipt" type="button">
 <span class="material-symbols-outlined text-[18px]">receipt_long</span>
 </button>
 </div>
@@ -724,7 +727,7 @@
 <span class="font-code-num text-[11px] text-secondary">Vaccinations, Spay Certificate &amp; Rabies Tag ready in physical folder</span>
 </div>
 </div>
-<button class="text-tertiary hover:text-primary transition-colors p-1" title="Inspect Certifications" type="button">
+<button onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=Bella'" class="text-tertiary hover:text-primary transition-colors p-1" title="Inspect Certifications" type="button">
 <span class="material-symbols-outlined text-[18px]">open_in_new</span>
 </button>
 </div>

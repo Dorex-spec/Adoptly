@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-define('ADOPTLY_PET_DATA_ONLY', true);
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+    define('ADOPTLY_PET_DATA_ONLY', true);
+}
 require __DIR__ . '/php/Browse_page.php';
 
 $requestedName = trim((string)($_GET['pet'] ?? ''));
@@ -105,7 +107,7 @@ if (is_array($pet)) {
         <section class="space-y-6 lg:col-span-8">
           <div class="relative aspect-[16/10] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm sm:aspect-[16/9]">
             <?php if ($petImage !== ''): ?>
-              <img class="h-full w-full object-cover" src="<?= $escape($petImage) ?>" alt="<?= $escape($petName) ?>">
+              <img class="h-full w-full object-cover" src="<?= $escape($petImage) ?>" alt="<?= $escape($petName) ?>" loading="lazy" decoding="async">
             <?php else: ?>
               <div class="flex h-full flex-col items-center justify-center gap-3 bg-[#f3f4f6] text-gray-400">
                 <span class="text-6xl" aria-hidden="true">🐾</span>
@@ -163,7 +165,7 @@ if (is_array($pet)) {
                 <a class="block" href="Pet_details.php?pet=<?= rawurlencode((string)$recommended['name']) ?>">
                   <div class="h-44 bg-[#f3f4f6]">
                     <?php if ($recommendedImage !== ''): ?>
-                      <img class="h-full w-full object-cover" src="<?= $escape($recommendedImage) ?>" alt="<?= $escape((string)$recommended['name']) ?>">
+                      <img class="h-full w-full object-cover" src="<?= $escape($recommendedImage) ?>" alt="<?= $escape((string)$recommended['name']) ?>" loading="lazy" decoding="async">
                     <?php else: ?>
                       <div class="flex h-full items-center justify-center text-4xl text-gray-400" aria-label="Photo unavailable">🐾</div>
                     <?php endif; ?>

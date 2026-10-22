@@ -110,3 +110,146 @@ function adoption_flow_is_complete(string $step): bool
     }
     return adoption_flow_percent($step) === 100;
 }
+
+/**
+ * Returns current adoption milestone state for Dashboard_userProfile.php and stage pages.
+ *
+ * Stage progression:
+ * 0: Locked / Not submitted
+ * 1: Application Sent & Review (Dashboard_applicationReview.php)
+ * 2: Virtual Meet & Greet (Dashboard_Meet&Greet.php)
+ * 3: Home Match & Handover (Dashboard_successfulApplication.php if approved, Dashboard_Rejected.php if rejected)
+ */
+function get_adoption_milestone_state(): array
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+
+    // Support query parameter overrides for quick testing & demonstration
+    if (isset($_GET['stage'])) {
+        $st = (string)$_GET['stage'];
+        if ($st === '0' || $st === 'locked' || $st === 'none' || $st === 'reset') {
+            $_SESSION['adoption_submitted'] = false;
+            $_SESSION['adoption_milestone_stage'] = 0;
+            if (isset($_SESSION['adoptly'])) {
+                $_SESSION['adoptly']['submitted'] = false;
+                $_SESSION['adoptly']['page'] = 0;
+            }
+        } elseif ($st === '1' || $st === 'review') {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 1;
+        } elseif ($st === '2' || $st === 'meet' || $st === 'meet_and_greet') {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 2;
+        } elseif ($st === '3_approved' || $st === 'approved' || $st === '3') {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 3;
+            $_SESSION['adoption_decision'] = 'approved';
+        } elseif ($st === '3_rejected' || $st === 'rejected') {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 3;
+            $_SESSION['adoption_decision'] = 'rejected';
+        }
+    }
+
+    $isSubmitted = !empty($_SESSION['adoption_submitted'])
+        || !empty($_SESSION['adoptly']['submitted'])
+        || (!empty($_SESSION['adoptly']['page']) && (int)$_SESSION['adoptly']['page'] >= 12);
+
+    // If logged in and not yet marked submitted in session, check database
+    if (!$isSubmitted && !empty($_SESSION['loggedInUser'])) {
+        require_once __DIR__ . '/database/db.php';
+        db_restore_user_session((string)$_SESSION['loggedInUser']);
+        $isSubmitted = !empty($_SESSION['adoption_submitted'])
+            || !empty($_SESSION['adoptly']['submitted'])
+            || (!empty($_SESSION['adoptly']['page']) && (int)$_SESSION['adoptly']['page'] >= 12);
+    }
+
+    $stage = 0;
+    if ($isSubmitted) {
+        $stage = max(1, (int)($_SESSION['adoption_milestone_stage'] ?? 1));
+    }
+
+    $decision = $_SESSION['adoption_decision'] ?? 'approved';
+
+    return [
+        'is_submitted' => $isSubmitted,
+        'stage' => $stage, // 0 = locked/not applied, 1 = review, 2 = meet & greet, 3 = home match / handover
+        'decision' => $decision, // 'approved' or 'rejected'
+        'stage1_unlocked' => $isSubmitted && $stage >= 1,
+        'stage2_unlocked' => $isSubmitted && $stage >= 2,
+        'stage3_unlocked' => $isSubmitted && $stage >= 3,
+        'stage3_url' => ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php',
+    ];
+}
+
+function set_adoption_milestone_stage(int $stage, ?string $decision = null): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    if ($stage > 0) {
+        $_SESSION['adoption_submitted'] = true;
+        $_SESSION['adoption_milestone_stage'] = $stage;
+    } else {
+        $_SESSION['adoption_submitted'] = false;
+        $_SESSION['adoption_milestone_stage'] = 0;
+    }
+    if ($decision !== null) {
+        $_SESSION['adoption_decision'] = $decision;
+    }
+
+    // Automatically sync updated milestone state into database
+    $email = trim((string)($_SESSION['loggedInUser'] ?? ''));
+    if ($email !== '') {
+        require_once __DIR__ . '/database/db.php';
+        db_sync_current_session_to_database();
+    }
+}
+
+if (!function_exists('compute_user_initials')) {
+    /**
+     * Compute default profile photo initials according to Adoptly rules:
+     * - First 2 letters in the first and second name (e.g. "Mariel Jasmine" -> "MJ", "Mariel Jasmine Santos" -> "MJ")
+     * - If they don't have a second name, use the last name (e.g. "Sean Matienzo" -> "SM")
+     * - If single name, use the first 2 letters (e.g. "Cher" -> "CH")
+     */
+    function compute_user_initials(?string $firstName = '', ?string $lastName = '', ?string $fullName = ''): string
+    {
+        $firstName = trim((string)$firstName);
+        $lastName = trim((string)$lastName);
+        $fullName = trim((string)$fullName);
+
+        $firstTokens = preg_split('/\s+/', $firstName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $lastTokens = preg_split('/\s+/', $lastName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        // If first_name has 2 or more words (e.g. "Mariel Jasmine"):
+        // First 2 letters in the first and second name
+        if (count($firstTokens) >= 2) {
+            return strtoupper(mb_substr($firstTokens[0], 0, 1) . mb_substr($firstTokens[1], 0, 1));
+        }
+
+        // If first_name has 1 word:
+        if (count($firstTokens) === 1) {
+            // If they don't have a second name, use the last name
+            if (!empty($lastTokens)) {
+                return strtoupper(mb_substr($firstTokens[0], 0, 1) . mb_substr($lastTokens[0], 0, 1));
+            }
+            // If no last name either, first 2 letters of first name
+            return strtoupper(mb_substr($firstTokens[0], 0, min(2, mb_strlen($firstTokens[0]))));
+        }
+
+        // If only fullName or lastName was provided:
+        $tokens = !empty($lastTokens) ? $lastTokens : (preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        if (count($tokens) >= 2) {
+            return strtoupper(mb_substr($tokens[0], 0, 1) . mb_substr($tokens[1], 0, 1));
+        }
+        if (count($tokens) === 1) {
+            return strtoupper(mb_substr($tokens[0], 0, min(2, mb_strlen($tokens[0]))));
+        }
+
+        return 'NA';
+    }
+}
+

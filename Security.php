@@ -207,6 +207,28 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
             <div role="alert" class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Complete your household information before continuing to security settings.</div>
         <?php endif; ?>
 
+        <!-- BEGIN: BreadcrumbNavigation -->
+        <nav aria-label="Breadcrumb" class="flex items-center text-xs text-[#71717A] mb-5 font-medium">
+            <ol class="inline-flex items-center space-x-1.5">
+                <li>
+                    <a class="hover:text-[#E05A4F] transition-colors" href="Welcome_page.php">Home</a>
+                </li>
+                <li class="flex items-center">
+                    <span class="text-gray-300 mx-1">/</span>
+                    <a class="hover:text-[#E05A4F] transition-colors" href="Dashboard_userProfile.php">Dashboard</a>
+                </li>
+                <li class="flex items-center">
+                    <span class="text-gray-300 mx-1">/</span>
+                    <a class="hover:text-[#E05A4F] transition-colors" href="Resume_profile.php">Account Settings</a>
+                </li>
+                <li aria-current="page" class="flex items-center">
+                    <span class="text-gray-300 mx-1">/</span>
+                    <span class="text-[#1F1F1F] font-semibold">Security</span>
+                </li>
+            </ol>
+        </nav>
+        <!-- END: BreadcrumbNavigation -->
+
         <!-- PAGE BANNER -->
 
         <section class="bg-white rounded-2xl border border-warmBorder p-6 md:p-8 mb-8 shadow-sm">
@@ -499,7 +521,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                     <div class="space-y-1 text-sm font-medium">
 
                         <a class="flex items-center gap-3 px-3 py-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-50 transition-colors"
-                            href="Welcome_page.php">
+                            href="Dashboard_userProfile.php">
 
                             <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 

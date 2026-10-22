@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
     darkMode: "class",
@@ -192,7 +195,7 @@
         }
       },
     },
-  }</script><style id="warm-brand-theme">:root{--primary-brand:#E05A4F;--primary-hover:#c94a40;--bg-warm:#FCF9F8;--surface-warm:#FFFFFF;--card-border:#f0eae7;--warm-tint:#FDF2F1;--warm-tint-border:#fcd8d4;--text-dark:#1F1F1F;--text-muted:#6B6153;}body{background-color:#FCF9F8!important;color:#1F1F1F!important;font-family:'Plus Jakarta Sans',sans-serif!important;}h1,h2,h3,.font-headline-lg,.font-headline-md,.font-headline-sm{font-family:'Poppins',sans-serif!important;}.bg-background{background-color:#FCF9F8!important;}.bg-surface-container-lowest{background-color:#FFFFFF!important;border:1px solid #f0eae7!important;box-shadow:0 1px 3px 0 rgba(78,70,57,0.04),0 1px 2px -1px rgba(78,70,57,0.03)!important;}.bg-surface-container-low{background-color:#FAF7F5!important;border:1px solid #f5ede8!important;}.bg-surface-container{background-color:#F4EFEB!important;}.bg-primary{background-color:#E05A4F!important;}.hover\:bg-primary-container:hover{background-color:#c94a40!important;}.text-primary{color:#E05A4F!important;}.bg-primary-fixed{background-color:#FDF2F1!important;color:#E05A4F!important;border:1px solid #fcd8d4!important;}.border-outline-variant\/30,.border-outline-variant\/20,.border-outline-variant\/40{border-color:#ede5e1!important;}aside{background-color:#FFFFFF!important;border-right-color:#ede5e1!important;}header{background-color:#FFFFFF!important;border-bottom-color:#ede5e1!important;}</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Adoption Management</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-primary font-bold uppercase tracking-wider">Adoption Contracts</span></div><div class="flex items-center gap-space-lg"><div class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></div><div class="flex items-center gap-space-xs"><button class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+  }</script><style id="warm-brand-theme">:root{--primary-brand:#E05A4F;--primary-hover:#c94a40;--bg-warm:#FCF9F8;--surface-warm:#FFFFFF;--card-border:#f0eae7;--warm-tint:#FDF2F1;--warm-tint-border:#fcd8d4;--text-dark:#1F1F1F;--text-muted:#6B6153;}body{background-color:#FCF9F8!important;color:#1F1F1F!important;font-family:'Plus Jakarta Sans',sans-serif!important;}h1,h2,h3,.font-headline-lg,.font-headline-md,.font-headline-sm{font-family:'Poppins',sans-serif!important;}.bg-background{background-color:#FCF9F8!important;}.bg-surface-container-lowest{background-color:#FFFFFF!important;border:1px solid #f0eae7!important;box-shadow:0 1px 3px 0 rgba(78,70,57,0.04),0 1px 2px -1px rgba(78,70,57,0.03)!important;}.bg-surface-container-low{background-color:#FAF7F5!important;border:1px solid #f5ede8!important;}.bg-surface-container{background-color:#F4EFEB!important;}.bg-primary{background-color:#E05A4F!important;}.hover\:bg-primary-container:hover{background-color:#c94a40!important;}.text-primary{color:#E05A4F!important;}.bg-primary-fixed{background-color:#FDF2F1!important;color:#E05A4F!important;border:1px solid #fcd8d4!important;}.border-outline-variant\/30,.border-outline-variant\/20,.border-outline-variant\/40{border-color:#ede5e1!important;}aside{background-color:#FFFFFF!important;border-right-color:#ede5e1!important;}header{background-color:#FFFFFF!important;border-bottom-color:#ede5e1!important;}</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><a href="ADOPTION_REVIEW_V1.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Adoption Management</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-primary font-bold uppercase tracking-wider">Adoption Contracts</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span><span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <!-- Page Header & Action Bar -->
 <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-space-lg mb-space-xl">
 <div class="flex flex-col gap-space-xs">
@@ -207,15 +210,15 @@
       </p>
 </div>
 <div class="flex items-center gap-space-sm flex-wrap">
-<button class="h-[34px] px-3 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="alert('Downloading executed adoption agreement PDF...')" class="h-[34px] px-3 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-[16px] text-secondary">download</span>
         Download Executed (.PDF)
       </button>
-<button class="h-[34px] px-3 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="window.location.href='ADOPTION_METRICS_V1_.php?tab=audit'" class="h-[34px] px-3 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-[16px] text-secondary">history_edu</span>
         Audit Trail &amp; Hash Log
       </button>
-<button class="h-[34px] px-3.5 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="window.location.href='ADOPTION_REVIEW_V1.php'" class="h-[34px] px-3.5 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-[16px]">add</span>
         Draft New Contract
       </button>
@@ -344,7 +347,7 @@
 </div>
 <div class="flex items-center justify-between mt-1">
 <div class="flex items-center gap-2.5">
-<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" data-alt="Close-up portrait of Bella, a sleek short-haired domestic tuxedo cat with wide amber eyes resting on clean neutral linen in a modern bright shelter sanctuary." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBRcEyY_N8waGwH87w1vF5EbFGnpXF3-yPRo8rvF8hS5J03D-Yg2Tnx2QWlvbT9WioEHHA4HymiEMHs5ycnllss0prShM9UCkBt7nnj_WCY-1RdR5S3dtTl3VfFjSu4eRRQ2KyD5hdmEyLFnq9vmvUnXd6X8c87s8cdszyGtZsaSiP5mfjR1hWkXTUXyNAvy2lSqwfDhEB7Ba3CZnZbNHQRPJejDe_Pm4ik9JvNPtmcIs0bEaYzV-R-TQ">
+<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" loading="lazy" decoding="async" alt="Bella" src="<?= get_admin_pet_image('Bella') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight">Bella</span>
 <span class="font-body-sm text-body-sm text-secondary leading-tight">Domestic Short Hair • 1.5 yrs</span>
@@ -378,7 +381,7 @@
 </div>
 <div class="flex items-center justify-between mt-1">
 <div class="flex items-center gap-2.5">
-<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" data-alt="A friendly golden-honey retriever mix named Barnaby panting with bright attentive eyes in an open daylight shelter courtyard." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA8WKesT5k-Om7fp1LPsh5cPVVugtGTN6eBt5dKWJ0_DBzxPnCT66eggvQDmNTUTw0mM5axya4JdjRom_viz-iSMWt8w2Hzy_tTTnGv3l0lopyx2yhPGF-GMVGiqbpIROJgDUhuJNxOXx4cl9eFsTvZW7hoUa9Fu4ZrYWB8dmuH4FW0j0Z93lkfRlhusDdUZn19veCh4gdHwJJT00pVoS5hXnbBY0jAzz-G7vCo-74V10D3to7g0oF3SQ">
+<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" loading="lazy" decoding="async" alt="Barnaby" src="<?= get_admin_pet_image('Barnaby') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight">Barnaby</span>
 <span class="font-body-sm text-body-sm text-secondary leading-tight">Retriever Mix • 3 yrs</span>
@@ -414,9 +417,7 @@
 </div>
 <div class="flex items-center justify-between mt-1">
 <div class="flex items-center gap-2.5">
-<div class="w-11 h-11 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
-<span class="material-symbols-outlined text-[20px]">pets</span>
-</div>
+<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" loading="lazy" decoding="async" alt="Jasper" src="<?= get_admin_pet_image('Jasper') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight">Jasper</span>
 <span class="font-body-sm text-body-sm text-secondary leading-tight">Border Collie • 4 yrs</span>
@@ -449,7 +450,7 @@
 </div>
 <div class="flex items-center justify-between mt-1">
 <div class="flex items-center gap-2.5">
-<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" data-alt="Soft gray Mini Lop rabbit named Mochi resting on clean hay in an indoor specialized rescue sanctuary pen." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAoyTXTDzB-xQZKJc5oS8JMDV-4zf3pgYrwznd1KcpGQ1uujpjyJ9uVbMgkoGXOe2_0EQycNrgsO1n5LwlVwKEGIkY-dgUYdglZkBTbNUz8TEvoWiThy6w98yIvIoaAe0ycib-eMnBbVewAmbQjyukzBC_wVc6pMNxyNOKw32hU-3Ka8juwiiQV_sLNmdWZjjdrmRZBCObuinu7JxXI07sky77MUhVTfzVnkQyufB7Y_DEVfbIODP1gSA">
+<img class="w-11 h-11 rounded-lg object-cover bg-surface-container" loading="lazy" decoding="async" alt="Mochi" src="<?= get_admin_pet_image('Mochi') ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'">
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight">Mochi</span>
 <span class="font-body-sm text-body-sm text-secondary leading-tight">Mini Lop Rabbit • 8 mos</span>
@@ -632,16 +633,16 @@
 <!-- Document Actions Bottom Toolbar -->
 <div class="pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-sm">
 <div class="flex items-center gap-space-sm w-full sm:w-auto">
-<button class="h-9 px-3 rounded bg-surface-container-low text-error hover:bg-error-container transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5" type="button">
+<button onclick="if(confirm('Are you sure you want to revoke this contract draft?')){ alert('Contract draft revoked.'); window.location.href='ADOPTION_REVIEW_V1.php'; }" class="h-9 px-3 rounded bg-surface-container-low text-error hover:bg-error-container transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5" type="button">
 <span class="material-symbols-outlined text-[16px]">cancel</span>
               Revoke Contract
             </button>
-<button class="h-9 px-3 rounded bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5" type="button">
+<button onclick="window.print()" class="h-9 px-3 rounded bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5" type="button">
 <span class="material-symbols-outlined text-[16px] text-secondary">print</span>
               Print Certified
             </button>
 </div>
-<button class="h-9 px-4 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm" type="button">
+<button onclick="alert('Contract executed and countersigned! Transferring to Final Handover bay.'); window.location.href='READY_FOR_ADOPTION_V1.php?pet=Bella';" class="h-9 px-4 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm" type="button">
 <span class="">Finalize &amp; Issue Executed Agreement</span>
 <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
 </button>

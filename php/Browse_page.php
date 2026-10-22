@@ -2,6 +2,18 @@
 // Browse page data API and fallback page route.
 
 $morePets = [
+    ['name' => 'Bella', 'type' => 'Dog', 'img' => 'BROWSE PAGE/BELLA.jpg', 'location' => 'Brooklyn', 'breed' => 'Golden Retriever Mix', 'age' => 'Adult (2 yrs)', 'gender' => 'Female'],
+    ['name' => 'Marley', 'type' => 'Cat', 'img' => 'BROWSE PAGE/MARLEY.jpg', 'location' => 'Manhattan', 'breed' => 'Domestic Short Hair', 'age' => 'Young (1 yr)', 'gender' => 'Male'],
+    ['name' => 'Polly', 'type' => 'Dog', 'img' => 'BROWSE PAGE/POLLY.jpg', 'location' => 'Queens', 'breed' => 'Border Collie Mix', 'age' => 'Puppy (6 mos)', 'gender' => 'Female'],
+    ['name' => 'Bailey', 'type' => 'Dog', 'img' => 'BROWSE PAGE/BAILEY.jpg', 'location' => 'Manila', 'breed' => 'Golden Retriever', 'age' => 'Adult (3 yrs)', 'gender' => 'Male'],
+    ['name' => 'Casper', 'type' => 'Cat', 'img' => 'BROWSE PAGE/CASPER.jpg', 'location' => 'Quezon City', 'breed' => 'Domestic White', 'age' => 'Young (1 yr)', 'gender' => 'Male'],
+    ['name' => 'Danny', 'type' => 'Dog', 'img' => 'BROWSE PAGE/DANNY.jpg', 'location' => 'Cebu City', 'breed' => 'Beagle Mix', 'age' => 'Adult (4 yrs)', 'gender' => 'Male'],
+    ['name' => 'Lemon', 'type' => 'Dog', 'img' => 'BROWSE PAGE/LEMON.jpg', 'location' => 'Davao City', 'breed' => 'Corgi Mix', 'age' => 'Puppy (8 mos)', 'gender' => 'Female'],
+    ['name' => 'Maleficent', 'type' => 'Cat', 'img' => 'BROWSE PAGE/MALEFICENT.jpg', 'location' => 'Baguio', 'breed' => 'Bombay Cat', 'age' => 'Adult (2 yrs)', 'gender' => 'Female'],
+    ['name' => 'Mary Kate', 'type' => 'Dog', 'img' => 'BROWSE PAGE/MARY KATE.jpg', 'location' => 'Iloilo City', 'breed' => 'Shih Tzu Mix', 'age' => 'Senior (7 yrs)', 'gender' => 'Female'],
+    ['name' => 'Beau', 'type' => 'Dog', 'img' => 'extra phto/4.jpg', 'location' => 'Green Ridge, MO', 'breed' => 'French Bulldog', 'age' => 'Puppy', 'gender' => 'Male'],
+    ['name' => 'Ali', 'type' => 'Dog', 'img' => 'extra phto/8.jpg', 'location' => 'Grandview, MO', 'breed' => 'Pug', 'age' => 'Adult', 'gender' => 'Male'],
+    ['name' => 'Hunter', 'type' => 'Cat', 'img' => 'extra phto/3.jpg', 'location' => 'Sedalia, MO', 'breed' => 'Maine Coon / Domestic Long Hair', 'age' => 'Adult', 'gender' => 'Male'],
     ['name' => 'Coco', 'type' => 'Dog', 'img' => 'images/pet/coco.jpg', 'location' => 'Baguio', 'breed' => 'Beagle', 'age' => 'Puppy', 'gender' => 'Female'],
     ['name' => 'Daisy', 'type' => 'Dog', 'img' => 'images/pet/daisy.jpg', 'location' => 'Cebu City', 'breed' => 'Beagle', 'age' => 'Adult', 'gender' => 'Female'],
     ['name' => 'Oreo', 'type' => 'Dog', 'img' => 'images/pet/oreo.jpg', 'location' => 'Manila', 'breed' => 'Beagle', 'age' => 'Puppy', 'gender' => 'Female'],
@@ -57,10 +69,18 @@ $morePets = [
     ['name' => 'Zuma', 'type' => 'Bird', 'img' => 'images/pet/zuma.jpg', 'location' => 'Cagayan de Oro', 'breed' => 'Conure', 'age' => 'Senior', 'gender' => 'Male'],
 ];
 
+if (!function_exists('getAvailablePetImagePaths')) {
 function getAvailablePetImagePaths() {
     $availablePetImagePaths = [];
-    $petImageDirectory = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'photos' . DIRECTORY_SEPARATOR . 'images';
-    if (is_dir($petImageDirectory)) {
+    $photosRoot = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'photos';
+    $dirs = [
+        $photosRoot . DIRECTORY_SEPARATOR . 'images',
+        $photosRoot . DIRECTORY_SEPARATOR . 'BROWSE PAGE',
+    ];
+    foreach ($dirs as $petImageDirectory) {
+        if (!is_dir($petImageDirectory)) {
+            continue;
+        }
         $imageFiles = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($petImageDirectory, FilesystemIterator::SKIP_DOTS)
         );
@@ -69,14 +89,15 @@ function getAvailablePetImagePaths() {
                 continue;
             }
 
-            $relativePath = substr($imageFile->getPathname(), strlen($petImageDirectory) + 1);
-            $availablePetImagePaths[] = '../photos/images/' . implode('/', array_map(
+            $relativePath = substr($imageFile->getPathname(), strlen($photosRoot) + 1);
+            $availablePetImagePaths[] = '../photos/' . implode('/', array_map(
                 'rawurlencode',
                 explode(DIRECTORY_SEPARATOR, $relativePath)
             ));
         }
     }
     return $availablePetImagePaths;
+}
 }
 
 if (defined('ADOPTLY_PET_DATA_ONLY') && ADOPTLY_PET_DATA_ONLY === true) {

@@ -21,7 +21,7 @@ $adminNavigation = [
     ],
     'Analytics & Reports' => [
         ['ADOPTION_METRICS_V1_.php', 'Adoption Metrics', 'analytics', null],
-        ['#', 'Export Reports', 'file_download', null],
+        ['ADOPTION_METRICS_V1_.php?tab=export', 'Export Reports', 'file_download', null],
     ],
 ];
 ?>
@@ -43,7 +43,7 @@ $adminNavigation = [
 </style>
 <aside class="fixed left-0 top-0 z-30 flex h-screen w-64 flex-shrink-0 select-none flex-col justify-between border-r border-slate-200 bg-white">
   <div class="flex flex-col overflow-y-auto">
-    <div class="flex h-16 items-center gap-3 border-b border-slate-100 px-6">
+    <a href="../Html/index.html" title="Adoptly Home (Public Website)" class="flex h-16 items-center gap-3 border-b border-slate-100 px-6 hover:bg-slate-50 transition-colors">
       <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FDF2F0] text-[#E05A4F]">
         <span class="material-symbols-outlined text-[24px]">pets</span>
       </div>
@@ -51,7 +51,7 @@ $adminNavigation = [
         <span class="text-[15px] font-bold leading-none tracking-tight text-slate-900">ADOPTLY</span>
         <span class="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#E05A4F]">Admin Portal</span>
       </div>
-    </div>
+    </a>
 
     <nav class="space-y-6 px-3 py-4 text-[13px]" aria-label="Admin navigation">
       <?php foreach ($adminNavigation as $section => $items): ?>
@@ -85,9 +85,10 @@ $adminNavigation = [
       </div>
       <span class="font-mono font-semibold text-slate-400">99.98%</span>
     </div>
-    <a class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-[#E05A4F]" href="LOG_IN_V1.php">
+    <a class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-[#E05A4F]" href="LOG_IN_ADMIN.php">
       <span class="material-symbols-outlined text-[18px] text-[#E05A4F]">logout</span>
       <span>Admin Sign Out</span>
     </a>
   </div>
 </aside>
+<script src="../Js/lazy-load.js" async></script>
