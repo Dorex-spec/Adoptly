@@ -82,40 +82,43 @@
       <!-- Search Filter Widget -->
       <div
         class="mt-[-40px] relative z-10 max-w-3xl mx-auto bg-white rounded-2xl p-4 sm:p-5 shadow-2xl text-left border border-gray-100">
-        <form class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+        <form id="heroSearchForm" action="Browse_page.html" method="GET" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
           <!-- Filter: Type of pet -->
           <div class="sm:col-span-4">
-            <label class="block text-xs font-bold text-gray-900 mb-1">Type of pet</label>
+            <label for="heroPetType" class="block text-xs font-bold text-gray-900 mb-1">Type of pet</label>
             <div class="relative">
               <select
+                id="heroPetType"
+                name="type"
                 class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg py-2.5 px-3 text-gray-700 focus:outline-none focus:ring-1 focus:ring-brand">
-                <option>All Species</option>
-                <option>Dogs</option>
-                <option>Cats</option>
-                <option>Birds</option>
-                <option>Rabbits</option>
+                <option value="All">All Species</option>
+                <option value="Dog">Dogs</option>
+                <option value="Cat">Cats</option>
+                <option value="Bird">Birds</option>
+                <option value="Rabbit">Rabbits</option>
               </select>
             </div>
           </div>
 
           <!-- Filter: Breed -->
           <div class="sm:col-span-4">
-            <label class="block text-xs font-bold text-gray-900 mb-1">Breed</label>
+            <label for="heroPetBreed" class="block text-xs font-bold text-gray-900 mb-1">Breed</label>
             <div class="relative">
               <select
+                id="heroPetBreed"
+                name="breed"
                 class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg py-2.5 px-3 text-gray-700 focus:outline-none focus:ring-1 focus:ring-brand">
-                <option>Any Breed</option>
-                <option>Labrador</option>
-                <option>Golden Retriever</option>
-                <option>Domestic Shorthair</option>
+                <option value="All">Any Breed</option>
               </select>
             </div>
           </div>
 
           <!-- Filter: Location -->
           <div class="sm:col-span-3">
-            <label class="block text-xs font-bold text-gray-900 mb-1">Location</label>
+            <label for="heroPetLocation" class="block text-xs font-bold text-gray-900 mb-1">Location</label>
             <input
+              id="heroPetLocation"
+              name="location"
               class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg py-2.5 px-3 text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-brand"
               placeholder="Enter City, State or Zip" type="text">
           </div>
@@ -123,8 +126,9 @@
           <!-- Search Submit Button -->
           <div class="sm:col-span-1 flex items-end justify-center pt-2 sm:pt-4">
             <button aria-label="Search"
-              class="w-full h-10 bg-brand hover:bg-brand-hover text-white rounded-lg flex items-center justify-center transition-colors"
-              type="button">
+              id="heroSearchBtn"
+              class="w-full h-10 bg-brand hover:bg-brand-hover text-white rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+              type="submit">
               <svg class="w-5 h-5 stroke-current stroke-[2.5] fill-none" viewBox="0 0 24 24">
                 <circle cx="11" cy="11" r="7"></circle>
                 <path d="m21 21-4.35-4.35" stroke-linecap="round"></path>
@@ -215,8 +219,8 @@
       <h2 class="text-2xl sm:text-3xl font-extrabold text-center text-gray-900 mb-8">
         Browse by Pet Type
       </h2>
-      <!-- Species Navigation Grid -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 sm:gap-5 max-w-4xl mx-auto" id="pet-categories">
+      <!-- Species Navigation Grid: 3 Columns (Dogs, Cats, Other pets) -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 max-w-3xl mx-auto" id="pet-categories">
 
         <!-- Category Card: Dogs -->
         <div data-filter="dog"
@@ -239,34 +243,15 @@
           <span class="font-bold text-sm">Cats</span>
         </div>
 
-        <!-- Category Card: Birds -->
-        <div data-filter="bird"
-          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
-          <svg class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
-            <path d="M16 8a4 4 0 0 0-8 0c0 4 4 8 4 8s4-4 4-8zm-6 0h.01" stroke-linecap="round" stroke-linejoin="round">
-            </path>
-          </svg>
-          <span class="font-bold text-sm">Birds</span>
-        </div>
-
-        <!-- Category Card: Rabbits -->
-        <div data-filter="rabbit"
-          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
-          <svg class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
-            <path d="M9 3v8a3 3 0 0 0 6 0V3M8 17a4 4 0 1 0 8 0" stroke-linecap="round" stroke-linejoin="round"></path>
-          </svg>
-          <span class="font-bold text-sm">Rabbits</span>
-        </div>
-
-        <!-- Category Card: Other Animals (Active Style Default - Acts as 'Show All') -->
-        <div data-filter="all"
+        <!-- Category Card: Other pets (Active Style Default - filters Rabbits and Birds) -->
+        <div data-filter="other"
           class="pet-category-btn bg-brand border-brand text-white shadow-md hover:bg-brand-hover rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
           <svg class="w-10 h-10 fill-current mb-3" viewBox="0 0 24 24">
             <path
               d="M12 10.5c1.38 0 2.5-1.12 2.5-2.5S13.38 5.5 12 5.5s-2.5 1.12-2.5 2.5 1.12 2.5 2.5 2.5zm-5 1c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm10 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-8.8 5.6c-.66.8-1.2 2.05-.2 3.1 1 1.05 2.65.65 3.8.3 1.15.35 2.8.75 3.8-.3 1-1.05.46-2.3-.2-3.1-.98-1.19-2.57-2.6-3.6-2.6s-2.62 1.41-3.6 2.6z">
             </path>
           </svg>
-          <span class="font-bold text-sm">Other animals</span>
+          <span class="font-bold text-sm">Other pets</span>
         </div>
       </div>
     </div>
@@ -283,12 +268,268 @@
         Meet Adoptable Pets Near You
       </h2>
 
-      <!-- 12 Pet Cards (3 Rows x 4 Columns) -->
+      <!-- Adoptable Pet Cards Grid -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+
+        <!-- Other Pet Card 1: Bobs (Rabbit) -->
+        <article data-species="rabbit"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/bob.jpg" alt="Bobs - Local / Native Mix Rabbit" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Bobs</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Quezon City, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Local / Native Mix Rabbit</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Senior</span> <span>♂ Male</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Bobs"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Bobs"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 2: Pennu (Rabbit) -->
+        <article data-species="rabbit"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/pennu.jpg" alt="Pennu - Netherland Dwarf Rabbit" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Pennu</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Cebu City, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Netherland Dwarf Rabbit</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Baby</span> <span>♀ Female</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Pennu"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Pennu"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 3: Jasper (Rabbit) -->
+        <article data-species="rabbit"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/jasper.jpg" alt="Jasper - Mini Rex Rabbit" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Jasper</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Baguio, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Mini Rex Rabbit</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Adult</span> <span>♀ Female</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Jasper"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Jasper"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 4: Cinna (Rabbit) -->
+        <article data-species="rabbit"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/cinna.jpg" alt="Cinna - Holland Lop Rabbit" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Cinna</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Manila, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Holland Lop Rabbit</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Adult</span> <span>♀ Female</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Cinna"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Cinna"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 5: Latte (Bird) -->
+        <article data-species="bird"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/Latte.jpg" alt="Latte - Cockatiel Bird" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Latte</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Manila, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Cockatiel Bird</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♂ Male</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Latte"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Latte"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 6: Chai (Bird) -->
+        <article data-species="bird"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/chai.jpg" alt="Chai - Lovebirds Bird" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Chai</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Quezon City, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Lovebirds Bird</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Adult</span> <span>♀ Female</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Chai"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Chai"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 7: Ducky (Bird) -->
+        <article data-species="bird"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/ducky.jpg" alt="Ducky - Conure Bird" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Ducky</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Baguio, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Conure Bird</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♂ Male</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Ducky"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Ducky"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
+
+        <!-- Other Pet Card 8: Sonny (Bird) -->
+        <article data-species="bird"
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="../photos/images/pet/Sonny.jpg" alt="Sonny - Cockatiel Bird" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
+            <button aria-label="Favorite"
+              class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z">
+                </path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">Sonny</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Baguio, PH</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Cockatiel Bird</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♂ Male</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=Sonny"
+                class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=Sonny"
+                class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        </article>
 
         <!-- Card 1: Bella (Black Cat) -->
         <article data-species="cat"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/bella.jpg" alt="Bella - Black Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -324,7 +565,7 @@
 
         <!-- Card 2: Polly (Cat) -->
         <article data-species="cat"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/POLLY.jpg" alt="Polly - Tabby Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -359,7 +600,7 @@
 
         <!-- Card 3: Marley (Australian Shepherd Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/MARLEY.jpg" alt="Marley - Australian Shepherd Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -394,7 +635,7 @@
 
         <!-- Card 4: Beau (French Bulldog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/extra phto/4.jpg" alt="Beau - French Bulldog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -429,7 +670,7 @@
 
         <!-- Card 5: Casper (Samoyed Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/CASPER.jpg" alt="Casper - Samoyed Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -464,7 +705,7 @@
 
         <!-- Card 6: Maleficent (Husky Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/MALEFICENT.jpg" alt="Maleficent - Siberian Husky Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -499,7 +740,7 @@
 
         <!-- Card 7: Bailey (White Longhair Cat) -->
         <article data-species="cat"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey - White Longhair Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -535,7 +776,7 @@
 
         <!-- Card 8: Ali (Pug Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/extra phto/8.jpg" alt="Ali - Pug Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -570,7 +811,7 @@
 
         <!-- Card 9: Lemon (Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/LEMON.jpg" alt="Lemon - Mixed Breed Puppy" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -605,7 +846,7 @@
 
         <!-- Card 10: Danny (Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/DANNY.jpg" alt="Danny - American Bulldog Dog" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -641,7 +882,7 @@
 
         <!-- Card 11: Mary Kate (Dog) -->
         <article data-species="dog"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/BROWSE PAGE/MARY KATE.jpg" alt="Mary Kate - Mixed Breed Puppy" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -676,7 +917,7 @@
 
         <!-- Card 12: Hunter (Cat) -->
         <article data-species="cat"
-          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col">
+          class="adoptable-pet-card bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all hidden flex-col">
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
             <img src="../photos/extra phto/3.jpg" alt="Hunter - Maine Coon Cat" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async">
             <button aria-label="Favorite"
@@ -972,9 +1213,34 @@
       const activeClasses = ['bg-brand', 'border-brand', 'text-white', 'shadow-md', 'hover:bg-brand-hover'];
       const inactiveClasses = ['bg-white', 'border-gray-200', 'text-brand', 'hover:shadow-md'];
 
+      function applyFilter(filterValue) {
+        petCards.forEach(card => {
+          const species = (card.getAttribute('data-species') || '').toLowerCase();
+
+          let shouldShow = false;
+          if (filterValue === 'all') {
+            shouldShow = true;
+          } else if (filterValue === 'other') {
+            // "Other pets" filters and shows rabbits and birds
+            shouldShow = (species === 'rabbit' || species === 'bird' || species === 'other');
+          } else {
+            shouldShow = (species === filterValue);
+          }
+
+          if (shouldShow) {
+            // Show card: remove hidden, restore flex layout
+            card.classList.remove('hidden');
+            card.classList.add('flex');
+          } else {
+            // Hide card: remove flex to allow hidden to work properly
+            card.classList.remove('flex');
+            card.classList.add('hidden');
+          }
+        });
+      }
+
       categoryBtns.forEach(btn => {
         btn.addEventListener('click', () => {
-
           // 1. Reset all category buttons to inactive state
           categoryBtns.forEach(c => {
             c.classList.remove(...activeClasses);
@@ -987,22 +1253,90 @@
 
           // 3. Filter the pet cards
           const filterValue = btn.getAttribute('data-filter');
-
-          petCards.forEach(card => {
-            const species = card.getAttribute('data-species');
-
-            if (filterValue === 'all' || filterValue === species) {
-              // Show card: remove hidden, restore flex layout
-              card.classList.remove('hidden');
-              card.classList.add('flex');
-            } else {
-              // Hide card: remove flex to allow hidden to work properly
-              card.classList.remove('flex');
-              card.classList.add('hidden');
-            }
-          });
+          applyFilter(filterValue);
         });
       });
+
+      // Default filter is 'other' (showing rabbits and birds)
+      applyFilter('other');
+
+      // Hero search widget breeds dataset
+      const heroBreedsBySpecies = {
+        All: [
+          'Beagle', 'Beagle Mix', 'Bombay Cat', 'Border Collie Mix', 'Budgerigar', 
+          'Cockatiel', 'Conure', 'Corgi Mix', 'Domestic Long Hair', 'Domestic Short Hair', 
+          'Domestic White', 'Finch', 'French Bulldog', 'Golden Retriever', 'Holland Lop', 
+          'Lionhead', 'Local/Native Mix', 'Lovebirds', 'Maine Coon', 'Mini Rex', 
+          'Netherland Dwarf', 'Pug', 'Shih Tzu Mix'
+        ],
+        Dog: [
+          'Beagle', 'Beagle Mix', 'Border Collie Mix', 'Corgi Mix', 
+          'French Bulldog', 'Golden Retriever', 'Golden Retriever Mix', 'Pug', 'Shih Tzu Mix'
+        ],
+        Cat: [
+          'Bombay Cat', 'Domestic Long Hair', 'Domestic Short Hair', 'Domestic White', 'Maine Coon'
+        ],
+        Rabbit: [
+          'Holland Lop', 'Lionhead', 'Local/Native Mix', 'Mini Rex', 'Netherland Dwarf'
+        ],
+        Bird: [
+          'African Gray', 'Budgerigar', 'Cockatiel', 'Conure', 'Finch', 'Lovebirds'
+        ]
+      };
+
+      const heroPetType = document.getElementById('heroPetType');
+      const heroPetBreed = document.getElementById('heroPetBreed');
+      const heroPetLocation = document.getElementById('heroPetLocation');
+      const heroSearchForm = document.getElementById('heroSearchForm');
+
+      function updateHeroBreeds() {
+        if (!heroPetBreed || !heroPetType) return;
+        const selectedType = heroPetType.value;
+        const breeds = heroBreedsBySpecies[selectedType] || heroBreedsBySpecies.All;
+
+        const currentBreed = heroPetBreed.value;
+        heroPetBreed.innerHTML = '<option value="All">Any Breed</option>';
+        breeds.forEach(breed => {
+          const opt = document.createElement('option');
+          opt.value = breed;
+          opt.textContent = breed;
+          heroPetBreed.appendChild(opt);
+        });
+
+        if (breeds.includes(currentBreed)) {
+          heroPetBreed.value = currentBreed;
+        } else {
+          heroPetBreed.value = 'All';
+        }
+      }
+
+      if (heroPetType) {
+        heroPetType.addEventListener('change', updateHeroBreeds);
+        updateHeroBreeds();
+      }
+
+      if (heroSearchForm) {
+        heroSearchForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const type = heroPetType ? heroPetType.value : 'All';
+          const breed = heroPetBreed ? heroPetBreed.value : 'All';
+          const location = heroPetLocation ? heroPetLocation.value.trim() : '';
+
+          const params = new URLSearchParams();
+          if (type && type !== 'All') {
+            params.set('type', type);
+          }
+          if (breed && breed !== 'All') {
+            params.set('breed', breed);
+          }
+          if (location) {
+            params.set('location', location);
+          }
+
+          const qs = params.toString();
+          window.location.href = qs ? `Browse_page.html?${qs}` : 'Browse_page.html';
+        });
+      }
     });
   </script>
 </body>

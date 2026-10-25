@@ -421,9 +421,53 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    // Parse URL Query Parameters from index.html (or direct links)
+    const urlParams = new URLSearchParams(window.location.search);
+    const typeParam = urlParams.get('type') || urlParams.get('species');
+    const breedParam = urlParams.get('breed');
+    const locationParam = urlParams.get('location') || urlParams.get('city');
+    const queryParam = urlParams.get('q') || urlParams.get('search');
+
+    if (typeParam && filterType) {
+      const lowerType = typeParam.toLowerCase().trim();
+      if (lowerType.startsWith('dog')) filterType.value = 'Dog';
+      else if (lowerType.startsWith('cat')) filterType.value = 'Cat';
+      else if (lowerType.startsWith('rabbit')) filterType.value = 'Rabbit';
+      else if (lowerType.startsWith('bird')) filterType.value = 'Bird';
+      else filterType.value = 'All';
+    }
+
     updateBreedOptions();
-    petCards.forEach(card => card.dataset.visible = 'true');
-    showPage(1);
+
+    if (breedParam && breedParam.toLowerCase() !== 'all' && breedParam.toLowerCase() !== 'any breed' && filterBreed) {
+      const lowerBreed = breedParam.toLowerCase().trim();
+      const matchedOpt = Array.from(filterBreed.options).find(opt => {
+        const optVal = opt.value.toLowerCase().trim();
+        const optText = opt.textContent.toLowerCase().trim();
+        return optVal === lowerBreed || optText === lowerBreed || optVal.includes(lowerBreed) || lowerBreed.includes(optVal);
+      });
+      if (matchedOpt) {
+        filterBreed.value = matchedOpt.value;
+      } else {
+        filterBreed.add(new Option(breedParam, breedParam));
+        filterBreed.value = breedParam;
+      }
+    }
+
+    if (locationParam && filterLocation) {
+      filterLocation.value = locationParam;
+    }
+
+    if (queryParam && searchInput) {
+      searchInput.value = queryParam;
+    }
+
+    if (typeParam || breedParam || locationParam || queryParam) {
+      filterPets();
+    } else {
+      petCards.forEach(card => card.dataset.visible = 'true');
+      showPage(1);
+    }
   }
 
   function updateBreedOptions() {
@@ -465,8 +509,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const matchesSearch = !query || fullText.includes(query);
       const matchesType = selectedType === 'all' || petType === selectedType;
-      const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed;
-      const matchesLocation = !locationQuery || petLocation.includes(locationQuery);
+      const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed || petBreed.includes(selectedBreed) || selectedBreed.includes(petBreed);
+      const matchesLocation = !locationQuery || petLocation.includes(locationQuery) || locationQuery.includes(petLocation);
       const matchesAge = !selectedAge || petAge === selectedAge;
       const matchesSize = !selectedSize || petSize === selectedSize;
       const matchesGender = !selectedGender || petGender === selectedGender;
@@ -504,6 +548,9 @@ document.addEventListener('DOMContentLoaded', () => {
         .forEach(input => { input.checked = false; });
       const allGoodWith = document.querySelector('input[name="goodWithFilter"][value="all"]');
       if (allGoodWith) allGoodWith.checked = true;
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
       updateBreedOptions();
       filterPets();
     });
