@@ -1,11 +1,34 @@
 <?php
-session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 require_once dirname(__DIR__) . '/database/db.php';
 require_once dirname(__DIR__) . '/adoption_flow.php';
 
 $popupType = '';
 $popupTitle = '';
 $popupMessage = '';
+
+// Capture target pet if redirected from adoption attempt
+if (!empty($_GET['pet'])) {
+    $petParam = trim((string)$_GET['pet']);
+    $_SESSION['target_pet'] = $petParam;
+    if (empty($_SESSION['after_login_redirect'])) {
+        $_SESSION['after_login_redirect'] = 'Adoption_process_form.php?pet=' . rawurlencode($petParam);
+    }
+}
+
+// Display notice if redirected because adoption requires authentication
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && empty($_SESSION['loggedInUser'])) {
+    if (($_GET['msg'] ?? '') === 'login_required' || !empty($_SESSION['login_required_notice'])) {
+        $popupType = 'info';
+        $popupTitle = 'Sign In or Log In Required';
+        $popupMessage = !empty($_SESSION['login_required_notice'])
+            ? (string)$_SESSION['login_required_notice']
+            : 'You must log in or sign in to your Adoptly account first before adopting a pet.';
+        unset($_SESSION['login_required_notice']);
+    }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = strtolower(trim((string)($_POST['email'] ?? '')));
@@ -55,6 +78,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['account_password_hash'] = $storedHash;
                 $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
 
+                // If user was heading to adopt a pet or specific page, resume immediately
+                if (!empty($_SESSION['after_login_redirect'])) {
+                    $dest = '../' . ltrim((string)$_SESSION['after_login_redirect'], '/');
+                    unset($_SESSION['after_login_redirect']);
+                    header('Location: ' . $dest);
+                    exit;
+                }
+
                 // Determine redirect based on their saved milestone progress
                 $flow = get_adoption_milestone_state();
                 if ($flow['is_submitted']) {
@@ -75,6 +106,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 } elseif (!empty($_SESSION['loggedInUser']) && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    // If user was heading to adopt a pet, resume immediately
+    if (!empty($_SESSION['after_login_redirect'])) {
+        $dest = '../' . ltrim((string)$_SESSION['after_login_redirect'], '/');
+        unset($_SESSION['after_login_redirect']);
+        header('Location: ' . $dest);
+        exit;
+    }
+
     // Already logged in, check their progress
     $flow = get_adoption_milestone_state();
     if ($flow['is_submitted']) {

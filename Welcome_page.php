@@ -25,8 +25,8 @@ $escapedProfilePhoto = htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8');
 
 // 🖼️ ILAGAY DITO ANG IMAGE URL NG BAWAT PET
 $petImages = [
-  'bella'  => '../photos/BROWSE PAGE/BELLA.jpg',  // 🖼️ IMAGE URL HERE: Bella
-  'polly'  => '../photos/BROWSE PAGE/POLLY.jpg',  // 🖼️ IMAGE URL HERE: Polly
+  'bella'  => '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',  // 🖼️ IMAGE URL HERE: Bella
+  'polly'  => '../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg',  // 🖼️ IMAGE URL HERE: Polly
   'marley' => '../photos/BROWSE PAGE/MARLEY.jpg',  // 🖼️ IMAGE URL HERE: Marley
   'bailey' => '../photos/BROWSE PAGE/BAILEY.jpg',  // 🖼️ IMAGE URL HERE: Bailey
 ];

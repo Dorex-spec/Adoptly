@@ -1,1 +1,3 @@
-Require all denied
+<FilesMatch "\.(?i:jpe?g|png|gif|webp|avif|pdf)$">
+    Require all granted
+</FilesMatch>

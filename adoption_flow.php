@@ -90,6 +90,16 @@ function adoption_flow_overall_percent(): int
 
 function adoption_flow_guard(string $step): void
 {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    if (empty($_SESSION['loggedInUser'])) {
+        $prefix = (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/php/') ? '' : 'php/');
+        $_SESSION['login_required_notice'] = 'Please log in or sign in first before proceeding with the adoption process.';
+        header('Location: ' . $prefix . 'log_in.php?msg=login_required');
+        exit;
+    }
+
     $previous = [
         'adoption' => ['profile', '../Resume_profile.php'],
         'household' => ['adoption', 'php/Adoption_information.php'],
@@ -205,6 +215,33 @@ function set_adoption_milestone_stage(int $stage, ?string $decision = null): voi
     if ($email !== '') {
         require_once __DIR__ . '/database/db.php';
         db_sync_current_session_to_database();
+    }
+}
+
+if (!function_exists('adoption_get_blocking_active_application')) {
+    /**
+     * Returns the user's latest adoption application if they already submitted one
+     * that is still active/pending (neither accepted nor rejected yet).
+     */
+    function adoption_get_blocking_active_application(?string $email = null): ?array
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+        $userEmail = strtolower(trim((string)($email ?? ($_SESSION['loggedInUser'] ?? ''))));
+        if ($userEmail === '') {
+            return null;
+        }
+        require_once __DIR__ . '/database/db.php';
+        $app = db_get_user_application($userEmail);
+        if (!$app) {
+            return null;
+        }
+        $status = strtolower(trim((string)($app['status'] ?? '')));
+        if (in_array($status, ['approved', 'finalized', 'adopted', 'rejected'], true)) {
+            return null;
+        }
+        return $app;
     }
 }
 

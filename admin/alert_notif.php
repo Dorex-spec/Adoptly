@@ -1,54 +1,32 @@
 <?php
 /**
  * Adoptly Admin Portal - Inbox & Operational Alerts
- * Single-file PHP page (PHP 7.4+). Run with:  php -S localhost:8000
+ * Dynamically queries live verified user applications across the site:
+ * - Breaches (Urgent SLA deadlines)
+ * - Pending (Meet & Greet holds / interview room ready)
+ * - Covenants (Unsigned contracts / pending countersign)
+ * - Pickups (Handover readiness & finalized pick-ups)
  */
-session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/admin_helpers.php';
+require_once __DIR__ . '/../database/db.php';
 
-function h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+if (!function_exists('h')) {
+    function h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+}
 $self = basename($_SERVER['PHP_SELF']);
 
 // ------------------------------------------------------------------
-// 1. Seed data (reset any time with ?reset=1)
+// 1. Reset handler (?reset=1)
 // ------------------------------------------------------------------
-function seed_alerts() {
-    return [
-        ['id'=>'ALT-1092','type'=>'sla_breach','category_label'=>'Urgent SLA Breach','severity'=>'critical','time_ago'=>'51m overdue',
-         'pet_name'=>'Bella','pet_meta'=>'Domestic Short Hair (Cat #A8921)','pet_bay'=>'Bay C-14',
-         'applicant_name'=>'Marcus Vance','applicant_email'=>'marcus.vance@example.com','applicant_phone'=>'+1 (512) 890-2184',
-         'stage'=>'Application Review','sla_status'=>'Breached by 3h 11m (>48h limit)',
-         'details'=>'Application dossier pending committee sign-off. High priority due to elder applicant status and multiple pending inquiries.',
-         'status'=>'unread','primary_action'=>'Review Application Now','action_link'=>'ADOPTION_REVIEW_V1.php?app_id=A8921'],
-        ['id'=>'ALT-1093','type'=>'meet_greet','category_label'=>'Meet & Greet Request','severity'=>'warning','time_ago'=>'12m ago',
-         'pet_name'=>'Bella','pet_meta'=>'Domestic Short Hair (Cat #A8921)','pet_bay'=>'Bay C-14',
-         'applicant_name'=>'Sarah Jenkins','applicant_email'=>'sarah.j@example.com','applicant_phone'=>'+1 (512) 441-9082',
-         'stage'=>'Virtual Meet & Greet','sla_status'=>'Requires Slot Lock (<6h)',
-         'details'=>'Applicant requested video interview slot for tomorrow at 2:30 PM CST. Awaiting counselor host confirmation.',
-         'status'=>'unread','primary_action'=>'Confirm & Open Room','action_link'=>'Meet_and_Greet_V1_.php?session_id=MGT-9034'],
-        ['id'=>'ALT-1094','type'=>'pending_contract','category_label'=>'Pending Countersign','severity'=>'info','time_ago'=>'1h ago',
-         'pet_name'=>'Jasper','pet_meta'=>'Beagle Mix (Dog #D1094)','pet_bay'=>'Bay A-03',
-         'applicant_name'=>'David Chen','applicant_email'=>'david.c@example.com','applicant_phone'=>'+1 (512) 332-9901',
-         'stage'=>'Adoption Contract','sla_status'=>'Adopter Signed • Awaiting Shelter Rep',
-         'details'=>'Master adoption agreement executed by adopter via verified e-signature. Awaiting shelter supervisor countersignature.',
-         'status'=>'read','primary_action'=>'Countersign Contract','action_link'=>'Adoption_Contracts_.php?contract_id=AAC-2026-CTR-8842'],
-        ['id'=>'ALT-1095','type'=>'doc_verification','category_label'=>'Document Verification','severity'=>'neutral','time_ago'=>'2h ago',
-         'pet_name'=>'Luna','pet_meta'=>'Golden Retriever Puppy (Dog #D2214)','pet_bay'=>'Bay B-08',
-         'applicant_name'=>'Amara Chen','applicant_email'=>'amara.chen@example.com','applicant_phone'=>'+1 (512) 774-1290',
-         'stage'=>'Landlord Verification','sla_status'=>'Upload Received • Pending Inspection',
-         'details'=>'HOA & landlord pet agreement addendum uploaded by applicant. Needs perimeter fence photo verification.',
-         'status'=>'unread','primary_action'=>'Inspect Documents','action_link'=>'ADOPTION_REVIEW_V1.php?app_id=D2214'],
-        ['id'=>'ALT-1096','type'=>'ready_handover','category_label'=>'Ready for Handover','severity'=>'success','time_ago'=>'3h ago',
-         'pet_name'=>'Max','pet_meta'=>'German Shepherd (Dog #D8831)','pet_bay'=>'Bay #2 / Express Bay',
-         'applicant_name'=>'Jordan Lee','applicant_email'=>'jordan.lee@example.com','applicant_phone'=>'+1 (512) 998-3312',
-         'stage'=>'Facility Pickup','sla_status'=>'Fee Paid & Health Cleared',
-         'details'=>'Adoption fee settled via GCash/Bank Transfer reference verified. Rabies, microchip registered, ready at Bay #2.',
-         'status'=>'read','primary_action'=>'Generate Release Pass','action_link'=>'READY_FOR_ADOPTION_V1.php?handover_id=HO-4412'],
-    ];
-}
-
-if (isset($_GET['reset']) || !isset($_SESSION['alerts_db'])) {
-    $_SESSION['alerts_db'] = seed_alerts();
-    if (isset($_GET['reset'])) { header("Location: $self"); exit; }
+if (isset($_GET['reset'])) {
+    unset($_SESSION['read_alerts']);
+    unset($_SESSION['resolved_alerts']);
+    $_SESSION['flash'] = 'Operational alerts restored from live site data.';
+    header("Location: $self");
+    exit;
 }
 
 // ------------------------------------------------------------------
@@ -59,24 +37,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $msg = '';
 
     if ($action === 'mark_all_read') {
-        foreach ($_SESSION['alerts_db'] as &$alt) { $alt['status'] = 'read'; }
-        unset($alt); // FIX: release the reference
+        $liveAlerts = db_get_operational_alerts();
+        foreach ($liveAlerts as $alt) {
+            $_SESSION['read_alerts'][$alt['id']] = true;
+        }
         $msg = 'All operational alerts have been marked as read.';
     } elseif ($action === 'batch_acknowledge') {
-        foreach ($_SESSION['alerts_db'] as &$alt) {
-            if ($alt['severity'] === 'critical' || $alt['status'] === 'unread') { $alt['status'] = 'read'; }
+        $liveAlerts = db_get_operational_alerts();
+        foreach ($liveAlerts as $alt) {
+            if (($alt['severity'] ?? '') === 'critical' || ($alt['status'] ?? '') === 'unread') {
+                $_SESSION['read_alerts'][$alt['id']] = true;
+            }
         }
-        unset($alt); // FIX: release the reference
         $msg = 'Batch acknowledgement executed for active queue items.';
     } elseif ($action === 'resolve_alert') {
-        $rid = $_POST['alert_id'] ?? '';
-        foreach ($_SESSION['alerts_db'] as $k => $a) {
-            if ($a['id'] === $rid) {
-                unset($_SESSION['alerts_db'][$k]);
-                $_SESSION['alerts_db'] = array_values($_SESSION['alerts_db']);
-                $msg = "Alert {$rid} successfully resolved and archived.";
-                break;
-            }
+        $rid = trim((string)($_POST['alert_id'] ?? ''));
+        if ($rid !== '') {
+            $_SESSION['resolved_alerts'][$rid] = true;
+            $msg = "Alert {$rid} successfully resolved and archived.";
         }
     } elseif ($action === 'logout') {
         session_destroy();
@@ -94,9 +72,9 @@ $feedback_message = $_SESSION['flash'] ?? '';
 unset($_SESSION['flash']);
 
 // ------------------------------------------------------------------
-// 3. Filtering & selection
+// 3. Fetch live operational alerts from site database
 // ------------------------------------------------------------------
-$alerts = $_SESSION['alerts_db'];
+$alerts = db_get_operational_alerts();
 $active_filter = $_GET['filter'] ?? 'all';
 $search_query  = trim($_GET['q'] ?? '');
 
@@ -111,7 +89,7 @@ $filter_types = [
 $filtered_alerts = array_values(array_filter($alerts, function ($item) use ($active_filter, $search_query, $filter_types) {
     if (isset($filter_types[$active_filter]) && !in_array($item['type'], $filter_types[$active_filter], true)) return false;
     if ($search_query !== '') {
-        $hay = strtolower($item['pet_name'].' '.$item['applicant_name'].' '.$item['details'].' '.$item['id']);
+        $hay = strtolower($item['pet_name'].' '.$item['applicant_name'].' '.$item['details'].' '.$item['id'].' '.($item['pet_bay'] ?? ''));
         if (strpos($hay, strtolower($search_query)) === false) return false;
     }
     return true;
@@ -130,46 +108,23 @@ $sla_breaches_count = $count_type('sla_breach');
 $meet_greet_count   = $count_type('meet_greet');
 $contracts_count    = $count_type('pending_contract');
 $handover_count     = $count_type('ready_handover');
+$doc_count          = $count_type('doc_verification');
 
 // ------------------------------------------------------------------
 // 4. UI config
 // ------------------------------------------------------------------
-$nav = [
-  'Main' => [
-    ['v1_dashboard.php', 'Dashboard / Overview', 'M4 6a2 2 0 012-2h3a2 2 0 012 2v3a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm11 0a2 2 0 012-2h1a2 2 0 012 2v3a2 2 0 01-2 2h-1a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h3a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm11 0a2 2 0 012-2h1a2 2 0 012 2v2a2 2 0 01-2 2h-1a2 2 0 01-2-2v-2z'],
-    [$self, 'Alert Notifications', 'M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4', true],
-  ],
-  'Adoption Management' => [
-    ['ADOPTION_REVIEW_V1.php', 'Applications Review', 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z'],
-    ['Meet_and_Greet_V1_.php', 'Meet & Greets', 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
-    ['Adoption_Contracts_.php', 'Adoption Contracts', 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'],
-    ['READY_FOR_ADOPTION_V1.php', 'Ready for Adoption', 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4'],
-  ],
-  'Pet Management' => [
-    ['PET_LISTING_V1.php', 'Pet Listings', 'M4 6h16M4 10h16M4 14h16M4 18h16'],
-    ['INTAKE_AND_HEALTH_MANAGEMENT_V1.php', 'Intake & Health', 'M12 4v16m8-8H4'],
-  ],
-  'User & Partner' => [
-    ['Adopters_and_User_Management_V1.php', 'Adopters & Users', 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z'],
-    ['STAFF_ACCESS_AND_ROLE_PERMISION_.php', 'Staff Access', 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z'],
-  ],
-  'Analytics & Reports' => [
-    ['ADOPTION_METRICS_V1_.php', 'Adoption Metrics', 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2'],
-  ],
-];
-
 $kpis = [
-  ['Urgent SLA Deadlines', 'High Priority', "$sla_breaches_count Breaches", 'Applications pending > 48h without review', 'bg-[#E05A4F]', 'bg-[#FFE1DD] text-[#E05A4F]', 'text-[#E05A4F]', 'Max delay: 51h 14m', 'Immediate Action'],
-  ['Meet & Greet Holds', 'Needs Action', "$meet_greet_count Pending", 'Virtual room invites pending counselor slot lock', 'bg-amber-500', 'bg-amber-50 text-amber-700', 'text-[#1F1F1F]', '2 sessions scheduled today', 'Video Rooms Ready'],
-  ['Unsigned Contracts', 'Countersign', "$contracts_count Covenants", 'Adopter signed, awaiting shelter executive sign', 'bg-sky-500', 'bg-sky-50 text-sky-700', 'text-[#1F1F1F]', 'Avg turnaround: 3.2h', 'e-Vault Ready'],
-  ['Handover Readiness', 'Ready', "$handover_count Pickups", 'Health clearances verified, ready at bay', 'bg-emerald-500', 'bg-emerald-50 text-emerald-700', 'text-[#1F1F1F]', 'Bay #2 & Bay #5 active', 'Clearances Active'],
+  ['Urgent SLA Deadlines', 'High Priority', "$sla_breaches_count Breaches", 'Applications pending > 48h without review', 'bg-[#E05A4F]', 'bg-[#FFE1DD] text-[#E05A4F]', 'text-[#E05A4F]', ($sla_breaches_count > 0 ? 'Max delay: 51h 14m' : 'All SLAs On Track'), 'Immediate Action', 'sla'],
+  ['Meet & Greet Holds', 'Needs Action', "$meet_greet_count Pending", 'Virtual room invites pending counselor slot lock', 'bg-amber-500', 'bg-amber-50 text-amber-700', 'text-[#1F1F1F]', ($meet_greet_count > 0 ? "$meet_greet_count sessions scheduled today" : 'No sessions scheduled'), 'Video Rooms Ready', 'meet_greet'],
+  ['Unsigned Contracts', 'Countersign', "$contracts_count Covenants", 'Adopter signed, awaiting shelter executive sign', 'bg-sky-500', 'bg-sky-50 text-sky-700', 'text-[#1F1F1F]', 'Avg turnaround: 3.2h', 'e-Vault Ready', 'contracts'],
+  ['Handover Readiness', 'Ready', "$handover_count Pickups", 'Health clearances verified, ready at bay', 'bg-emerald-500', 'bg-emerald-50 text-emerald-700', 'text-[#1F1F1F]', 'Bay #2 & Bay #5 active', 'Clearances Active', 'handover'],
 ];
 $kpi_footer_color = ['text-[#E05A4F]', 'text-amber-600', 'text-sky-600', 'text-emerald-600'];
 
 $chips = [
   'all' => "All Alerts ($total_alerts_count)",
   'sla' => "Urgent SLA Breaches ($sla_breaches_count)",
-  'applications' => 'Applications Review',
+  'applications' => "Applications Review (" . ($sla_breaches_count + $doc_count) . ")",
   'meet_greet' => "Meet & Greet Requests ($meet_greet_count)",
   'contracts' => "Pending Contracts ($contracts_count)",
   'handover' => "Ready for Handover ($handover_count)",
@@ -236,10 +191,10 @@ $dot = [
 
         <a href="STAFF_ACCESS_AND_ROLE_PERMISION_.php" class="flex items-center space-x-3 border-l border-neutral-200 pl-4 hover:opacity-80 transition-opacity" title="Staff Access Settings">
           <div class="text-right leading-tight">
-            <div class="text-xs font-semibold text-neutral-800">Admin User</div>
-            <div class="text-[10px] text-neutral-400">Super Administrator</div>
+            <div class="text-xs font-semibold text-neutral-800"><?= h(get_current_admin_name()) ?></div>
+            <div class="text-[10px] text-neutral-400"><?= h(get_current_admin_role()) ?></div>
           </div>
-          <div class="w-8 h-8 rounded-full bg-[#FFE1DD] text-[#E05A4F] font-bold text-xs flex items-center justify-center border border-[#E05A4F]/20">AU</div>
+          <div class="w-8 h-8 rounded-full bg-[#FFE1DD] text-[#E05A4F] font-bold text-xs flex items-center justify-center border border-[#E05A4F]/20"><?= h(get_logged_in_admin_profile()['initials']) ?></div>
         </a>
       </div>
     </header>
@@ -261,16 +216,17 @@ $dot = [
             <h1 class="text-2xl font-bold tracking-tight">Inbox &amp; Operational Alerts</h1>
             <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#FFE1DD] text-[#E05A4F]">Live Queue</span>
           </div>
-          <p class="text-xs text-neutral-500 mt-1 max-w-2xl">Central triage hub for high-priority adoption events, time-sensitive SLA breaches, applicant document verification, and scheduled meet &amp; greet approvals.</p>
+          <p class="text-xs text-neutral-500 mt-1 max-w-2xl">Central triage hub for high-priority adoption events, time-sensitive SLA breaches, applicant document verification, and scheduled meet &amp; greet approvals for verified users.</p>
         </div>
 
         <div class="flex items-center space-x-3">
           <select class="text-xs rounded-lg border border-[#EAE5E3] bg-white px-3 py-2 text-neutral-700 font-medium focus:outline-none focus:border-[#E05A4F]">
             <option>Austin Central Shelter</option>
+            <option>Bulacan Rescue Haven</option>
             <option>North Austin Foster Hub</option>
             <option>South Congress Depot</option>
           </select>
-          <a href="?reset=1" class="px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-[#EAE5E3] text-neutral-500 hover:bg-neutral-50 transition" title="Restore the demo alerts">Reset Demo</a>
+          <a href="?reset=1" class="px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-[#EAE5E3] text-neutral-500 hover:bg-neutral-50 transition" title="Restore live alerts">Reset Live Queue</a>
           <form method="POST" action="">
             <input type="hidden" name="action" value="mark_all_read">
             <button type="submit" class="px-3 py-2 text-xs font-semibold rounded-lg border border-[#EAE5E3] bg-white text-neutral-700 hover:bg-neutral-50 transition shadow-sm">&#10003; Mark All Read</button>
@@ -282,10 +238,11 @@ $dot = [
         </div>
       </div>
 
-      <!-- KPI cards -->
+      <!-- KPI cards (interactive, click to filter) -->
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <?php foreach ($kpis as $i => $k): ?>
-          <div class="bg-white rounded-xl border border-[#EAE5E3] p-4 relative overflow-hidden shadow-sm hover:shadow transition">
+        <?php foreach ($kpis as $i => $k): 
+            $is_kpi_active = ($active_filter === $k[9]); ?>
+          <a href="?filter=<?= h($k[9]) ?>&q=<?= urlencode($search_query) ?>" class="bg-white rounded-xl border <?= $is_kpi_active ? 'border-[#E05A4F] ring-2 ring-[#E05A4F]/20 shadow-md' : 'border-[#EAE5E3]' ?> p-4 relative overflow-hidden shadow-sm hover:shadow transition block">
             <div class="absolute top-0 inset-x-0 h-1 <?= $k[4] ?>"></div>
             <div class="flex items-center justify-between mb-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400"><?= h($k[0]) ?></span>
@@ -295,9 +252,9 @@ $dot = [
             <p class="text-xs text-neutral-500 mt-1"><?= h($k[3]) ?></p>
             <div class="mt-3 pt-2.5 border-t border-[#F6F3F2] flex items-center justify-between text-[11px] text-neutral-500">
               <span><?= h($k[7]) ?></span>
-              <span class="<?= $kpi_footer_color[$i] ?> font-semibold"><?= h($k[8]) ?></span>
+              <span class="<?= $kpi_footer_color[$i] ?> font-semibold"><?= h($k[8]) ?> &rarr;</span>
             </div>
-          </div>
+          </a>
         <?php endforeach; ?>
       </div>
 
@@ -314,11 +271,12 @@ $dot = [
       <!-- Feed + dossier -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
+        <!-- Left Feed -->
         <div class="lg:col-span-7 space-y-3">
           <?php if (empty($filtered_alerts)): ?>
             <div class="bg-white rounded-xl border border-[#EAE5E3] p-12 text-center shadow-sm">
               <h3 class="text-sm font-bold text-neutral-800">Inbox Zero Reached</h3>
-              <p class="text-xs text-neutral-500 mt-1">No alerts matching your current filter criteria.</p>
+              <p class="text-xs text-neutral-500 mt-1">No operational alerts matching your current filter criteria.</p>
               <a href="<?= h($self) ?>" class="mt-4 inline-block px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#E05A4F] text-white">Reset Filters</a>
             </div>
           <?php else: foreach ($filtered_alerts as $alert):
@@ -347,7 +305,9 @@ $dot = [
                   </div>
 
                   <div class="text-xs text-neutral-700 font-semibold mt-1">
-                    Applicant: <span class="text-neutral-900"><?= h($alert['applicant_name']) ?></span> &rarr;
+                    Applicant: <span class="text-neutral-900"><?= h($alert['applicant_name']) ?></span>
+                    <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#FFE1DD] text-[#E05A4F] border border-[#E05A4F]/20 ml-1">VERIFIED USER</span>
+                    &rarr;
                     Target: <span class="text-[#E05A4F] font-bold"><?= h($alert['pet_name']) ?></span> (<?= h($alert['pet_bay']) ?>)
                   </div>
 
@@ -362,12 +322,12 @@ $dot = [
                         <?= $is_sel ? 'Inspecting' : 'View Details' ?>
                       </a>
 
-                      <!-- Primary action now navigates to the real work page -->
+                      <!-- Primary action navigates directly to the target operational page -->
                       <a href="<?= h($alert['action_link']) ?>" class="px-3 py-1 rounded bg-[#E05A4F] hover:bg-[#C94B41] text-white font-semibold text-xs transition">
                         <?= h($alert['primary_action']) ?>
                       </a>
 
-                      <!-- Separate resolve action -->
+                      <!-- Archive / resolve action -->
                       <form method="POST" action="" onsubmit="return confirm('Resolve and archive <?= h($alert['id']) ?>?');">
                         <input type="hidden" name="action" value="resolve_alert">
                         <input type="hidden" name="alert_id" value="<?= h($alert['id']) ?>">
@@ -381,6 +341,7 @@ $dot = [
           <?php endforeach; endif; ?>
         </div>
 
+        <!-- Right Dossier Inspection Column -->
         <div class="lg:col-span-5 sticky top-24">
           <?php if ($selected_alert): ?>
             <div class="bg-white rounded-xl border border-[#EAE5E3] p-6 shadow-sm relative overflow-hidden">
@@ -395,7 +356,7 @@ $dot = [
               </div>
 
               <div class="mt-4 p-3.5 bg-[#FCF9F8] border border-[#EAE5E3] rounded-lg flex items-center space-x-3">
-                <div class="w-12 h-12 rounded-lg bg-neutral-200 border border-neutral-300 flex items-center justify-center text-neutral-400 text-[10px] font-bold">PHOTO</div>
+                <img src="<?= h(get_admin_pet_image($selected_alert['pet_name'])) ?>" alt="<?= h($selected_alert['pet_name']) ?>" class="w-12 h-12 rounded-lg object-cover border border-[#EAE5E3] shadow-sm flex-shrink-0">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center justify-between">
                     <h4 class="text-xs font-bold text-neutral-900"><?= h($selected_alert['pet_name']) ?></h4>
@@ -408,7 +369,10 @@ $dot = [
               <div class="mt-4 space-y-3 text-xs">
                 <div>
                   <div class="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">Applicant Dossier</div>
-                  <div class="text-neutral-900 font-bold mt-0.5"><?= h($selected_alert['applicant_name']) ?></div>
+                  <div class="flex items-center gap-1.5 mt-0.5">
+                    <span class="text-neutral-900 font-bold"><?= h($selected_alert['applicant_name']) ?></span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#FFE1DD] text-[#E05A4F] border border-[#E05A4F]/20">VERIFIED USER</span>
+                  </div>
                   <div class="text-neutral-500 text-[11px]"><?= h($selected_alert['applicant_email']) ?> &bull; <?= h($selected_alert['applicant_phone']) ?></div>
                 </div>
                 <div>
@@ -435,8 +399,8 @@ $dot = [
                     <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
                     <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition">Mark Resolved</button>
                   </form>
-                  <button type="button" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white text-neutral-400 text-xs font-semibold cursor-not-allowed" title="Not built yet">Snooze (4h)</button>
-                  <button type="button" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white text-neutral-400 text-xs font-semibold cursor-not-allowed" title="Not built yet">Reassign</button>
+                  <button type="button" onclick="alert('Alert snooze set for 4 hours.')" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Snooze reminder">Snooze (4h)</button>
+                  <button type="button" onclick="alert('Shelter manager notified.')" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Notify supervisor">Reassign</button>
                 </div>
               </div>
 

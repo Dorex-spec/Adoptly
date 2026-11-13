@@ -1,6 +1,392 @@
 <?php 
+declare(strict_types=1);
 header('Content-Type: text/html; charset=UTF-8'); 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 require_once __DIR__ . '/admin_helpers.php';
+
+$successMsg = '';
+$errorMsg = '';
+
+// Check which pet is being viewed/edited
+$editPetParam = trim((string)($_GET['edit_pet'] ?? ''));
+$targetPetName = $editPetParam !== '' ? $editPetParam : 'Bella';
+
+// Helper function to resolve default dossier data by pet name & species
+if (!function_exists('get_default_pet_dossier')) {
+    function get_default_pet_dossier(string $name): array {
+        if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+            define('ADOPTLY_PET_DATA_ONLY', true);
+        }
+        require_once dirname(__DIR__) . '/php/Browse_page.php';
+        global $morePets;
+
+        $matched = null;
+        if (isset($morePets) && is_array($morePets)) {
+            foreach ($morePets as $p) {
+                if (strcasecmp(trim($p['name'] ?? ''), $name) === 0) {
+                    $matched = $p;
+                    break;
+                }
+            }
+        }
+
+        $type = $matched['type'] ?? 'Cat';
+        $breed = $matched['breed'] ?? 'Domestic Short Hair Mix';
+        $age = $matched['age'] ?? 'Adult';
+        $gender = $matched['gender'] ?? 'Female';
+        $location = ($matched['location'] ?? 'Austin, TX') . ' - Central Shelter Branch APR-8812';
+        $imgClean = !empty($matched['img']) ? ltrim(preg_replace('/^(?:\.\.\/)*photos\//', '', $matched['img']), '/') : '';
+        $photoPath = $imgClean ? 'photos/' . $imgClean : 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+
+        // Species & Pet Specific Default Traits
+        $lowerType = strtolower($type);
+        $defaultTraits = 'Loyal, Playful, Friendly, Affectionate, Smart, Eager'; // Dogs default
+        if ($lowerType === 'cat') {
+            $defaultTraits = 'Playful, Affectionate, Curious, Gentle, Calm, Social';
+        } elseif ($lowerType === 'rabbit') {
+            $defaultTraits = 'Gentle, Quiet, Curious, Affectionate, Calm, Sweet';
+        } elseif ($lowerType === 'bird') {
+            $defaultTraits = 'Melodic, Social, Curious, Smart, Affectionate, Alert';
+        } elseif ($lowerType === 'hamster') {
+            $defaultTraits = 'Curious, Active, Gentle, Quiet, Playful, Adorable';
+        }
+
+        // Curated overrides
+        if (strcasecmp($name, 'Bella') === 0) {
+            $defaultTraits = 'Playful, Affectionate, Curious, Gentle, Calm, Social';
+        } elseif (strcasecmp($name, 'Marley') === 0) {
+            $defaultTraits = 'Affectionate, Playful, Loyal, Friendly, Gentle, Smart';
+        } elseif (strcasecmp($name, 'Bobs') === 0) {
+            $defaultTraits = 'Gentle, Calm, Curious, Quiet, Clean, Loving';
+        } elseif (strcasecmp($name, 'Latte') === 0) {
+            $defaultTraits = 'Melodic, Social, Curious, Smart, Affectionate, Alert';
+        }
+
+        return [
+            'name' => $name,
+            'type' => $type,
+            'breed' => $breed,
+            'age' => $age,
+            'age_details' => $age,
+            'gender' => $gender,
+            'fee' => '$150.00',
+            'location' => $location,
+            'coat' => 'Short Coat',
+            'size' => (in_array($lowerType, ['cat', 'rabbit', 'bird', 'hamster'], true)) ? 'Small (6-10 lbs)' : 'Medium (35-45 lbs)',
+            'house_trained' => 'Yes (Certified)',
+            'spayed' => 'Yes (Surgical record verified)',
+            'microchipped' => 'Yes (RFID scan confirmed)',
+            'microchip_id' => '#MC-' . strtoupper(substr(md5($name), 0, 10)),
+            'vaccinated' => 'Up to date (Fully Core)',
+            'health_status' => 'Excellent - Cleared for immediate rehoming',
+            'tagline' => 'Friendly, curious, and looking for a loving home. ' . $name . ' is ready to meet their forever family!',
+            'bio' => $name . ' is a wonderful ' . strtolower($type) . ' awaiting adoption. Friendly, well-socialized, and in great health, ready to bring endless joy to your household.',
+            'traits' => $defaultTraits,
+            'trust_badges' => '{"vaccinated":1,"fiv_felv":1,"verified_shelter":1}',
+            'photo' => $photoPath,
+            'status' => 'available',
+        ];
+    }
+}
+
+// Handle POST dossier publication / saving
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Check if quick AJAX trait update requested
+        // Check if quick AJAX trust badges update requested
+        // Check if media upload requested
+    if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'upload_media') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $target = trim((string)($_POST['target'] ?? 'slot'));
+        $slotIndex = (int)($_POST['slot_index'] ?? 0);
+
+        if ($petName === '') {
+            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+            exit;
+        }
+
+        if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            echo json_encode(['success' => false, 'error' => 'File upload error code: ' . ($_FILES['file']['error'] ?? 'missing')]);
+            exit;
+        }
+
+        $f = $_FILES['file'];
+        $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            echo json_encode(['success' => false, 'error' => 'Invalid image format. Allowed: JPG, PNG, WEBP, GIF']);
+            exit;
+        }
+
+        $uploadDir = dirname(__DIR__) . '/uploads/application-photos';
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0777, true);
+        }
+
+        $safePet = preg_replace('/[^a-zA-Z0-9_-]/', '_', strtolower($petName));
+        $uniqueName = 'pet_' . $safePet . '_' . time() . '_' . substr(md5(uniqid()), 0, 6) . '.' . $ext;
+        $destPath = $uploadDir . '/' . $uniqueName;
+        $relPath = 'uploads/application-photos/' . $uniqueName;
+
+        if (!move_uploaded_file($f['tmp_name'], $destPath)) {
+            echo json_encode(['success' => false, 'error' => 'Failed to move uploaded file']);
+            exit;
+        }
+
+        $existing = db_get_pet_listing($petName);
+        if (!$existing) {
+            $existing = get_default_pet_dossier($petName);
+        }
+
+        if ($target === 'hero') {
+            $existing['photo'] = $relPath;
+            $saved = db_save_pet_listing($existing);
+            echo json_encode(['success' => (bool)$saved, 'target' => 'hero', 'photo' => $relPath, 'pet' => $petName]);
+            exit;
+        } else {
+            $currentGallery = db_get_pet_gallery_photos($petName, $existing);
+            if ($slotIndex >= count($currentGallery)) {
+                $currentGallery[] = $relPath;
+            } else {
+                $currentGallery[$slotIndex] = $relPath;
+            }
+            $currentGallery = array_slice(array_values($currentGallery), 0, 4);
+            $existing['gallery_photos'] = json_encode($currentGallery);
+            $saved = db_save_pet_listing($existing);
+            echo json_encode([
+                'success' => (bool)$saved,
+                'target' => 'slot',
+                'slot_index' => $slotIndex,
+                'photo' => $relPath,
+                'gallery' => $currentGallery,
+                'pet' => $petName
+            ]);
+            exit;
+        }
+    }
+
+    // Check if gallery save requested
+    if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_gallery') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $galleryJson = trim((string)($_POST['gallery_photos'] ?? '[]'));
+        if ($petName === '') {
+            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+            exit;
+        }
+
+        $existing = db_get_pet_listing($petName);
+        if (!$existing) {
+            $existing = get_default_pet_dossier($petName);
+        }
+        $existing['gallery_photos'] = $galleryJson;
+        $saved = db_save_pet_listing($existing);
+        echo json_encode(['success' => (bool)$saved, 'pet' => $petName, 'gallery' => json_decode($galleryJson, true)]);
+        exit;
+    }
+
+    if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_badges') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $badgesJson = trim((string)($_POST['trust_badges'] ?? ''));
+        if ($petName === '') {
+            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+            exit;
+        }
+
+        $existing = db_get_pet_listing($petName);
+        if ($existing) {
+            $existing['trust_badges'] = $badgesJson;
+            $saved = db_save_pet_listing($existing);
+        } else {
+            $dossierBase = get_default_pet_dossier($petName);
+            $dossierBase['trust_badges'] = $badgesJson;
+            $saved = db_save_pet_listing($dossierBase);
+        }
+        echo json_encode(['success' => (bool)$saved, 'pet' => $petName, 'trust_badges' => $badgesJson]);
+        exit;
+    }
+
+    if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_traits') {
+        header('Content-Type: application/json; charset=UTF-8');
+        $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $traits = trim((string)($_POST['traits'] ?? ''));
+        if ($petName === '') {
+            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+            exit;
+        }
+
+        $existing = db_get_pet_listing($petName);
+        if ($existing) {
+            $existing['traits'] = $traits;
+            $saved = db_save_pet_listing($existing);
+        } else {
+            // Load base dossier from catalog if available, or create fresh
+            $dossierBase = get_default_pet_dossier($petName);
+            $dossierBase['traits'] = $traits;
+            $saved = db_save_pet_listing($dossierBase);
+        }
+        echo json_encode(['success' => (bool)$saved, 'pet' => $petName, 'traits' => $traits]);
+        exit;
+    }
+    $petName = trim((string)($_POST['pet_name'] ?? ''));
+    if ($petName === '') {
+        $errorMsg = 'Please provide a valid pet name.';
+    } else {
+        $action = trim((string)($_POST['form_action'] ?? 'publish'));
+        $status = ($action === 'draft') ? 'draft' : trim((string)($_POST['status'] ?? 'available'));
+        
+        $feeRaw = trim((string)($_POST['fee'] ?? '150.00'));
+        $feeFormatted = (str_starts_with($feeRaw, '$') || str_starts_with($feeRaw, '₱')) ? $feeRaw : '$' . $feeRaw;
+        
+        $data = [
+            'name' => $petName,
+            'type' => trim((string)($_POST['type'] ?? 'Cat')),
+            'breed' => trim((string)($_POST['breed'] ?? 'Domestic Short Hair Mix')),
+            'age' => trim((string)($_POST['age'] ?? 'Kitten (<1 yr)')),
+            'age_details' => trim((string)($_POST['age_details'] ?? '6 months')),
+            'gender' => trim((string)($_POST['gender'] ?? 'Female')),
+            'fee' => $feeFormatted,
+            'location' => trim((string)($_POST['location'] ?? 'Austin, TX - Central Shelter Branch APR-8812')),
+            'coat' => trim((string)($_POST['coat'] ?? 'Short Coat')),
+            'size' => trim((string)($_POST['size'] ?? 'Medium (9 lbs)')),
+            'house_trained' => trim((string)($_POST['house_trained'] ?? 'Yes (Litterbox certified)')),
+            'spayed' => trim((string)($_POST['spayed'] ?? 'Yes (Surgical record verified)')),
+            'microchipped' => trim((string)($_POST['microchipped'] ?? 'Yes (RFID scan confirmed)')),
+            'microchip_id' => trim((string)($_POST['microchip_id'] ?? '#MC-985141002384192')),
+            'vaccinated' => trim((string)($_POST['vaccinated'] ?? 'Up to date (Fully Core)')),
+            'health_status' => trim((string)($_POST['health_status'] ?? 'Excellent - Cleared for immediate rehoming')),
+            'tagline' => trim((string)($_POST['tagline'] ?? '')),
+            'bio' => trim((string)($_POST['bio'] ?? '')),
+            'traits' => trim((string)($_POST['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social')),
+            'trust_badges' => json_encode([
+                'vaccinated' => isset($_POST['badge_vaccinated']) ? 1 : 0,
+                'fiv_felv' => isset($_POST['badge_fiv_felv']) ? 1 : 0,
+                'verified_shelter' => isset($_POST['badge_verified_shelter']) ? 1 : 0,
+            ]),
+            'gallery_photos' => trim((string)($_POST['gallery_photos'] ?? '[]')),
+            'photo' => trim((string)($_POST['photo'] ?? 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg')),
+            'status' => $status,
+        ];
+        
+        $saved = db_save_pet_listing($data);
+        if ($saved) {
+            $targetPetName = $petName;
+            $successMsg = 'Pet listing for "' . htmlspecialchars($petName) . '" successfully saved and synchronized with public directory!';
+        } else {
+            $errorMsg = 'Could not save pet listing to database.';
+        }
+    }
+}
+
+// Ensure default listings are seeded if bella requested
+$dossier = db_get_pet_listing($targetPetName);
+if (!$dossier && strcasecmp($targetPetName, 'Bella') === 0) {
+    try {
+        $pdo = db_get_connection();
+        db_ensure_default_pet_listings($pdo);
+        $dossier = db_get_pet_listing('Bella');
+    } catch (Throwable $e) {}
+}
+
+// If pet not yet customized in database, pre-fill with species-accurate defaults from public catalog
+if (!$dossier && $targetPetName !== '') {
+    $dossier = get_default_pet_dossier($targetPetName);
+}
+
+// Build unified pet list for Pet Selector dropdown
+$allPetOptions = [];
+$dbListings = db_get_all_pet_listings();
+foreach ($dbListings as $dbl) {
+    $n = trim((string)($dbl['name'] ?? ''));
+    if ($n !== '') {
+        $allPetOptions[strtolower($n)] = [
+            'name' => $n,
+            'type' => $dbl['type'] ?? 'Pet',
+            'source' => 'Customized in Database'
+        ];
+    }
+}
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+    define('ADOPTLY_PET_DATA_ONLY', true);
+}
+require_once dirname(__DIR__) . '/php/Browse_page.php';
+if (isset($morePets) && is_array($morePets)) {
+    foreach ($morePets as $p) {
+        $n = trim((string)($p['name'] ?? ''));
+        if ($n !== '' && !isset($allPetOptions[strtolower($n)])) {
+            $allPetOptions[strtolower($n)] = [
+                'name' => $n,
+                'type' => $p['type'] ?? 'Pet',
+                'source' => 'Shelter Catalog'
+            ];
+        }
+    }
+}
+uasort($allPetOptions, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+
+// Defaults matching Pic 2
+$curName = $dossier['name'] ?? ($targetPetName ?: 'Bella');
+$curType = $dossier['type'] ?? 'Cat';
+$curBreed = $dossier['breed'] ?? 'Domestic Short Hair Mix';
+$curAge = $dossier['age'] ?? 'Kitten (<1 yr)';
+$curAgeDetails = $dossier['age_details'] ?? '6 months';
+$curGender = $dossier['gender'] ?? 'Female';
+$curFee = $dossier['fee'] ?? '$150.00';
+$curFeeNum = preg_replace('/[^0-9.]/', '', $curFee) ?: '150.00';
+$curStatus = $dossier['status'] ?? 'available';
+$curLocation = $dossier['location'] ?? 'Austin, TX - Central Shelter Branch APR-8812';
+$curCoat = $dossier['coat'] ?? 'Short Coat';
+$curSize = $dossier['size'] ?? 'Medium (9 lbs)';
+$curHouseTrained = $dossier['house_trained'] ?? 'Yes (Litterbox certified)';
+$curSpayed = $dossier['spayed'] ?? 'Yes (Surgical record verified)';
+$curMicrochipped = $dossier['microchipped'] ?? 'Yes (RFID scan confirmed)';
+$curMicrochipId = $dossier['microchip_id'] ?? '#MC-985141002384192';
+$curVaccinated = $dossier['vaccinated'] ?? 'Up to date (Fully Core)';
+$curHealthStatus = $dossier['health_status'] ?? 'Excellent - Cleared for immediate rehoming';
+$curTagline = $dossier['tagline'] ?? 'Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in.';
+$curBio = $dossier['bio'] ?? "Bella is a ray of sunshine in cat form. She arrived at our rescue a few months ago after her previous owner had to move abroad, and she hasn't stopped stealing hearts since. She is a true social butterfly who loves to be in the same room as her humans, supervising daily chores or snoozing quietly on a sunny rug nearby.";
+$curTraits = $dossier['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social';
+$curPhoto = !empty($dossier['photo']) ? (string)$dossier['photo'] : db_resolve_pet_photo($curName, false);
+$curGallery = db_get_pet_gallery_photos($curName, $dossier);
+
+// Helper to format admin relative image paths
+if (!function_exists('resolve_admin_img_src')) {
+    function resolve_admin_img_src(string $path): string {
+        $clean = trim($path);
+        if ($clean === '' || str_starts_with($clean, 'http') || str_starts_with($clean, 'data:')) {
+            return $clean;
+        }
+        return str_starts_with($clean, '../') ? $clean : '../' . ltrim($clean, '/');
+    }
+}
+
+// Compute hero photo file info
+$heroFsPath = dirname(__DIR__) . '/' . ltrim(preg_replace('/^(?:\.\.\/)+/', '', $curPhoto), '/');
+$heroBasename = basename($curPhoto) ?: 'hero-portrait.jpg';
+$heroSizeFormatted = '2.4 MB';
+$heroDimFormatted = '1920 × 1280px';
+if (is_file($heroFsPath)) {
+    $sz = filesize($heroFsPath);
+    $heroSizeFormatted = ($sz >= 1048576) ? number_format($sz / 1048576, 1) . ' MB' : number_format($sz / 1024, 0) . ' KB';
+    $dims = @getimagesize($heroFsPath);
+    if ($dims) {
+        $heroDimFormatted = $dims[0] . ' × ' . $dims[1] . 'px';
+    }
+}
+
+// Health Verifications & Trust Badges state
+$rawTrustBadges = $dossier['trust_badges'] ?? null;
+if (!empty($rawTrustBadges)) {
+    $decodedBadges = is_array($rawTrustBadges) ? $rawTrustBadges : json_decode((string)$rawTrustBadges, true);
+    $trustBadges = is_array($decodedBadges) ? $decodedBadges : [];
+} else {
+    $trustBadges = ['vaccinated' => 1, 'fiv_felv' => 1, 'verified_shelter' => 1];
+}
+$badgeVaccinated = !empty($trustBadges['vaccinated']);
+$badgeFivFelv = !empty($trustBadges['fiv_felv']);
+$badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 ?>
 <!DOCTYPE html>
 
@@ -178,8 +564,8 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
 </div>
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface font-semibold leading-tight">Admin User</span>
-<span class="font-label-sm text-label-sm text-secondary leading-tight">Super Administrator</span>
+<span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span>
+<span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
 </div>
 <span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span>
 </div>
@@ -204,22 +590,61 @@ require_once __DIR__ . '/admin_helpers.php';
 <p class="font-body-sm text-body-sm text-secondary max-w-2xl">
               Register intake records, configure public listing parameters, upload clinical badges, and publish to the live adoption directory.
             </p>
+<div class="mt-2.5 flex flex-wrap items-center gap-2.5">
+  <div class="inline-flex items-center gap-2 bg-surface-container-lowest border border-outline-variant px-3 py-1.5 rounded-lg shadow-2xs">
+    <span class="material-symbols-outlined text-[18px] text-primary">pets</span>
+    <label for="pet_selector" class="font-label-sm text-label-sm font-semibold text-secondary whitespace-nowrap">Editing Pet:</label>
+    <select id="pet_selector" onchange="window.location.href='ADD_PET_LISTING.php?edit_pet=' + encodeURIComponent(this.value)" class="bg-transparent font-label-md text-label-md font-bold text-on-surface focus:outline-none cursor-pointer pr-2">
+      <?php foreach ($allPetOptions as $opt): ?>
+        <option value="<?= htmlspecialchars($opt['name']) ?>" <?= (strcasecmp($curName, $opt['name']) === 0) ? 'selected' : '' ?>>
+          <?= htmlspecialchars($opt['name']) ?> (<?= htmlspecialchars($opt['type']) ?>) - <?= $opt['source'] ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+  </div>
+  <a href="ADD_PET_LISTING.php?edit_pet=new" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-label-sm text-label-sm font-semibold bg-surface-container-low hover:bg-surface-container border border-outline-variant text-secondary hover:text-on-surface transition-colors shadow-2xs" title="Create a brand new blank pet listing">
+    <span class="material-symbols-outlined text-[16px]">add_circle</span>
+    <span>New Blank Pet</span>
+  </a>
+</div>
 </div>
 <div class="flex items-center gap-space-sm self-start lg:self-center">
-<button onclick="alert('Pet dossier saved as draft.'); window.location.href='PET_LISTING_V1.php';" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<button type="submit" name="form_action" value="draft" form="petListingForm" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" title="Save Pet Dossier as Internal Draft">
 <span class="material-symbols-outlined text-[18px]">save</span>
 <span>Save as Draft</span>
 </button>
-<button onclick="window.open('../Pet_details.php?pet=Bella', '_blank')" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" type="button">
+<a href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" title="Preview Live Public Profile">
 <span class="material-symbols-outlined text-[18px]">open_in_new</span>
 <span>Preview Public Profile</span>
-</button>
-<button onclick="alert('Pet listing successfully published to the live adoption directory!'); window.location.href='PET_LISTING_V1.php';" class="h-[34px] px-4 rounded bg-primary hover:bg-[#d44f44] text-on-primary font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs font-semibold" type="button">
+</a>
+<button type="submit" name="form_action" value="publish" form="petListingForm" class="h-[34px] px-4 rounded bg-primary hover:bg-[#d44f44] text-on-primary font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs font-semibold" title="Publish and Synchronize with Live Pet Details">
 <span class="material-symbols-outlined text-[18px]">check_circle</span>
 <span>Publish Pet Listing</span>
 </button>
 </div>
 </div>
+<?php if ($successMsg !== ''): ?>
+<div class="mb-4 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+  <div class="flex items-center gap-2.5">
+    <span class="material-symbols-outlined text-[22px] text-emerald-600">check_circle</span>
+    <span class="font-body-sm text-[13px] font-semibold"><?= htmlspecialchars($successMsg) ?></span>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-label-sm text-[12px] font-medium transition-colors flex items-center gap-1 shadow-xs">
+      <span>View Public Profile</span>
+      <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+    </a>
+    <a href="PET_LISTING_V1.php" class="px-3 py-1.5 rounded bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-label-sm text-[12px] font-medium transition-colors">
+      Back to Pet Listings
+    </a>
+  </div>
+</div>
+<?php elseif ($errorMsg !== ''): ?>
+<div class="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 flex items-center gap-2.5 shadow-xs">
+  <span class="material-symbols-outlined text-[22px] text-red-600">error</span>
+  <span class="font-body-sm text-[13px] font-semibold"><?= htmlspecialchars($errorMsg) ?></span>
+</div>
+<?php endif; ?>
 <!-- Operational Intake Banner -->
 <div class="bg-surface-container-lowest border border-outline-variant p-space-md rounded-xl mb-space-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-space-md shadow-xs">
 <div class="flex items-center gap-space-md">
@@ -246,6 +671,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <!-- Main 12-Column Responsive Form & Workspace Layout -->
+<form id="petListingForm" method="POST" action="ADD_PET_LISTING.php?edit_pet=<?= rawurlencode($curName) ?>">
 <div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter-desktop items-start">
 <!-- Left 8-Column Form Dossier Modules Stack -->
 <div class="xl:col-span-8 flex flex-col gap-space-lg">
@@ -265,15 +691,15 @@ require_once __DIR__ . '/admin_helpers.php';
 <span>Pet Name <span class="text-primary">*</span></span>
 <span class="text-secondary font-label-sm text-label-sm">Display Title</span>
 </label>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" placeholder="e.g. Bella" type="text" value="Bella"/>
+<input name="pet_name" id="field_pet_name" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" placeholder="e.g. Bella" type="text" value="<?= htmlspecialchars($curName) ?>" required/>
 </div>
 <!-- Category / Species -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Category / Species <span class="text-primary">*</span></label>
-<select class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors cursor-pointer">
-<option selected="" value="cats">Cats &amp; Felines</option>
-<option value="dogs">Dogs &amp; Canines</option>
-<option value="small_animals">Small Animals &amp; Exotics</option>
+<select name="type" id="field_type" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors cursor-pointer">
+<option value="Cat" <?= (strcasecmp($curType, 'Cat') === 0 || strcasecmp($curType, 'cats') === 0) ? 'selected' : '' ?>>Cats &amp; Felines</option>
+<option value="Dog" <?= (strcasecmp($curType, 'Dog') === 0 || strcasecmp($curType, 'dogs') === 0) ? 'selected' : '' ?>>Dogs &amp; Canines</option>
+<option value="Other" <?= (!in_array(strtolower($curType), ['cat', 'cats', 'dog', 'dogs'], true)) ? 'selected' : '' ?>>Small Animals &amp; Exotics</option>
 </select>
 </div>
 <!-- Adoption Fee -->
@@ -284,18 +710,18 @@ require_once __DIR__ . '/admin_helpers.php';
 </label>
 <div class="relative flex items-center">
 <span class="absolute left-3 font-code-num text-code-num text-secondary font-semibold">₱</span>
-<input class="w-full h-[34px] pl-8 pr-2.5 rounded bg-surface-container-low border border-outline-variant font-code-num text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" step="0.01" type="number" value="150.00"/>
+<input name="fee" id="field_fee" class="w-full h-[34px] pl-8 pr-2.5 rounded bg-surface-container-low border border-outline-variant font-code-num text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" step="0.01" type="number" value="<?= htmlspecialchars($curFeeNum) ?>"/>
 </div>
 </div>
 <!-- Listing Status -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Listing Status <span class="text-primary">*</span></label>
-<select class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors cursor-pointer">
-<option selected="" value="available">Available for Adoption</option>
-<option value="pending">Pending Application Screening</option>
-<option value="draft">Internal Draft Only</option>
-<option value="foster">Foster Placement</option>
-<option value="adopted">Adopted (Archived)</option>
+<select name="status" id="field_status" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors cursor-pointer">
+<option value="available" <?= $curStatus === 'available' ? 'selected' : '' ?>>Available for Adoption</option>
+<option value="pending" <?= $curStatus === 'pending' ? 'selected' : '' ?>>Pending Application Screening</option>
+<option value="draft" <?= $curStatus === 'draft' ? 'selected' : '' ?>>Internal Draft Only</option>
+<option value="foster" <?= $curStatus === 'foster' ? 'selected' : '' ?>>Foster Placement</option>
+<option value="adopted" <?= $curStatus === 'adopted' ? 'selected' : '' ?>>Adopted (Archived)</option>
 </select>
 </div>
 <!-- Location / Shelter Branch -->
@@ -303,16 +729,16 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-md text-label-md text-on-surface font-medium">Location / Shelter Branch Facility <span class="text-primary">*</span></label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">location_on</span>
-<input class="w-full h-[34px] pl-9 pr-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" type="text" value="Austin, TX - Central Shelter Branch APR-8812"/>
+<input name="location" id="field_location" class="w-full h-[34px] pl-9 pr-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" type="text" value="<?= htmlspecialchars($curLocation) ?>"/>
 </div>
 </div>
 <!-- Summary Tagline -->
 <div class="md:col-span-2 flex flex-col gap-1.5">
 <div class="flex items-center justify-between">
 <label class="font-label-md text-label-md text-on-surface font-medium">Public Summary Tagline <span class="text-primary">*</span></label>
-<span class="font-code-num text-code-num text-secondary">109 / 150 chars</span>
+<span class="font-code-num text-code-num text-secondary">Dossier Highlights</span>
 </div>
-<textarea class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors resize-none" rows="2">Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in.</textarea>
+<textarea name="tagline" id="field_tagline" class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors resize-none" rows="2"><?= htmlspecialchars($curTagline) ?></textarea>
 </div>
 </div>
 </section>
@@ -329,33 +755,34 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- Breed -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Primary Breed <span class="text-primary">*</span></label>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" type="text" value="Domestic Short Hair Mix"/>
+<input name="breed" id="field_breed" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" type="text" value="<?= htmlspecialchars($curBreed) ?>"/>
 </div>
 <!-- Age Group -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Age Stage &amp; Details <span class="text-primary">*</span></label>
 <div class="grid grid-cols-2 gap-1.5">
-<select class="h-[34px] px-2 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
-<option selected="">Kitten (&lt;1 yr)</option>
-<option>Young (1-3 yrs)</option>
-<option>Adult (3-8 yrs)</option>
-<option>Senior (8+ yrs)</option>
+<select name="age" id="field_age" class="h-[34px] px-2 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
+<option value="Kitten (<1 yr)" <?= (str_contains($curAge, 'Kitten') || str_contains($curAge, '<1')) ? 'selected' : '' ?>>Kitten (&lt;1 yr)</option>
+<option value="Puppy (<1 yr)" <?= str_contains($curAge, 'Puppy') ? 'selected' : '' ?>>Puppy (&lt;1 yr)</option>
+<option value="Young (1-3 yrs)" <?= str_contains($curAge, 'Young') ? 'selected' : '' ?>>Young (1-3 yrs)</option>
+<option value="Adult (3-8 yrs)" <?= str_contains($curAge, 'Adult') ? 'selected' : '' ?>>Adult (3-8 yrs)</option>
+<option value="Senior (8+ yrs)" <?= str_contains($curAge, 'Senior') ? 'selected' : '' ?>>Senior (8+ yrs)</option>
 </select>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="6 months"/>
+<input name="age_details" id="field_age_details" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="<?= htmlspecialchars($curAgeDetails) ?>"/>
 </div>
 </div>
 <!-- Gender -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Gender <span class="text-primary">*</span></label>
 <div class="h-[34px] flex items-center bg-surface-container-low border border-outline-variant rounded p-1">
-<label class="flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer bg-surface-container-lowest border border-outline-variant shadow-xs text-on-surface font-label-sm text-label-sm font-semibold">
-<input checked="" class="hidden" name="gender" type="radio" value="female"/>
+<label id="lbl_gender_female" class="flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer <?= strcasecmp($curGender, 'Female') === 0 ? 'bg-surface-container-lowest border border-outline-variant shadow-xs text-on-surface' : 'text-secondary hover:text-on-surface' ?> font-label-sm text-label-sm font-semibold">
+<input name="gender" type="radio" value="Female" class="hidden" <?= strcasecmp($curGender, 'Female') === 0 ? 'checked' : '' ?> onchange="updateGenderUi()"/>
 <span class="material-symbols-outlined text-[16px] text-primary">female</span>
 <span>Female</span>
 </label>
-<label class="flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer text-secondary hover:text-on-surface font-label-sm text-label-sm font-semibold">
-<input class="hidden" name="gender" type="radio" value="male"/>
-<span class="material-symbols-outlined text-[16px]">male</span>
+<label id="lbl_gender_male" class="flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer <?= strcasecmp($curGender, 'Male') === 0 ? 'bg-surface-container-lowest border border-outline-variant shadow-xs text-on-surface' : 'text-secondary hover:text-on-surface' ?> font-label-sm text-label-sm font-semibold">
+<input name="gender" type="radio" value="Male" class="hidden" <?= strcasecmp($curGender, 'Male') === 0 ? 'checked' : '' ?> onchange="updateGenderUi()"/>
+<span class="material-symbols-outlined text-[16px] text-blue-600">male</span>
 <span>Male</span>
 </label>
 </div>
@@ -363,25 +790,25 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- Coat Length -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Coat Length</label>
-<select class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
-<option selected="">Short Coat</option>
-<option>Medium Coat</option>
-<option>Long &amp; Fluffy</option>
-<option>Hairless</option>
+<select name="coat" id="field_coat" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
+<option value="Short Coat" <?= (strcasecmp($curCoat, 'Short Coat') === 0 || str_contains(strtolower($curCoat), 'short')) ? 'selected' : '' ?>>Short Coat</option>
+<option value="Medium Coat" <?= str_contains(strtolower($curCoat), 'medium') ? 'selected' : '' ?>>Medium Coat</option>
+<option value="Long &amp; Fluffy" <?= str_contains(strtolower($curCoat), 'long') ? 'selected' : '' ?>>Long &amp; Fluffy</option>
+<option value="Hairless" <?= str_contains(strtolower($curCoat), 'hairless') ? 'selected' : '' ?>>Hairless</option>
 </select>
 </div>
 <!-- Size / Weight -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Size &amp; Body Weight</label>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="Medium (9 lbs)"/>
+<input name="size" id="field_size" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="<?= htmlspecialchars($curSize) ?>"/>
 </div>
 <!-- Vaccination Status -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface font-medium">Vaccination Status</label>
-<select class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
-<option selected="">Up to date (Fully Core)</option>
-<option>Partial / Booster Required</option>
-<option>Pending Intake Check</option>
+<select name="vaccinated" id="field_vaccinated" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
+<option value="Up to date (Fully Core)" <?= (str_contains(strtolower($curVaccinated), 'core') || str_contains(strtolower($curVaccinated), 'up to date')) ? 'selected' : '' ?>>Up to date (Fully Core)</option>
+<option value="Partial / Booster Required" <?= (str_contains(strtolower($curVaccinated), 'partial') || str_contains(strtolower($curVaccinated), 'booster')) ? 'selected' : '' ?>>Partial / Booster Required</option>
+<option value="Pending Intake Check" <?= str_contains(strtolower($curVaccinated), 'pending') ? 'selected' : '' ?>>Pending Intake Check</option>
 </select>
 </div>
 </div>
@@ -390,44 +817,47 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Operational Medical Toggles &amp; Microchip Registry</span>
 <div class="grid grid-cols-1 md:grid-cols-3 gap-space-md">
 <!-- House Trained Toggle -->
-<label class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer">
+<div onclick="toggleCareSwitch('house_trained')" class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer select-none">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold">House Trained</span>
-<span class="font-label-sm text-label-sm text-secondary">Litterbox certified</span>
+<span class="font-label-sm text-label-sm text-secondary" id="desc_house_trained"><?= htmlspecialchars($curHouseTrained) ?></span>
 </div>
-<div class="w-10 h-5 rounded-full bg-primary flex items-center p-0.5 justify-end">
+<input type="hidden" name="house_trained" id="field_house_trained" value="<?= htmlspecialchars($curHouseTrained) ?>"/>
+<div id="switch_house_trained" class="w-10 h-5 rounded-full <?= (stripos($curHouseTrained, 'yes') !== false || stripos($curHouseTrained, 'on') !== false) ? 'bg-primary justify-end' : 'bg-gray-300 justify-start' ?> flex items-center p-0.5 transition-all">
 <div class="w-4 h-4 rounded-full bg-on-primary shadow-sm"></div>
 </div>
-</label>
+</div>
 <!-- Spayed / Neutered Toggle -->
-<label class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer">
+<div onclick="toggleCareSwitch('spayed')" class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer select-none">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold">Spayed / Neutered</span>
-<span class="font-label-sm text-label-sm text-secondary">Surgical record verified</span>
+<span class="font-label-sm text-label-sm text-secondary" id="desc_spayed"><?= htmlspecialchars($curSpayed) ?></span>
 </div>
-<div class="w-10 h-5 rounded-full bg-primary flex items-center p-0.5 justify-end">
+<input type="hidden" name="spayed" id="field_spayed" value="<?= htmlspecialchars($curSpayed) ?>"/>
+<div id="switch_spayed" class="w-10 h-5 rounded-full <?= (stripos($curSpayed, 'yes') !== false || stripos($curSpayed, 'on') !== false) ? 'bg-primary justify-end' : 'bg-gray-300 justify-start' ?> flex items-center p-0.5 transition-all">
 <div class="w-4 h-4 rounded-full bg-on-primary shadow-sm"></div>
 </div>
-</label>
+</div>
 <!-- Microchipped Toggle -->
-<label class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer">
+<div onclick="toggleCareSwitch('microchipped')" class="flex items-center justify-between p-space-sm bg-surface-container-lowest border border-outline-variant rounded cursor-pointer select-none">
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold">Microchipped</span>
-<span class="font-label-sm text-label-sm text-secondary">RFID scan confirmed</span>
+<span class="font-label-sm text-label-sm text-secondary" id="desc_microchipped"><?= htmlspecialchars($curMicrochipped) ?></span>
 </div>
-<div class="w-10 h-5 rounded-full bg-primary flex items-center p-0.5 justify-end">
+<input type="hidden" name="microchipped" id="field_microchipped" value="<?= htmlspecialchars($curMicrochipped) ?>"/>
+<div id="switch_microchipped" class="w-10 h-5 rounded-full <?= (stripos($curMicrochipped, 'yes') !== false || stripos($curMicrochipped, 'on') !== false) ? 'bg-primary justify-end' : 'bg-gray-300 justify-start' ?> flex items-center p-0.5 transition-all">
 <div class="w-4 h-4 rounded-full bg-on-primary shadow-sm"></div>
 </div>
-</label>
+</div>
 </div>
 <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs">
 <div class="flex flex-col gap-1">
 <label class="font-label-sm text-label-sm text-secondary font-medium">Microchip ID (ISO 11784/11785)</label>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-lowest border border-outline-variant font-code-num text-code-num text-on-surface focus:outline-none" type="text" value="#MC-985141002384192"/>
+<input name="microchip_id" id="field_microchip_id" class="h-[34px] px-2.5 rounded bg-surface-container-lowest border border-outline-variant font-code-num text-code-num text-on-surface focus:outline-none" type="text" value="<?= htmlspecialchars($curMicrochipId) ?>"/>
 </div>
 <div class="flex flex-col gap-1">
 <label class="font-label-sm text-label-sm text-secondary font-medium">General Health Status Tag</label>
-<input class="h-[34px] px-2.5 rounded bg-surface-container-lowest border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="Excellent - Cleared for immediate rehoming"/>
+<input name="health_status" id="field_health_status" class="h-[34px] px-2.5 rounded bg-surface-container-lowest border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="<?= htmlspecialchars($curHealthStatus) ?>"/>
 </div>
 </div>
 </div>
@@ -439,31 +869,34 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-code-num text-code-num text-primary font-bold bg-primary-fixed px-2 py-0.5 rounded">03</span>
 <h2 class="font-headline-md text-headline-md text-on-surface font-bold">Health Verifications &amp; Trust Badges</h2>
 </div>
-<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">Public Trust Protocol</span>
+<div class="flex items-center gap-2">
+  <span id="badge_status_msg" class="font-label-sm text-[12px] text-emerald-600 font-semibold hidden"></span>
+  <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">Public Trust Protocol</span>
+</div>
 </div>
 <!-- Verification Checklist -->
 <div class="grid grid-cols-1 md:grid-cols-3 gap-space-md">
-<div class="p-space-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-space-xs">
+<label class="p-space-md rounded bg-surface-container-low border border-outline-variant hover:border-primary/50 hover:bg-surface-container transition-colors flex flex-col gap-space-xs cursor-pointer select-none">
 <div class="flex items-center gap-2">
-<input checked="" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox"/>
+<input name="badge_vaccinated" id="badge_vaccinated" value="1" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox" <?= $badgeVaccinated ? 'checked' : '' ?> onchange="onBadgeToggle()"/>
 <span class="font-label-md text-label-md font-semibold text-on-surface">Fully Vaccinated</span>
 </div>
 <p class="font-body-sm text-body-sm text-secondary">Core FVRCP and Rabies certificates uploaded &amp; stamped by vet team.</p>
-</div>
-<div class="p-space-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-space-xs">
+</label>
+<label class="p-space-md rounded bg-surface-container-low border border-outline-variant hover:border-primary/50 hover:bg-surface-container transition-colors flex flex-col gap-space-xs cursor-pointer select-none">
 <div class="flex items-center gap-2">
-<input checked="" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox"/>
+<input name="badge_fiv_felv" id="badge_fiv_felv" value="1" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox" <?= $badgeFivFelv ? 'checked' : '' ?> onchange="onBadgeToggle()"/>
 <span class="font-label-md text-label-md font-semibold text-on-surface">Negative for FIV/FeLV</span>
 </div>
 <p class="font-body-sm text-body-sm text-secondary">Triple-antigen ELISA test confirmed negative on intake panel.</p>
-</div>
-<div class="p-space-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-space-xs">
+</label>
+<label class="p-space-md rounded bg-surface-container-low border border-outline-variant hover:border-primary/50 hover:bg-surface-container transition-colors flex flex-col gap-space-xs cursor-pointer select-none">
 <div class="flex items-center gap-2">
-<input checked="" class="w-4 h-4 rounded accent-primary cursor-not-allowed opacity-80" disabled="" type="checkbox"/>
+<input name="badge_verified_shelter" id="badge_verified_shelter" value="1" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox" <?= $badgeVerifiedShelter ? 'checked' : '' ?> onchange="onBadgeToggle()"/>
 <span class="font-label-md text-label-md font-semibold text-on-surface">Verified Shelter Profile</span>
 </div>
 <p class="font-body-sm text-body-sm text-secondary">Directly linked to Austin Paws Rescue state non-profit credentials.</p>
-</div>
+</label>
 </div>
 <!-- Medical Notes -->
 <div class="flex flex-col gap-1.5">
@@ -481,52 +914,55 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">Adopter Engagement</span>
 </div>
 <!-- Tag Selection -->
-<div class="flex flex-col gap-2">
-<label class="font-label-md text-label-md text-on-surface font-medium">Personality Descriptor Chips</label>
-<div class="flex flex-wrap gap-2">
-<!-- Active Selected Chips -->
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Playful</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Affectionate</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Curious</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Gentle</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Calm</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium">
-<span>Social</span>
-<button class="material-symbols-outlined text-[14px] hover:text-on-surface" type="button">close</button>
-</span>
-<!-- Available Unselected Chips -->
-<button class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface font-label-md text-label-md transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">add</span>
-<span>Energetic</span>
-</button>
-<button class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface font-label-md text-label-md transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">add</span>
-<span>Independent</span>
-</button>
-<button class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface font-label-md text-label-md transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">add</span>
-<span>Vocal</span>
-</button>
-</div>
+<div class="flex flex-col gap-3">
+  <div class="flex items-center justify-between">
+    <label class="font-label-md text-label-md text-on-surface font-medium">Personality Descriptor Chips</label>
+    <div class="flex items-center gap-2">
+      <span id="trait_status_badge" class="font-label-sm text-[12px] text-emerald-600 font-semibold hidden"></span>
+      <button type="button" onclick="saveTraitsAsync()" class="text-[12px] text-primary hover:underline font-semibold flex items-center gap-1 cursor-pointer transition-colors" title="Instantly save trait changes for this pet">
+        <span class="material-symbols-outlined text-[15px]">sync</span>
+        <span>Quick Save Traits</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Hidden form input storing comma-separated traits -->
+  <input type="hidden" name="traits" id="field_traits" value="<?= htmlspecialchars($curTraits) ?>"/>
+
+  <!-- Active Selected Chips Container -->
+  <div class="flex flex-col gap-1.5">
+    <div class="flex items-center justify-between text-secondary font-label-sm text-[11px] uppercase tracking-wider font-semibold">
+      <span>Active Selected Traits (Click &times; to remove):</span>
+      <span id="active_traits_count" class="font-code-num text-primary font-bold">0 active</span>
+    </div>
+    <div id="active_traits_container" class="flex flex-wrap items-center gap-2 min-h-[38px] p-2 rounded-lg bg-surface-container-low/50 border border-outline-variant">
+      <!-- Injected by JavaScript -->
+    </div>
+  </div>
+
+  <!-- Available Unselected Chips -->
+  <div class="flex flex-col gap-1.5">
+    <span class="text-secondary font-label-sm text-[11px] uppercase tracking-wider font-semibold">Available Suggestions (Click + to add):</span>
+    <div id="available_traits_container" class="flex flex-wrap items-center gap-2">
+      <!-- Injected by JavaScript -->
+    </div>
+  </div>
+
+  <!-- Custom Trait Input & Button -->
+  <div class="flex items-center gap-2 pt-1">
+    <div class="relative flex items-center flex-1 max-w-xs">
+      <span class="material-symbols-outlined absolute left-2.5 text-[16px] text-secondary">label</span>
+      <input type="text" id="custom_trait_input" placeholder="Type custom trait and press Enter..." class="h-[32px] pl-8 pr-2.5 w-full rounded bg-surface-container-low border border-outline-variant font-body-sm text-xs text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomTrait();}">
+    </div>
+    <button type="button" onclick="addCustomTrait()" class="h-[32px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant hover:border-primary text-secondary hover:text-primary font-label-sm text-xs font-semibold flex items-center gap-1 transition-colors shadow-2xs cursor-pointer">
+      <span class="material-symbols-outlined text-[15px]">add</span>
+      <span>Add Trait</span>
+    </button>
+  </div>
 </div>
 <!-- Rich Text Bio Editor Simulator -->
 <div class="flex flex-col gap-1.5">
-<label class="font-label-md text-label-md text-on-surface font-medium">Meet Bella (Detailed Dossier Story)</label>
+<label class="font-label-md text-label-md text-on-surface font-medium">Meet <span id="label_bio_name"><?= htmlspecialchars($curName) ?></span> (Detailed Dossier Story)</label>
 <div class="rounded border border-outline-variant bg-surface-container-low overflow-hidden">
 <!-- Toolbar -->
 <div class="h-9 px-3 bg-surface-container-lowest border-b border-outline-variant flex items-center gap-space-xs text-secondary">
@@ -541,7 +977,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">link</span></button>
 </div>
 <!-- Text area content -->
-<textarea class="w-full p-3 bg-surface-container-low font-body-sm text-body-sm text-on-surface focus:outline-none focus:bg-surface-container-lowest transition-colors leading-relaxed" rows="4">Bella is a ray of sunshine in cat form. She arrived at our rescue a few months ago after her previous owner had to move abroad, and she hasn't stopped stealing hearts since. She is a true social butterfly who loves to be in the same room as her humans, supervising daily chores or snoozing quietly on a sunny rug nearby.</textarea>
+<textarea name="bio" id="field_bio" class="w-full p-3 bg-surface-container-low font-body-sm text-body-sm text-on-surface focus:outline-none focus:bg-surface-container-lowest transition-colors leading-relaxed" rows="4"><?= htmlspecialchars($curBio) ?></textarea>
 </div>
 </div>
 <!-- Suitability & Lifestyle Matching -->
@@ -559,77 +995,63 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">High Resolution Media</span>
 </div>
+
+<!-- Hidden File Inputs for Interactive Uploads -->
+<input type="file" id="heroPhotoInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="handleHeroUpload(this)"/>
+<input type="file" id="slotPhotoInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="handleSlotUpload(this)"/>
+<input type="hidden" name="photo" id="field_photo" value="<?= htmlspecialchars($curPhoto) ?>"/>
+<input type="hidden" name="gallery_photos" id="field_gallery_photos" value="<?= htmlspecialchars(json_encode($curGallery)) ?>"/>
+
 <!-- Featured Main Image Uploader -->
 <div class="flex flex-col gap-2">
-<label class="font-label-md text-label-md text-on-surface font-semibold">Featured Main Hero Image (Catalog Card Cover)</label>
-<div class="bg-surface-container-low border border-outline-variant p-space-md rounded-lg flex flex-col md:flex-row items-center gap-space-md">
-<div class="w-32 h-32 rounded-lg overflow-hidden shrink-0 shadow-xs relative group bg-[#EAEAEA] border border-outline-variant">
-<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella Hero" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-<div class="absolute inset-0 bg-[#1F1F1F]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-<span class="material-symbols-outlined text-on-primary text-[24px]">visibility</span>
+  <div class="flex items-center justify-between">
+    <label class="font-label-md text-label-md text-on-surface font-semibold">Featured Main Hero Image (Catalog Card Cover)</label>
+    <span id="hero_upload_status" class="font-label-sm text-[12px] text-emerald-600 font-semibold hidden"></span>
+  </div>
+  <div class="bg-surface-container-low border border-outline-variant p-space-md rounded-lg flex flex-col md:flex-row items-center gap-space-md">
+    <div class="w-32 h-32 rounded-lg overflow-hidden shrink-0 shadow-xs relative group bg-[#EAEAEA] border border-outline-variant">
+      <img id="hero_image_display" src="<?= htmlspecialchars(resolve_admin_img_src($curPhoto)) ?>" alt="<?= htmlspecialchars($curName) ?> Hero" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+      <div class="absolute inset-0 bg-[#1F1F1F]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+        <button type="button" onclick="document.getElementById('heroPhotoInput').click()" class="text-white hover:text-primary transition-colors flex items-center gap-1 text-xs font-semibold">
+          <span class="material-symbols-outlined text-[22px]">edit</span>
+        </button>
+      </div>
+    </div>
+    <div class="flex flex-col gap-1 flex-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="hero_filename" class="font-body-md text-body-md font-semibold text-on-surface"><?= htmlspecialchars($heroBasename) ?></span>
+        <span id="hero_filesize" class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FFE1DD] text-primary font-code-num"><?= $heroSizeFormatted ?></span>
+        <span id="hero_dimensions" class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#F7E9D7] text-[#1F1F1F] font-code-num"><?= $heroDimFormatted ?></span>
+      </div>
+      <p class="font-body-sm text-body-sm text-secondary">
+        This image serves as the primary preview thumbnail across the marketplace, shelter catalog, and social cards.
+      </p>
+      <div class="flex items-center gap-space-sm pt-2">
+        <button onclick="document.getElementById('heroPhotoInput').click()" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low hover:border-primary text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
+          <span class="material-symbols-outlined text-[16px] text-primary">autorenew</span>
+          <span>Replace Photo</span>
+        </button>
+        <button onclick="alert('Photo Frame: Resolution locked to high-definition responsive aspect ratio.');" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
+          <span class="material-symbols-outlined text-[16px]">crop</span>
+          <span>Crop &amp; Frame</span>
+        </button>
+      </div>
+    </div>
+  </div>
 </div>
-</div>
-<div class="flex flex-col gap-1 flex-1">
-<div class="flex items-center gap-2">
-<span class="font-body-md text-body-md font-semibold text-on-surface">bella-hero-portrait.jpg</span>
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FFE1DD] text-primary font-code-num">2.4 MB</span>
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#F7E9D7] text-[#1F1F1F] font-code-num">1920 × 1280px</span>
-</div>
-<p class="font-body-sm text-body-sm text-secondary">
-                      This image serves as the primary preview thumbnail across the marketplace, shelter catalog, and social cards.
-                    </p>
-<div class="flex items-center gap-space-sm pt-2">
-<input type="file" id="petPhotoInput" class="hidden" accept="image/*" onchange="if(this.files[0]) alert('Selected image: ' + this.files[0].name);"/>
-<button onclick="document.getElementById('petPhotoInput').click()" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
-<span class="material-symbols-outlined text-[16px]">autorenew</span>
-<span>Replace Photo</span>
-</button>
-<button onclick="alert('Photo Crop &amp; Alignment Tool: Dimensions locked to 1920x1280px standard aspect ratio.');" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs" type="button">
-<span class="material-symbols-outlined text-[16px]">crop</span>
-<span>Crop &amp; Frame</span>
-</button>
-</div>
-</div>
-</div>
-</div>
+
 <!-- Gallery Thumbnails (Up to 4 Extra Photos) -->
 <div class="flex flex-col gap-2">
-<div class="flex items-center justify-between">
-<label class="font-label-md text-label-md text-on-surface font-semibold">Additional Dossier Media (3 of 4 slots filled)</label>
-<span class="font-label-sm text-label-sm text-secondary">JPG, PNG or WEBP up to 5MB</span>
-</div>
-<div class="grid grid-cols-2 sm:grid-cols-4 gap-space-md">
-<!-- Thumbnail 1 -->
-<div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<img src="../photos/images/pet/bella (3).jpg" alt="Photo 1" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-<button onclick="if(confirm('Remove Photo 1?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">close</span>
-</button>
-<div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 1</div>
-</div>
-<!-- Thumbnail 2 -->
-<div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<img src="../photos/BROWSE PAGE/BELLA.jpg" alt="Photo 2" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/pet/bella (3).jpg'"/>
-<button onclick="if(confirm('Remove Photo 2?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">close</span>
-</button>
-<div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 2</div>
-</div>
-<!-- Thumbnail 3 -->
-<div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-<img src="../photos/images/polly (2).jpg" alt="Photo 3" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
-<button onclick="if(confirm('Remove Photo 3?')) this.parentElement.remove();" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors" type="button">
-<span class="material-symbols-outlined text-[14px]">close</span>
-</button>
-<div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo 3</div>
-</div>
-<!-- Add Slot 4 -->
-<div onclick="document.getElementById('petPhotoInput').click()" class="rounded-lg aspect-square bg-surface-container-low border border-dashed border-outline hover:bg-surface-container-lowest transition-colors flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer">
-<span class="material-symbols-outlined text-[24px] text-primary">add_photo_alternate</span>
-<span class="font-label-sm text-label-sm font-semibold text-on-surface">Add Photo</span>
-<span class="font-code-num text-[10px] text-secondary">Slot 4 of 4</span>
-</div>
-</div>
+  <div class="flex items-center justify-between">
+    <label class="font-label-md text-label-md text-on-surface font-semibold">Additional Dossier Media (<span id="gallery_count_label"><?= count($curGallery) ?></span> of 4 slots filled)</label>
+    <div class="flex items-center gap-2">
+      <span id="gallery_status_msg" class="font-label-sm text-[12px] text-emerald-600 font-semibold hidden"></span>
+      <span class="font-label-sm text-label-sm text-secondary">JPG, PNG or WEBP up to 5MB</span>
+    </div>
+  </div>
+  <div id="gallery_slots_container" class="grid grid-cols-2 sm:grid-cols-4 gap-space-md">
+    <!-- Rendered dynamically by JavaScript -->
+  </div>
 </div>
 </section>
 </div>
@@ -648,44 +1070,42 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="rounded-xl overflow-hidden bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col">
 <!-- Card Image Preview -->
 <div class="relative aspect-4/3 w-full bg-[#EAEAEA] overflow-hidden">
-<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+<img id="card_preview_img" src="<?= get_admin_pet_image($curName) ?>" alt="<?= htmlspecialchars($curName) ?> Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
 <div class="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1F1F1F]/80 text-on-primary backdrop-blur-xs font-label-sm text-label-sm font-semibold">
 <div class="w-2 h-2 rounded-full bg-[#4CAF50]"></div>
-<span>Available</span>
+<span id="card_preview_status"><?= ucfirst($curStatus) ?></span>
 </div>
 <div class="absolute top-3 right-3 w-8 h-8 rounded-full bg-[#1F1F1F]/70 text-on-primary flex items-center justify-center">
 <span class="material-symbols-outlined text-[18px]">favorite</span>
 </div>
-<div class="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-primary text-on-primary font-code-num text-code-num font-bold">
-                    ₱150.00
-                  </div>
+<div id="card_preview_fee" class="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-primary text-on-primary font-code-num text-code-num font-bold">
+    ₱<?= htmlspecialchars($curFeeNum) ?>
+  </div>
 </div>
 <!-- Card Content Body -->
 <div class="p-space-md flex flex-col gap-2">
 <div class="flex items-baseline justify-between">
-<span class="font-headline-md text-headline-md font-bold text-on-surface">Bella</span>
-<span class="font-code-num text-code-num text-secondary">Kitten (&lt;1 yr)</span>
+<span id="card_preview_name" class="font-headline-md text-headline-md font-bold text-on-surface"><?= htmlspecialchars($curName) ?></span>
+<span id="card_preview_age" class="font-code-num text-code-num text-secondary"><?= htmlspecialchars($curAge) ?></span>
 </div>
 <div class="flex items-center gap-1 text-secondary font-body-sm text-body-sm">
 <span class="material-symbols-outlined text-[16px] text-primary">pets</span>
-<span>Domestic Short Hair Mix • Female</span>
+<span id="card_preview_breed_gender"><?= htmlspecialchars($curBreed . ' • ' . $curGender) ?></span>
 </div>
 <div class="flex items-center gap-1 text-secondary font-label-sm text-label-sm">
 <span class="material-symbols-outlined text-[14px]">location_on</span>
-<span>Austin, TX (Central Shelter APR-8812)</span>
+<span id="card_preview_loc"><?= htmlspecialchars($curLocation) ?></span>
 </div>
 <!-- Chips in preview -->
-<div class="flex items-center gap-1.5 pt-1">
-<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[#FFE1DD] text-primary">Playful</span>
-<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[#FFE1DD] text-primary">Affectionate</span>
-<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container-low border border-outline-variant text-secondary">+4 more</span>
+<div id="card_preview_traits" class="flex flex-wrap items-center gap-1.5 pt-1">
+  <!-- Dynamic preview tags synced by JavaScript -->
 </div>
 <div class="pt-2 border-t border-outline-variant flex items-center justify-between text-secondary font-label-sm text-label-sm">
 <div class="flex items-center gap-1">
 <span class="material-symbols-outlined text-[14px] text-primary">verified_user</span>
 <span>Verified Shelter</span>
 </div>
-<span class="text-primary font-semibold">View Dossier →</span>
+<a id="card_preview_link" href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="text-primary font-semibold hover:underline">View Public Profile →</a>
 </div>
 </div>
 </div>
@@ -719,7 +1139,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-[16px] text-primary">check_circle</span>
 <span>Vaccine Badges Stamped</span>
 </div>
-<span class="font-code-num text-[11px]">100%</span>
+<span class="font-code-num text-[11px]" id="preview_badges_pct">100%</span>
 </div>
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-1.5">
@@ -784,7 +1204,520 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 </div>
+</form>
 </div>
 </main>
 </div>
+<script>
+function updateGenderUi() {
+  const femaleRadio = document.querySelector('input[name="gender"][value="Female"]');
+  const lblFemale = document.getElementById('lbl_gender_female');
+  const lblMale = document.getElementById('lbl_gender_male');
+  if (femaleRadio && femaleRadio.checked) {
+    if (lblFemale) lblFemale.className = 'flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer bg-surface-container-lowest border border-outline-variant shadow-xs text-on-surface font-label-sm text-label-sm font-semibold';
+    if (lblMale) lblMale.className = 'flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer text-secondary hover:text-on-surface font-label-sm text-label-sm font-semibold';
+  } else {
+    if (lblMale) lblMale.className = 'flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer bg-surface-container-lowest border border-outline-variant shadow-xs text-on-surface font-label-sm text-label-sm font-semibold';
+    if (lblFemale) lblFemale.className = 'flex-1 flex items-center justify-center gap-1.5 h-full rounded cursor-pointer text-secondary hover:text-on-surface font-label-sm text-label-sm font-semibold';
+  }
+  syncPreview();
+}
+
+function toggleCareSwitch(type) {
+  const input = document.getElementById('field_' + type);
+  const sw = document.getElementById('switch_' + type);
+  const desc = document.getElementById('desc_' + type);
+  if (!input || !sw) return;
+
+  const currentVal = input.value;
+  const isOn = currentVal.toLowerCase().includes('yes') || currentVal.toLowerCase().includes('on');
+
+  if (isOn) {
+    input.value = 'No';
+    sw.className = 'w-10 h-5 rounded-full bg-gray-300 justify-start flex items-center p-0.5 transition-all';
+    if (desc) desc.textContent = 'Not certified / pending';
+  } else {
+    if (type === 'house_trained') input.value = 'Yes (Litterbox certified)';
+    else if (type === 'spayed') input.value = 'Yes (Surgical record verified)';
+    else if (type === 'microchipped') input.value = 'Yes (RFID scan confirmed)';
+    sw.className = 'w-10 h-5 rounded-full bg-primary justify-end flex items-center p-0.5 transition-all';
+    if (desc) desc.textContent = input.value;
+  }
+}
+
+// Personality Descriptor Chips Interactive State Management
+let currentTraits = [];
+const defaultTraitPool = [
+  'Playful', 'Affectionate', 'Curious', 'Gentle', 'Calm', 'Social',
+  'Energetic', 'Independent', 'Vocal', 'Loyal', 'Friendly', 'Smart',
+  'Quiet', 'Loving', 'Alert', 'Brave', 'Cuddly', 'Protective',
+  'Trainable', 'Docile', 'Sweet', 'Eager', 'Clean', 'Active', 'Melodic'
+];
+
+function initTraitChips() {
+  const hiddenInput = document.getElementById('field_traits');
+  const initialStr = hiddenInput ? hiddenInput.value : '';
+  if (initialStr.trim() !== '') {
+    currentTraits = initialStr.split(',')
+      .map(t => t.trim())
+      .filter(t => t.length > 0);
+  } else {
+    currentTraits = [];
+  }
+  renderTraitChips();
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function renderTraitChips() {
+  const activeContainer = document.getElementById('active_traits_container');
+  const availableContainer = document.getElementById('available_traits_container');
+  const hiddenInput = document.getElementById('field_traits');
+  const activeCountEl = document.getElementById('active_traits_count');
+
+  if (!activeContainer || !availableContainer) return;
+
+  // Update hidden input
+  if (hiddenInput) {
+    hiddenInput.value = currentTraits.join(', ');
+  }
+
+  // Update active count
+  if (activeCountEl) {
+    activeCountEl.textContent = currentTraits.length + (currentTraits.length === 1 ? ' active trait' : ' active traits');
+  }
+
+  // Render Active Selected Chips
+  if (currentTraits.length === 0) {
+    activeContainer.innerHTML = '<span class="text-xs text-secondary italic">No active traits selected. Click any suggested trait below or add a custom one.</span>';
+  } else {
+    activeContainer.innerHTML = currentTraits.map(trait => {
+      const safeTrait = escapeHtml(trait);
+      const safeJs = trait.replace(/'/g, "\\'");
+      return `
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium shadow-2xs group transition-all">
+          <span>${safeTrait}</span>
+          <button type="button" class="material-symbols-outlined text-[14px] text-primary/70 hover:text-[#ba1a1a] cursor-pointer transition-colors" onclick="removeTraitChip('${safeJs}')" title="Remove ${safeTrait}">close</button>
+        </span>
+      `;
+    }).join('');
+  }
+
+  // Render Available Unselected Suggestions
+  const availablePool = defaultTraitPool.filter(trait => {
+    return !currentTraits.some(t => t.toLowerCase() === trait.toLowerCase());
+  });
+
+  if (availablePool.length === 0) {
+    availableContainer.innerHTML = '<span class="text-xs text-secondary italic">All library suggestions are currently active!</span>';
+  } else {
+    availableContainer.innerHTML = availablePool.map(trait => {
+      const safeTrait = escapeHtml(trait);
+      const safeJs = trait.replace(/'/g, "\\'");
+      return `
+        <button type="button" class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container font-label-md text-label-md transition-colors cursor-pointer" onclick="addTraitChip('${safeJs}')" title="Add ${safeTrait}">
+          <span class="material-symbols-outlined text-[14px]">add</span>
+          <span>${safeTrait}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  // Synchronize Preview Card Chips
+  syncPreviewTraits();
+}
+
+function addTraitChip(trait) {
+  const clean = trait.trim();
+  if (clean === '') return;
+  if (!currentTraits.some(t => t.toLowerCase() === clean.toLowerCase())) {
+    currentTraits.push(clean);
+    renderTraitChips();
+  }
+}
+
+function removeTraitChip(trait) {
+  currentTraits = currentTraits.filter(t => t.toLowerCase() !== trait.toLowerCase());
+  renderTraitChips();
+}
+
+function addCustomTrait() {
+  const input = document.getElementById('custom_trait_input');
+  if (!input) return;
+  const raw = input.value.trim();
+  if (raw === '') return;
+
+  // Capitalize first letter of each word
+  const formatted = raw.split(/\s+/)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+
+  addTraitChip(formatted);
+  input.value = '';
+}
+
+function syncPreviewTraits() {
+  const previewContainer = document.getElementById('card_preview_traits');
+  if (!previewContainer) return;
+
+  if (currentTraits.length === 0) {
+    previewContainer.innerHTML = '<span class="text-[11px] text-secondary italic">No traits assigned</span>';
+    return;
+  }
+
+  const top = currentTraits.slice(0, 2);
+  const remaining = currentTraits.length - 2;
+
+  let html = top.map(t => {
+    return `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[#FFE1DD] text-primary">${escapeHtml(t)}</span>`;
+  }).join('');
+
+  if (remaining > 0) {
+    html += `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container-low border border-outline-variant text-secondary">+${remaining} more</span>`;
+  }
+
+  previewContainer.innerHTML = html;
+}
+
+function saveTraitsAsync() {
+  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const traits = document.getElementById('field_traits')?.value || '';
+  const badge = document.getElementById('trait_status_badge');
+
+  if (badge) {
+    badge.textContent = 'Saving...';
+    badge.className = 'font-label-sm text-[12px] text-secondary font-medium';
+    badge.classList.remove('hidden');
+  }
+
+  const formData = new FormData();
+  formData.append('ajax_action', 'save_traits');
+  formData.append('pet_name', petName);
+  formData.append('traits', traits);
+
+  fetch('ADD_PET_LISTING.php', {
+    method: 'POST',
+    body: formData
+  })
+  .then(res => res.json())
+  .then(data => {
+    if (badge) {
+      if (data.success) {
+        badge.textContent = '✓ Saved for ' + (data.pet || petName);
+        badge.className = 'font-label-sm text-[12px] text-emerald-600 font-bold';
+        setTimeout(() => { badge.classList.add('hidden'); }, 3500);
+      } else {
+        badge.textContent = 'Save failed: ' + (data.error || 'Server error');
+        badge.className = 'font-label-sm text-[12px] text-red-600 font-bold';
+      }
+    }
+  })
+  .catch(err => {
+    if (badge) {
+      badge.textContent = 'Sync error';
+      badge.className = 'font-label-sm text-[12px] text-red-600 font-bold';
+    }
+  });
+}
+
+let currentGallery = <?= json_encode($curGallery) ?>;
+let targetUploadSlot = 0;
+
+function renderGallerySlots() {
+  const container = document.getElementById('gallery_slots_container');
+  const countLabel = document.getElementById('gallery_count_label');
+  const hiddenInput = document.getElementById('field_gallery_photos');
+
+  if (!container) return;
+
+  if (hiddenInput) {
+    hiddenInput.value = JSON.stringify(currentGallery);
+  }
+  if (countLabel) {
+    countLabel.textContent = currentGallery.length;
+  }
+
+  let html = '';
+  for (let i = 0; i < 4; i++) {
+    const photo = currentGallery[i];
+    if (photo && photo.trim() !== '') {
+      const cleanPhoto = photo.trim();
+      const imgSrc = (cleanPhoto.startsWith('../') || cleanPhoto.startsWith('http') || cleanPhoto.startsWith('data:')) ? cleanPhoto : '../' + cleanPhoto.replace(/^\/+/, '');
+      html += `
+        <div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
+          <img src="${escapeHtml(imgSrc)}" alt="Photo ${i + 1}" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+          <button type="button" onclick="removeGallerySlot(${i})" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors cursor-pointer shadow-xs" title="Remove Photo ${i + 1}">
+            <span class="material-symbols-outlined text-[14px]">close</span>
+          </button>
+          <div class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#1F1F1F]/60 text-on-primary font-code-num text-[10px]">Photo ${i + 1}</div>
+        </div>
+      `;
+    } else {
+      html += `
+        <div onclick="triggerSlotUpload(${i})" class="rounded-lg aspect-square bg-surface-container-low border border-dashed border-outline hover:border-primary hover:bg-surface-container-lowest transition-all flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer group shadow-2xs">
+          <span class="material-symbols-outlined text-[24px] text-primary group-hover:scale-110 transition-transform">add_photo_alternate</span>
+          <span class="font-label-sm text-label-sm font-semibold text-on-surface">Add Photo</span>
+          <span class="font-code-num text-[10px] text-secondary">Slot ${i + 1} of 4</span>
+        </div>
+      `;
+    }
+  }
+  container.innerHTML = html;
+}
+
+function triggerSlotUpload(slotIndex) {
+  targetUploadSlot = slotIndex;
+  const fileInput = document.getElementById('slotPhotoInput');
+  if (fileInput) {
+    fileInput.value = '';
+    fileInput.click();
+  }
+}
+
+function handleSlotUpload(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const statusEl = document.getElementById('gallery_status_msg');
+
+  if (statusEl) {
+    statusEl.textContent = 'Uploading...';
+    statusEl.classList.remove('hidden');
+    statusEl.className = 'font-label-sm text-[12px] text-secondary font-medium';
+  }
+
+  const fd = new FormData();
+  fd.append('ajax_action', 'upload_media');
+  fd.append('target', 'slot');
+  fd.append('slot_index', targetUploadSlot);
+  fd.append('pet_name', petName);
+  fd.append('file', file);
+
+  fetch('ADD_PET_LISTING.php', {
+    method: 'POST',
+    body: fd
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.success && data.gallery) {
+      currentGallery = data.gallery;
+      renderGallerySlots();
+      if (statusEl) {
+        statusEl.textContent = '✓ Photo added to Slot ' + (targetUploadSlot + 1);
+        statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
+        setTimeout(() => { statusEl.classList.add('hidden'); }, 3500);
+      }
+    } else {
+      if (statusEl) {
+        statusEl.textContent = 'Upload failed: ' + (data.error || 'Server error');
+        statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
+      }
+    }
+  })
+  .catch(err => {
+    if (statusEl) {
+      statusEl.textContent = 'Upload error';
+      statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
+    }
+  });
+}
+
+function removeGallerySlot(slotIndex) {
+  if (slotIndex < 0 || slotIndex >= currentGallery.length) return;
+  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const statusEl = document.getElementById('gallery_status_msg');
+
+  currentGallery.splice(slotIndex, 1);
+  renderGallerySlots();
+
+  const fd = new FormData();
+  fd.append('ajax_action', 'save_gallery');
+  fd.append('pet_name', petName);
+  fd.append('gallery_photos', JSON.stringify(currentGallery));
+
+  fetch('ADD_PET_LISTING.php', {
+    method: 'POST',
+    body: fd
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (statusEl) {
+      statusEl.textContent = '✓ Photo removed from gallery';
+      statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
+      setTimeout(() => { statusEl.classList.add('hidden'); }, 3000);
+    }
+  })
+  .catch(() => {});
+}
+
+function handleHeroUpload(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const statusEl = document.getElementById('hero_upload_status');
+
+  if (statusEl) {
+    statusEl.textContent = 'Uploading...';
+    statusEl.classList.remove('hidden');
+    statusEl.className = 'font-label-sm text-[12px] text-secondary font-medium';
+  }
+
+  const fd = new FormData();
+  fd.append('ajax_action', 'upload_media');
+  fd.append('target', 'hero');
+  fd.append('pet_name', petName);
+  fd.append('file', file);
+
+  fetch('ADD_PET_LISTING.php', {
+    method: 'POST',
+    body: fd
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.success && data.photo) {
+      const relPhoto = data.photo;
+      const adminPhotoSrc = (relPhoto.startsWith('../') || relPhoto.startsWith('http')) ? relPhoto : '../' + relPhoto;
+      const heroImg = document.getElementById('hero_image_display');
+      if (heroImg) heroImg.src = adminPhotoSrc;
+
+      const previewHeroImg = document.getElementById('card_preview_img');
+      if (previewHeroImg) previewHeroImg.src = adminPhotoSrc;
+
+      const fieldPhoto = document.getElementById('field_photo');
+      if (fieldPhoto) fieldPhoto.value = relPhoto;
+
+      const heroFn = document.getElementById('hero_filename');
+      if (heroFn) heroFn.textContent = file.name;
+
+      const heroSz = document.getElementById('hero_filesize');
+      if (heroSz) heroSz.textContent = (file.size > 1048576) ? (file.size / 1048576).toFixed(1) + ' MB' : (file.size / 1024).toFixed(0) + ' KB';
+
+      if (statusEl) {
+        statusEl.textContent = '✓ Hero image replaced';
+        statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
+        setTimeout(() => { statusEl.classList.add('hidden'); }, 3000);
+      }
+    }
+  })
+  .catch(() => {
+    if (statusEl) {
+      statusEl.textContent = 'Upload error';
+      statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
+    }
+  });
+}
+
+function onBadgeToggle() {
+  const vac = document.getElementById('badge_vaccinated')?.checked ? 1 : 0;
+  const fiv = document.getElementById('badge_fiv_felv')?.checked ? 1 : 0;
+  const she = document.getElementById('badge_verified_shelter')?.checked ? 1 : 0;
+  const total = vac + fiv + she;
+  const pct = Math.round((total / 3) * 100);
+
+  const pctEl = document.getElementById('preview_badges_pct');
+  if (pctEl) pctEl.textContent = pct + '%';
+
+  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const badgesJson = JSON.stringify({
+    vaccinated: vac,
+    fiv_felv: fiv,
+    verified_shelter: she
+  });
+
+  const statusMsg = document.getElementById('badge_status_msg');
+  if (statusMsg) {
+    statusMsg.textContent = 'Saving...';
+    statusMsg.classList.remove('hidden');
+    statusMsg.className = 'font-label-sm text-[12px] text-secondary font-medium';
+  }
+
+  const fd = new FormData();
+  fd.append('ajax_action', 'save_badges');
+  fd.append('pet_name', petName);
+  fd.append('trust_badges', badgesJson);
+
+  fetch('ADD_PET_LISTING.php', {
+    method: 'POST',
+    body: fd
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (statusMsg) {
+      if (data.success) {
+        statusMsg.textContent = '✓ Trust badges updated';
+        statusMsg.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
+        setTimeout(() => { statusMsg.classList.add('hidden'); }, 3000);
+      } else {
+        statusMsg.textContent = 'Update failed';
+        statusMsg.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
+      }
+    }
+  })
+  .catch(() => {
+    if (statusMsg) {
+      statusMsg.textContent = 'Sync error';
+      statusMsg.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
+    }
+  });
+}
+
+function syncPreview() {
+  const name = document.getElementById('field_pet_name')?.value || 'Pet';
+  const age = document.getElementById('field_age')?.value || '';
+  const breed = document.getElementById('field_breed')?.value || '';
+  const fee = document.getElementById('field_fee')?.value || '150.00';
+  const loc = document.getElementById('field_location')?.value || '';
+  const status = document.getElementById('field_status')?.value || 'available';
+  const genderRadio = document.querySelector('input[name="gender"]:checked');
+  const gender = genderRadio ? genderRadio.value : 'Female';
+
+  const previewName = document.getElementById('card_preview_name');
+  if (previewName) previewName.textContent = name;
+
+  const bioLabel = document.getElementById('label_bio_name');
+  if (bioLabel) bioLabel.textContent = name;
+
+  const previewAge = document.getElementById('card_preview_age');
+  if (previewAge) previewAge.textContent = age;
+
+  const previewBreedGender = document.getElementById('card_preview_breed_gender');
+  if (previewBreedGender) previewBreedGender.textContent = (breed ? breed : 'Mixed') + ' • ' + gender;
+
+  const previewFee = document.getElementById('card_preview_fee');
+  if (previewFee) previewFee.textContent = '₱' + parseFloat(fee || 0).toFixed(2);
+
+  const previewLoc = document.getElementById('card_preview_loc');
+  if (previewLoc) previewLoc.textContent = loc;
+
+  const previewStatus = document.getElementById('card_preview_status');
+  if (previewStatus) previewStatus.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+
+  const previewLink = document.getElementById('card_preview_link');
+  if (previewLink) previewLink.href = '../Pet_details.php?pet=' + encodeURIComponent(name);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTraitChips();
+  renderGallerySlots();
+  const initVac = document.getElementById('badge_vaccinated')?.checked ? 1 : 0;
+  const initFiv = document.getElementById('badge_fiv_felv')?.checked ? 1 : 0;
+  const initShe = document.getElementById('badge_verified_shelter')?.checked ? 1 : 0;
+  const initPctEl = document.getElementById('preview_badges_pct');
+  if (initPctEl) initPctEl.textContent = Math.round(((initVac + initFiv + initShe) / 3) * 100) + '%';
+  ['field_pet_name', 'field_age', 'field_breed', 'field_fee', 'field_location', 'field_status'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', syncPreview);
+      el.addEventListener('change', syncPreview);
+    }
+  });
+});
+</script>
 </body></html>

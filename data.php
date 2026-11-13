@@ -23,17 +23,17 @@ $statPills = [
 $stories = [
     [
         'number' => '01', 'photo' => "Bella's Photo", 'badge' => '$85 Medical Care Funded',
-        'image' => 'photos/BROWSE PAGE/BELLA.jpg',
+        'image' => 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
         'title' => "Bella's Recovery Journey",
         'text'  => 'Rescued from severe malnutrition, Bella received emergency surgery, vaccinations, and nutritious meals funded entirely by community donations. Today she is healthy, thriving, and ready for adoption.',
-        'meta'  => 'Golden Retriever Mix • 2 yrs', 'status' => 'Fully Recovered ✓',
+        'meta'  => 'Puspin • 2 yrs', 'status' => 'Fully Recovered ✓',
     ],
     [
-        'number' => '02', 'photo' => "Milo's Photo", 'badge' => '$50 Shelter & Nutrition Kit',
-        'image' => '',
-        'title' => "Milo's Second Chance",
-        'text'  => 'Found as a stray kitten during winter storms, Milo required intensive veterinary nursery care and rehabilitation. Your donations gave him warm shelter and a safe nursery bed.',
-        'meta'  => 'Tabby Kitten • 5 mos', 'status' => 'Safe in Foster Care ✓',
+        'number' => '02', 'photo' => "Marley's Photo", 'badge' => '$50 Shelter & Nutrition Kit',
+        'image' => 'photos/images/Dogs/Pug - French Bulldog/Marley/frenchies-are-worth-the-hype-v0-9k6pc37bhu9e1.jpg',
+        'title' => "Marley's Second Chance",
+        'text'  => 'Rescued from neglect, Marley received vital veterinary care, specialized nutrition, and warm shelter thanks to donor support. Today, this playful and affectionate pup is thriving and ready for a loving forever home.',
+        'meta'  => 'Pug / French Bulldog • 3 yrs', 'status' => 'Safe in Foster Care ✓',
     ],
 ];
 
@@ -44,21 +44,24 @@ $channels = [
         'numberLabel' => 'Mobile / Account Number',
         'number' => '0917-123-4567', 'numberNote' => '(0917-XXX-ADOPT)',
         'qr' => 'GCash QR Code', 'qrCaption' => 'Scan to Pay via GCash App',
-      'qrImage' => '',],
+        'qrImage' => 'photos/Donation files/QRCODE.png',
+    ],
     [
         'theme' => 'maya', 'logo' => 'M', 'name' => 'Maya / PayMaya', 'type' => 'E-Wallet',
         'accountName' => 'Adoptly Rescue & Care Fund',
         'numberLabel' => 'Mobile / Account Number',
         'number' => '0918-987-6543', 'numberNote' => '(0918-XXX-MAYA)',
         'qr' => 'Maya QR Code', 'qrCaption' => 'Scan to Pay via Maya App',
-      'qrImage' => '',],
+        'qrImage' => 'photos/Donation files/QRCODE.png',
+    ],
     [
         'theme' => 'bdo', 'logo' => 'BDO', 'name' => 'BDO', 'type' => 'Bank Transfer',
         'accountName' => 'Adoptly Animal Foundation Org',
         'numberLabel' => 'Savings Account Number',
         'number' => '0012-3456-7890', 'numberNote' => 'PHP Savings',
         'branch' => 'BDO Ortigas North Branch', 'swift' => 'BNORPHMM',
-            'qr' => 'BDO QR Code', 'qrCaption' => 'Scan to Pay via BDO App', 'qrImage' => '',
+        'qr' => 'BDO QR Code', 'qrCaption' => 'Scan to Pay via BDO App',
+        'qrImage' => 'photos/Donation files/QRCODE.png',
     ],
 ];
 
@@ -83,7 +86,7 @@ $footerCols = [
         ['Requirements Check', 'php/requirements.php'],
         ['Adoption Fees', 'Html/Adoption_process.html#fees'],
         ['Adoption FAQ', 'Html/Adoption_process.html#faq'],
-        ['Online Application', 'Adoption_process_form.php'],
+        ['Online Application', 'Adoption_process_form.php?new=1'],
     ],
     'Resources' => [
         ['Pet Care Guides', 'Html/Adoption_process.html#faq'],

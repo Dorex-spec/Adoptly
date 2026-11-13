@@ -7,9 +7,12 @@ require_once __DIR__ . '/database/db.php';
 
 // Restore user data from database if logged in
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+if ($loggedInUser === '') {
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your application status.';
+    header('Location: php/log_in.php?msg=login_required');
+    exit;
 }
+db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
 $appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
@@ -32,8 +35,44 @@ if ($applicantName === '') {
     $applicantName = $loggedInUser ?: 'Sarah Jenkins';
 }
 
-// Sync application in database as Finalized Adoption (Record Adoptions)
-db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted / Finalized');
+// Check existing signature status
+$existingSig = db_get_adopter_signature($appRef ?: $loggedInUser);
+$isContractSigned = !empty($existingSig);
+
+$signatureSuccessMsg = $_SESSION['contract_signed_success'] ?? '';
+unset($_SESSION['contract_signed_success']);
+$signatureErrorMsg = '';
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'sign_contract') {
+    $legalName = trim((string)($_POST['legal_name'] ?? $applicantName));
+    $sigData = trim((string)($_POST['signature_data'] ?? ''));
+    $sigType = trim((string)($_POST['signature_type'] ?? 'draw'));
+    $legalConsent = !empty($_POST['legal_consent']);
+
+    if (!$legalConsent) {
+        $signatureErrorMsg = 'Please verify and agree to the legal terms before executing the contract.';
+    } elseif ($legalName === '') {
+        $signatureErrorMsg = 'Please enter your full legal signatory name.';
+    } elseif (empty($sigData)) {
+        $signatureErrorMsg = 'Please draw or type your electronic signature before submitting.';
+    } else {
+        $saved = db_save_adopter_signature($appRef ?: $loggedInUser, [
+            'name' => $legalName,
+            'signature' => $sigData,
+            'type' => $sigType,
+            'signed_at' => date('Y-m-d H:i:s'),
+            'ip' => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
+        ]);
+        if ($saved) {
+            db_update_application_stage($appRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized');
+            $_SESSION['contract_signed_success'] = 'Adoption Contract successfully signed and legally executed! Record submitted to shelter.';
+            header('Location: Dashboard_successfulApplication.php?signed=1#step-contract');
+            exit;
+        } else {
+            $signatureErrorMsg = 'Could not save signature. Please try again.';
+        }
+    }
+}
 ?>
 <!DOCTYPE html><html class="scroll-smooth" lang="en"><head>
 <meta charset="utf-8">
@@ -345,14 +384,36 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted
 <div>
 <div class="flex items-center gap-2">
 <h2 class="text-lg md:text-xl font-bold text-brand-dark">1. Digital Adoption Contract &amp; Legal Custody Agreement</h2>
-<span class="bg-brand-coral text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase">ACTION REQUIRED</span>
+<?php if ($isContractSigned): ?>
+  <span class="bg-brand-green text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase flex items-center gap-1">
+    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    CONTRACT SIGNED &amp; EXECUTED
+  </span>
+<?php else: ?>
+  <span class="bg-brand-coral text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase">ACTION REQUIRED</span>
+<?php endif; ?>
 </div>
 <p class="text-xs text-gray-500 mt-1">Binding legal transfer of responsibility under municipal animal protection ordinance.</p>
 </div>
 <div class="text-xs font-mono text-gray-500 bg-gray-50 border border-gray-200 px-3 py-1 rounded-md shrink-0">
-              Doc ID: <span class="font-bold text-brand-dark">AAC-2026-CTR-8842</span>
+  Doc ID: <span class="font-bold text-brand-dark"><?= htmlspecialchars($existingSig['contract_doc_id'] ?? 'AAC-2026-CTR-8842') ?></span>
 </div>
 </div>
+
+<?php if (!empty($signatureSuccessMsg)): ?>
+  <div class="bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl p-4 flex items-center gap-3 text-xs font-semibold">
+    <svg class="w-5 h-5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    <span><?= htmlspecialchars($signatureSuccessMsg) ?></span>
+  </div>
+<?php endif; ?>
+
+<?php if (!empty($signatureErrorMsg)): ?>
+  <div class="bg-red-50 border border-red-200 text-red-600 rounded-xl p-4 flex items-center gap-3 text-xs font-semibold">
+    <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    <span><?= htmlspecialchars($signatureErrorMsg) ?></span>
+  </div>
+<?php endif; ?>
+
 <!-- 4 Policy Summary Badges -->
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
 <div class="bg-stone-50 border border-gray-200 p-3 rounded-xl space-y-1">
@@ -372,53 +433,173 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted
 <p class="text-gray-600 text-[11px] leading-tight">Guaranteed shelter intake acceptance at any time.</p>
 </div>
 </div>
+
 <!-- Master Rescue Agreement Legal Text Box -->
 <div class="bg-stone-50 border border-gray-200 rounded-xl p-4 md:p-5 font-mono text-xs text-gray-700 space-y-3 custom-scroll max-h-56 overflow-y-auto border-l-4 border-l-brand-coral">
 <div class="flex items-center justify-between text-[11px] text-gray-400 font-sans pb-2 border-b border-gray-200">
 <span class="font-bold tracking-wider uppercase">MASTER RESCUE AGREEMENT &amp; BILL OF CUSTODY</span>
-<span class="text-[10px] font-mono">SHA-256: 4f89ac...92b01</span>
+<span class="text-[10px] font-mono">SHA-256: <?= !empty($existingSig['hash']) ? substr($existingSig['hash'], 0, 16) . '...' : '4f89ac...92b01' ?></span>
 </div>
 <p class="leading-relaxed">
 <strong class="text-brand-dark font-semibold">PARTIES:</strong> This Agreement is executed between <span class="underline decoration-dotted font-medium">Austin Animal Center</span> (hereafter "Shelter") and <span class="underline decoration-dotted font-medium"><?= htmlspecialchars($applicantName) ?></span> (Ref <?= htmlspecialchars($appRef) ?>, hereafter "Adopter").
-            </p>
+</p>
 <p class="leading-relaxed">
 <strong class="text-brand-dark font-semibold">IDENTIFICATION:</strong> Companion named <strong class="text-brand-dark"><?= htmlspecialchars($petTarget) ?></strong>. Age: Young Companion, Microchip ID: <span class="font-bold text-brand-dark">985-1410-0923-481</span>.
-            </p>
+</p>
 <p class="leading-relaxed">
 <strong class="text-brand-dark font-semibold">TERMS:</strong> Adopter agrees to provide proper nourishment, humane shelter, medical treatment, and annual vaccination. Adopter confirms compliance with local leash, containment, and licensing laws. The Shelter holds rights of reclamation if gross negligence or abuse is formally reported.
-            </p>
+</p>
 </div>
-<!-- Signature Form Fields -->
-<form class="space-y-4 pt-2" onsubmit="event.preventDefault();">
-<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-<div>
-<label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="legalName">
-                  TYPE FULL LEGAL NAME (ELECTRONIC SIGNATURE)
-                </label>
-<input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5" id="legalName" type="text" value="<?= htmlspecialchars($applicantName) ?>">
-</div>
-<div>
-<label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="timestamp">
-                  EXECUTION TIMESTAMP (AUTO-GENERATED)
-                </label>
-<input class="w-full text-xs font-medium bg-gray-50 text-gray-600 rounded-lg border-gray-200 px-3.5 py-2.5 cursor-not-allowed" id="timestamp" readonly="" type="text" value="Oct 14, 2026 • 14:48 CST">
-</div>
-</div>
-<!-- Agreement Checkbox -->
-<div class="flex items-start gap-2.5 pt-1">
-<input checked="" class="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-coral focus:ring-brand-coral" id="legalConsent" type="checkbox">
-<label class="text-xs text-gray-600 font-medium leading-snug" for="legalConsent">
-                I hereby declare under penalty of perjury that I am at least 18 years of age and agree to all terms stated within the Adoptly Master Adoption Agreement.
-              </label>
-</div>
-<!-- Action CTA Button -->
-<div class="flex justify-end pt-2">
-<button class="w-full sm:w-auto px-6 py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold rounded-lg shadow-sm transition-all duration-150 flex items-center justify-center gap-2" type="button">
-<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                Sign &amp; Execute Contract
-              </button>
-</div>
-</form>
+
+<?php if ($isContractSigned): ?>
+  <!-- Signed Certificate Verification Display -->
+  <div class="bg-[#f0fdf4] border-2 border-emerald-400 rounded-2xl p-5 md:p-6 space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-emerald-200 gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </div>
+        <div>
+          <h4 class="text-sm font-bold text-gray-900">Cryptographically Signed &amp; Legally Executed</h4>
+          <p class="text-[11px] text-gray-600">Recorded on Adoptly Immutable Ledger &bull; ESIGN &amp; UETA Compliant</p>
+        </div>
+      </div>
+      <span class="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-300 shrink-0">
+        VERIFIED ADOPTER SIGNATORY
+      </span>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+      <!-- Signature Stamp Display -->
+      <div class="bg-white rounded-xl border border-emerald-200 p-4 flex flex-col items-center justify-center min-h-[120px] shadow-xs">
+        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">RECORDED DIGITAL SIGNATURE</span>
+        <?php if (!empty($existingSig['signature']) && str_starts_with($existingSig['signature'], 'data:image')): ?>
+          <img src="<?= htmlspecialchars($existingSig['signature']) ?>" class="max-h-16 max-w-[260px] object-contain" alt="Adopter Electronic Signature" />
+        <?php else: ?>
+          <span class="font-serif italic text-2xl font-bold text-gray-800"><?= htmlspecialchars($existingSig['name'] ?? $applicantName) ?></span>
+        <?php endif; ?>
+        <span class="text-[9px] font-mono text-gray-400 mt-2 uppercase">STAMP #ESIGN-<?= substr($existingSig['hash'] ?? '000000', 0, 8) ?></span>
+      </div>
+
+      <!-- Metadata Details -->
+      <div class="space-y-2 text-xs font-mono">
+        <div class="flex justify-between py-1 border-b border-emerald-100">
+          <span class="text-gray-500 font-sans">Legal Signatory:</span>
+          <span class="font-bold text-gray-900"><?= htmlspecialchars($existingSig['name'] ?? $applicantName) ?></span>
+        </div>
+        <div class="flex justify-between py-1 border-b border-emerald-100">
+          <span class="text-gray-500 font-sans">Execution Timestamp:</span>
+          <span class="font-bold text-gray-900"><?= date('M d, Y • g:i A', strtotime($existingSig['signed_at'] ?? 'now')) ?> PHT</span>
+        </div>
+        <div class="flex justify-between py-1 border-b border-emerald-100">
+          <span class="text-gray-500 font-sans">IP Address:</span>
+          <span class="font-bold text-gray-900"><?= htmlspecialchars($existingSig['ip'] ?? '127.0.0.1') ?></span>
+        </div>
+        <div class="flex justify-between py-1">
+          <span class="text-gray-500 font-sans">SHA-256 Ledger Hash:</span>
+          <span class="font-bold text-emerald-700 truncate max-w-[180px]" title="<?= htmlspecialchars($existingSig['hash'] ?? '') ?>">#<?= substr($existingSig['hash'] ?? '', 0, 16) ?>...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between text-xs text-gray-600 gap-2 border-t border-emerald-100">
+      <div class="flex items-center gap-1.5 text-emerald-800 font-medium">
+        <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        <span>Contract recorded on shelter ledger. Shelter officers can now proceed to handover.</span>
+      </div>
+      <button onclick="window.print()" type="button" class="px-3 py-1.5 bg-white border border-gray-300 hover:border-gray-400 rounded-lg text-gray-700 font-bold inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors">
+        <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        Print / Download Contract
+      </button>
+    </div>
+  </div>
+<?php else: ?>
+  <!-- Interactive Signature Form -->
+  <form class="space-y-4 pt-2" id="contractSignForm" method="POST" action="Dashboard_successfulApplication.php#step-contract">
+    <input type="hidden" name="action" value="sign_contract">
+    <input type="hidden" name="signature_data" id="signatureDataInput" value="">
+    <input type="hidden" name="signature_type" id="signatureTypeInput" value="draw">
+
+    <!-- Signature Mode Switcher (Draw or Type) -->
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
+          ADOPTER ELECTRONIC SIGNATURE
+        </label>
+        <div class="inline-flex rounded-lg border border-gray-200 bg-stone-50 p-0.5 text-xs">
+          <button type="button" id="tabDrawBtn" onclick="switchSignatureTab('draw')" class="px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs">
+            ✍️ Draw Signature
+          </button>
+          <button type="button" id="tabTypeBtn" onclick="switchSignatureTab('type')" class="px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark">
+            ⌨️ Type Name
+          </button>
+        </div>
+      </div>
+
+      <!-- Draw Signature Canvas Tab -->
+      <div id="drawSignatureTab" class="space-y-2">
+        <div class="relative bg-white border-2 border-dashed border-gray-300 hover:border-brand-coral/60 transition-colors rounded-xl overflow-hidden p-1">
+          <canvas id="signatureCanvas" class="w-full h-36 bg-white cursor-crosshair touch-none block" style="touch-action: none;"></canvas>
+          <div class="absolute bottom-2 left-3 pointer-events-none text-[10px] text-gray-400 flex items-center gap-1 font-mono">
+            <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Draw signature inside box above
+          </div>
+          <button type="button" onclick="clearSignatureCanvas()" class="absolute top-2 right-2 px-2.5 py-1 text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-gray-600 rounded-md transition-colors flex items-center gap-1 cursor-pointer">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Clear
+          </button>
+        </div>
+        <p class="text-[11px] text-gray-400">Use your mouse, fingertip, or stylus to draw your official signature inside the box above.</p>
+      </div>
+
+      <!-- Type Signature Tab -->
+      <div id="typeSignatureTab" class="hidden space-y-2">
+        <div class="bg-white border-2 border-gray-300 rounded-xl p-4 flex flex-col items-center justify-center min-h-[144px]">
+          <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">SIGNATURE PREVIEW</span>
+          <div id="typeSignaturePreview" class="text-3xl sm:text-4xl italic text-brand-dark font-serif tracking-wide py-2 min-h-[52px] flex items-center justify-center border-b border-gray-200 w-full text-center">
+            <?= htmlspecialchars($applicantName) ?>
+          </div>
+          <span class="text-[9px] font-mono text-gray-400 mt-1">E-SIGN SCRIPT RENDERING</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="legalName">
+          FULL LEGAL NAME (SIGNATORY)
+        </label>
+        <input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5" id="legalName" name="legal_name" type="text" value="<?= htmlspecialchars($applicantName) ?>" oninput="updateTypePreview(this.value)" required>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="timestamp">
+          EXECUTION TIMESTAMP (AUTO-GENERATED)
+        </label>
+        <input class="w-full text-xs font-medium bg-gray-50 text-gray-600 rounded-lg border-gray-200 px-3.5 py-2.5 cursor-not-allowed font-mono" id="timestamp" readonly="" type="text" value="<?= date('M d, Y • g:i A T') ?>">
+      </div>
+    </div>
+
+    <!-- Agreement Checkbox -->
+    <div class="flex items-start gap-2.5 pt-1">
+      <input checked="" class="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-coral focus:ring-brand-coral" id="legalConsent" name="legal_consent" value="1" type="checkbox" required>
+      <label class="text-xs text-gray-600 font-medium leading-snug cursor-pointer" for="legalConsent">
+        I hereby declare under penalty of perjury that I am at least 18 years of age, the legal adopter named above, and agree to all terms stated within the Adoptly Master Adoption Agreement.
+      </label>
+    </div>
+
+    <!-- Action CTA Button -->
+    <div class="flex flex-col sm:flex-row items-center justify-between pt-2 gap-3 border-t border-gray-100">
+      <div class="text-[11px] text-gray-400 font-mono flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        256-Bit SSL Encrypted &bull; Legally Binding ESIGN
+      </div>
+      <button class="w-full sm:w-auto px-6 py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold rounded-lg shadow-sm transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer" type="submit" id="submitSignBtn">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        Sign &amp; Execute Contract
+      </button>
+    </div>
+  </form>
+<?php endif; ?>
 </section>
 <!-- END: Section1Contract -->
 <!-- ==============================================
@@ -794,5 +975,154 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted
 <script src="Js/Components.js"></script>
 
 
+<script>
+(function() {
+  let currentSigMode = 'draw';
+  let hasDrawnOnCanvas = false;
+
+  window.switchSignatureTab = function(mode) {
+    currentSigMode = mode;
+    const sigTypeInput = document.getElementById('signatureTypeInput');
+    if (sigTypeInput) sigTypeInput.value = mode;
+
+    const drawTab = document.getElementById('drawSignatureTab');
+    const typeTab = document.getElementById('typeSignatureTab');
+    const tabDrawBtn = document.getElementById('tabDrawBtn');
+    const tabTypeBtn = document.getElementById('tabTypeBtn');
+
+    if (mode === 'draw') {
+      if (drawTab) drawTab.classList.remove('hidden');
+      if (typeTab) typeTab.classList.add('hidden');
+      if (tabDrawBtn) tabDrawBtn.className = 'px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs';
+      if (tabTypeBtn) tabTypeBtn.className = 'px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark';
+      resizeSignCanvas();
+    } else {
+      if (drawTab) drawTab.classList.add('hidden');
+      if (typeTab) typeTab.classList.remove('hidden');
+      if (tabTypeBtn) tabTypeBtn.className = 'px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs';
+      if (tabDrawBtn) tabDrawBtn.className = 'px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark';
+      const legalNameInput = document.getElementById('legalName');
+      if (legalNameInput) updateTypePreview(legalNameInput.value);
+    }
+  };
+
+  window.updateTypePreview = function(val) {
+    const preview = document.getElementById('typeSignaturePreview');
+    if (preview) {
+      preview.textContent = val.trim() || 'Your Signature';
+    }
+  };
+
+  const signCanvas = document.getElementById('signatureCanvas');
+  let signCtx = null;
+  let isPainting = false;
+
+  window.resizeSignCanvas = function() {
+    if (!signCanvas) return;
+    const rect = signCanvas.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    signCanvas.width = rect.width * dpr;
+    signCanvas.height = rect.height * dpr;
+    signCtx = signCanvas.getContext('2d');
+    signCtx.scale(dpr, dpr);
+    signCtx.lineWidth = 2.5;
+    signCtx.lineCap = 'round';
+    signCtx.lineJoin = 'round';
+    signCtx.strokeStyle = '#1F1F1F';
+  };
+
+  window.clearSignatureCanvas = function() {
+    if (!signCanvas || !signCtx) return;
+    signCtx.clearRect(0, 0, signCanvas.width, signCanvas.height);
+    hasDrawnOnCanvas = false;
+  };
+
+  if (signCanvas) {
+    setTimeout(resizeSignCanvas, 200);
+    window.addEventListener('resize', resizeSignCanvas);
+
+    function getCanvasCoords(e) {
+      const rect = signCanvas.getBoundingClientRect();
+      const cx = (e.touches && e.touches.length > 0) ? e.touches[0].clientX : e.clientX;
+      const cy = (e.touches && e.touches.length > 0) ? e.touches[0].clientY : e.clientY;
+      return {
+        x: cx - rect.left,
+        y: cy - rect.top
+      };
+    }
+
+    function startPaint(e) {
+      isPainting = true;
+      hasDrawnOnCanvas = true;
+      const pos = getCanvasCoords(e);
+      if (signCtx) {
+        signCtx.beginPath();
+        signCtx.moveTo(pos.x, pos.y);
+      }
+      if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+    }
+
+    function paint(e) {
+      if (!isPainting || !signCtx) return;
+      const pos = getCanvasCoords(e);
+      signCtx.lineTo(pos.x, pos.y);
+      signCtx.stroke();
+      if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+    }
+
+    function endPaint() {
+      if (isPainting && signCtx) {
+        signCtx.closePath();
+        isPainting = false;
+      }
+    }
+
+    signCanvas.addEventListener('mousedown', startPaint);
+    signCanvas.addEventListener('mousemove', paint);
+    signCanvas.addEventListener('mouseup', endPaint);
+    signCanvas.addEventListener('mouseleave', endPaint);
+
+    signCanvas.addEventListener('touchstart', startPaint, { passive: false });
+    signCanvas.addEventListener('touchmove', paint, { passive: false });
+    signCanvas.addEventListener('touchend', endPaint);
+  }
+
+  const signForm = document.getElementById('contractSignForm');
+  if (signForm) {
+    signForm.addEventListener('submit', function(e) {
+      const dataInput = document.getElementById('signatureDataInput');
+      const legalNameInput = document.getElementById('legalName');
+      const legalName = legalNameInput ? legalNameInput.value.trim() : '';
+
+      if (!legalName) {
+        alert('Please enter your full legal name.');
+        e.preventDefault();
+        return;
+      }
+
+      if (currentSigMode === 'draw') {
+        if (!hasDrawnOnCanvas) {
+          alert('Please draw your signature inside the box before executing.');
+          e.preventDefault();
+          return;
+        }
+        dataInput.value = signCanvas.toDataURL('image/png');
+      } else {
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = 400;
+        offCanvas.height = 100;
+        const offCtx = offCanvas.getContext('2d');
+        offCtx.font = "italic 38px 'Brush Script MT', 'Dancing Script', cursive, serif";
+        offCtx.fillStyle = '#1F1F1F';
+        offCtx.textBaseline = 'middle';
+        offCtx.textAlign = 'center';
+        offCtx.fillText(legalName, 200, 50);
+        dataInput.value = offCanvas.toDataURL('image/png');
+      }
+    });
+  }
+})();
+</script>
 </body></html>
 

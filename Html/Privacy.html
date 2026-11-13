@@ -1,470 +1,1208 @@
-<!DOCTYPE html><html class="light" lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><meta content="web_standard" name="shell-type"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "tertiary-fixed-dim": "#dcc0bc", "secondary": "#665d4f", "on-tertiary-container": "#fffbff", "on-primary-fixed": "#410002", "error": "#ba1a1a", "on-error-container": "#93000a", "on-tertiary-fixed-variant": "#56423f", "on-secondary-container": "#6b6153", "tertiary-container": "#876f6c", "surface-tint": "#ab342c", "on-surface": "#1b1b1c", "on-secondary": "#ffffff", "surface-container-low": "#f6f3f2", "on-primary": "#ffffff", "on-secondary-fixed": "#211b10", "on-error": "#ffffff", "on-tertiary": "#ffffff", "outline": "#8c716d", "on-tertiary-fixed": "#271816", "tertiary": "#6d5754", "inverse-surface": "#303030", "surface-bright": "#fcf9f8", "on-primary-container": "#fffbff", "surface-container-lowest": "#ffffff", "surface-dim": "#dcd9d9", "surface": "#fcf9f8", "inverse-on-surface": "#f3f0ef", "primary-fixed-dim": "#ffb4ab", "background": "#fcf9f8", "on-primary-fixed-variant": "#8a1b18", "on-secondary-fixed-variant": "#4e4639", "secondary-fixed-dim": "#d2c5b4", "secondary-fixed": "#eee1cf", "surface-container": "#f0eded", "primary": "#a8312a", "surface-variant": "#e5e2e1", "secondary-container": "#ebdecc", "surface-container-highest": "#e5e2e1", "error-container": "#ffdad6", "surface-container-high": "#eae7e7", "primary-fixed": "#ffdad6", "inverse-primary": "#ffb4ab", "outline-variant": "#dfbfbb", "tertiary-fixed": "#fadcd8", "on-surface-variant": "#58413e", "primary-container": "#c94940", "on-background": "#1b1b1c" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "space-xl": "2.5rem", "margin-tablet": "2rem", "margin": "3rem", "gutter": "1.5rem", "space-lg": "1.5rem", "space-sm": "0.5rem", "margin-mobile": "1rem", "gutter-mobile": "1rem", "space-md": "1rem", "space-xs": "0.25rem" }, "fontFamily": { "body-sm": ["Plus Jakarta Sans"], "label-md": ["Plus Jakarta Sans"], "headline-xl-mobile": ["Plus Jakarta Sans"], "legal": ["Plus Jakarta Sans"], "label-lg": ["Plus Jakarta Sans"], "headline-xl": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"], "body-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "headline-lg-mobile": ["Plus Jakarta Sans"], "label-sm": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"] }, "fontSize": { "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "label-md": ["14px", { "lineHeight": "18px", "fontWeight": "600" }], "headline-xl-mobile": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "legal": ["12px", { "lineHeight": "18px", "fontWeight": "400" }], "label-lg": ["16px", { "lineHeight": "22px", "fontWeight": "600" }], "headline-xl": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "headline-lg": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.015em", "fontWeight": "700" }], "headline-lg-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }] } } } };</script></head><body class="bg-background font-body-md text-on-surface antialiased min-h-screen flex flex-col justify-between">
-<div id="navbar-placeholder"></div>
-<main class="w-full bg-background flex-1"><div class="flex flex-col w-full">
-<!-- Top Banner / Intro Area with Soft Warmth & Distinct Asymmetry -->
-<section class="w-full bg-surface-container-low px-margin-mobile md:px-margin-tablet lg:px-margin pt-space-lg pb-space-xl">
-<div class="max-w-[1360px] mx-auto">
-<!-- Breadcrumb -->
-<nav aria-label="Breadcrumb" class="flex items-center gap-space-xs text-on-surface-variant font-label-sm text-label-sm mb-space-md">
-<a class="hover:text-primary transition-colors flex items-center gap-1" data-path="home" href="#">
-<span class="material-symbols-outlined text-[15px]">home</span>
-<span class="">Home</span>
-</a>
-<span class="text-outline-variant font-medium">/</span>
-<span class="text-on-surface-variant">Legal &amp; Compliance</span>
-<span class="text-outline-variant font-medium">/</span>
-<span class="text-primary font-semibold">Privacy Policy</span>
-</nav>
-<!-- Header Grid: Typographic Authority meets Rescue Care -->
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-end">
-<div class="lg:col-span-8 space-y-space-md">
-
-
-<h1 class="font-headline-xl text-headline-xl text-on-surface tracking-tight leading-tight">
-            Adoptly Privacy Policy
-          </h1>
-<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl leading-relaxed">
-            Our commitment to protecting your privacy, your household information, and safeguarding rescue pet matching workflows with transparent, bank-grade institutional standards.
-          </p>
-<!-- Status Bar & Transparency Indicator -->
-<div class="flex flex-wrap items-center gap-space-md pt-space-xs">
-<div class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container-lowest text-on-surface shadow-sm font-label-sm text-label-sm"><span class="w-2.5 h-2.5 rounded-full bg-[#4CAF50] inline-block animate-pulse"></span>
-<span class="font-semibold text-on-surface">NPC Registered • RA 10173 Compliant</span></div>
-<div class="flex items-center gap-space-xs text-on-surface-variant font-body-sm text-body-sm">
-
-
-
-
-</div>
-<div class="flex items-center gap-space-xs text-on-surface-variant font-body-sm text-body-sm">
-<span class="material-symbols-outlined text-[18px] text-tertiary">block</span>
-<span class="font-semibold text-primary">Zero advertiser data selling</span>
-</div>
-</div>
-</div>
-<!-- Action Drawer: Policy Utilities -->
-<div class="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-space-sm justify-end lg:items-end">
-
-
-</div>
-</div>
-</div>
-</section>
-<!-- Main Content Grid with Asymmetric Sticky Sidebar -->
-<div class="w-full px-margin-mobile md:px-margin-tablet lg:px-margin py-space-xl">
-<div class="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter relative">
-<!-- LEFT SIDEBAR: Sticky Interactive Navigation & Compliance Pledge -->
-<aside class="lg:col-span-4 xl:col-span-3 space-y-space-lg">
-<div class="lg:sticky lg:top-24 space-y-space-md">
-<!-- Sticky TOC Card -->
-<div class="p-space-md rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md">
-<div class="flex items-center justify-between pb-space-xs">
-<h3 class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Table of Contents</h3>
-<span class="material-symbols-outlined text-secondary text-[20px]">menu_book</span>
-</div>
-<!-- Dynamic Quick Nav Links -->
-<nav aria-label="Policy sections" class="space-y-1 text-left font-body-sm text-body-sm" id="tocNav"><a class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all bg-secondary-container text-on-secondary-fixed font-semibold" href="#section-1">
-<span class="truncate">1. Overview &amp; Platform Scope</span>
-<span class="material-symbols-outlined text-[16px] text-tertiary">chevron_right</span>
-</a>
-<a class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant" href="#section-2">
-<span class="truncate">2. Information We Collect</span>
-<span class="material-symbols-outlined text-[16px] text-tertiary">chevron_right</span>
-</a>
-<a class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant" href="#section-3">
-<span class="truncate">3. How Information is Used</span>
-<span class="material-symbols-outlined text-[16px] text-tertiary">chevron_right</span>
-</a>
-<a class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant" href="#section-4">
-<span class="truncate">4. Data Sharing &amp; Verification</span>
-<span class="material-symbols-outlined text-[16px] text-tertiary">chevron_right</span>
-</a>
-<a class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant" href="#section-5">
-<span class="truncate">5. Storage &amp; NPC Security</span>
-<span class="material-symbols-outlined text-[16px] text-tertiary">chevron_right</span>
-</a>
-
-
-
-
-</nav>
-</div>
-<!-- Strict No-Sale Guarantee Badge Card -->
-<div class="p-space-lg rounded-xl bg-secondary-container text-on-secondary-fixed shadow-md relative overflow-hidden space-y-space-sm">
-<div class="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm mb-space-xs">
-<span class="material-symbols-outlined text-[26px]">shield_with_heart</span>
-</div>
-<h4 class="font-headline-sm text-headline-sm text-on-surface leading-tight">
-              Strict No-Sale Guarantee
-            </h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-              We never sell, rent, monetize, or broker your personal, household, or applicant screening data to commercial third parties, marketers, or data brokers. Ever.
-            </p>
-<div class="pt-space-xs flex items-center gap-space-xs text-primary font-label-sm text-label-sm">
-<span class="material-symbols-outlined text-[18px]">verified</span>
-<span class="font-semibold">Adoptly Shelter Trust Charter</span>
-</div>
-</div>
-<!-- Quick Regulatory Reference Box -->
-<div class="p-space-md rounded-xl bg-surface-container-low text-on-surface-variant space-y-space-xs"><div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-primary text-[18px]">policy</span>
-<span class="font-label-md text-label-md text-on-surface">Philippine Regulatory Alignment</span>
-</div>
-<p class="font-legal text-legal leading-relaxed">
-Fully compliant with Republic Act No. 10173 (Data Privacy Act of 2012), its 2016 IRR, NPC Circulars, and Animal Welfare Act (RA 8485 as amended by RA 10631).
-</p></div>
-</div>
-</aside>
-<!-- RIGHT COLUMN: Detailed Legal Copywriting -->
-<main class="lg:col-span-8 xl:col-span-9 space-y-space-xl">
-<!-- SECTION 1 -->
-<article class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md transition-all" id="section-1"><div class="flex items-center gap-space-sm pb-space-xs">
-<div class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
-<span class="font-headline-sm text-headline-sm">01</span>
-</div>
-<div>
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary">Foundational Framework</span>
-<h2 class="font-headline-lg text-headline-lg text-on-surface">1. Overview &amp; Platform Scope</h2>
-</div>
-</div>
-<p class="font-body-lg text-body-lg text-on-surface leading-relaxed">
-Adoptly operates as a secure digital clearinghouse and matching network designed exclusively to connect prospective adopters and foster guardians with verified SEC-registered animal welfare foundations, Bureau of Animal Industry (BAI)-accredited rescue organizations, and licensed municipal and city veterinary pounds across Luzon, Visayas, and Mindanao (including Metro Manila, Cebu, and Davao).
-</p>
-<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-This Privacy Policy governs every interaction with our website, mobile interface, adoption questionnaire workflows, background coordination tools, and customer support channels in the Philippines. Under Republic Act No. 10173 (the Data Privacy Act of 2012), Adoptly acts as a Personal Information Controller (PIC) committed to transparency, legitimate purpose, and proportionality in all applicant screening operations.
-</p>
-<div class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md">
-<span class="material-symbols-outlined text-primary text-[24px] mt-0.5">volunteer_activism</span>
-<div class="space-y-1">
-<h4 class="font-label-lg text-label-lg text-on-surface">Our Fiduciary Animal Welfare Responsibility</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Pursuant to the Philippine Animal Welfare Act (RA 8485, as amended by RA 10631), Adoptly ensures personal information collected during vetting is processed solely to verify dwelling safety, assess adopter capability, and prevent animal cruelty, neglect, or unlawful abandonment.
-</p>
-</div>
-</div></article>
-<!-- SECTION 2 -->
-<article class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-lg" id="section-2"><div class="flex items-center gap-space-sm pb-space-xs">
-<div class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
-<span class="font-headline-sm text-headline-sm">02</span>
-</div>
-<div>
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary">Data Classification</span>
-<h2 class="font-headline-lg text-headline-lg text-on-surface">2. Information We Collect</h2>
-</div>
-</div>
-<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-In strict compliance with the National Privacy Commission (NPC) principle of proportionality, Adoptly categorizes collected information into four unambiguous operational tiers required by Philippine animal welfare groups and partner city shelters:
-</p>
-<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
-<!-- Tier A: Personal Identification -->
-<div class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm">
-<div class="flex items-center gap-space-sm text-primary">
-<span class="material-symbols-outlined text-[24px]">badge</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface">Personal Identification</h3>
-</div>
-<ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5">
-<li class="">Full legal name, honorific, and preferred contact details</li>
-<li class="">Verified email address and Philippine mobile number (+63 format)</li>
-<li class="">Valid Philippine government ID (PhilID / National ID, Philippine Passport, UMID, PRC ID, or Driver's License)</li>
-<li class="">Applicant selfie or profile photograph for verified rescue meet-and-greets</li>
-</ul>
-</div>
-<!-- Tier B: Household & Housing Environment -->
-<div class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm">
-<div class="flex items-center gap-space-sm text-primary">
-<span class="material-symbols-outlined text-[24px]">cottage</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface">Household &amp; Housing Details</h3>
-</div>
-<ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5">
-<li class="">Residential address and Barangay / City location verification</li>
-<li class="">Housing classification (owned property, rental unit, or condominium)</li>
-<li class="">Condominium Corporation House Rules &amp; HOA Pet Ownership clearance</li>
-<li class="">Dwelling physical security (gate/fence height, balcony netting, household member census)</li>
-</ul>
-</div>
-<!-- Tier C: Pet Ownership & Veterinary History -->
-<div class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm">
-<div class="flex items-center gap-space-sm text-primary">
-<span class="material-symbols-outlined text-[24px]">medical_services</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface">Veterinary &amp; Pet History</h3>
-</div>
-<ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5">
-<li class="">Census of current companion pets in the Philippine household</li>
-<li class="">Spay/neuter verification and mandatory Anti-Rabies vaccination records (RA 9482)</li>
-<li class="">Attending Philippine veterinary clinic or licensed veterinarian contact details</li>
-<li class="">Five-year ownership track record and previous pet care history</li>
-</ul>
-</div>
-<!-- Tier D: Technical & Telemetry Data -->
-<div class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm">
-<div class="flex items-center gap-space-sm text-primary">
-<span class="material-symbols-outlined text-[24px]">devices</span>
-<h3 class="font-headline-sm text-headline-sm text-on-surface">Technical &amp; Telemetry Data</h3>
-</div>
-<ul class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5">
-<li class="">Philippine ISP routing IP address and approximate city-level geolocation</li>
-<li class="">Browser specifications, operating system, and hardware identifiers</li>
-<li class="">Session duration, adoption questionnaire timestamps, and filter telemetry</li>
-<li class="">Cryptographic verification tokens and digital consent logs</li>
-</ul>
-</div>
-</div></article>
-<!-- SECTION 3 -->
-<article class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md" id="section-3"><div class="flex items-center gap-space-sm pb-space-xs">
-<div class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
-<span class="font-headline-sm text-headline-sm">03</span>
-</div>
-<div>
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary">Purpose Limitation</span>
-<h2 class="font-headline-lg text-headline-lg text-on-surface">3. How Your Information is Used</h2>
-</div>
-</div>
-<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-Adoptly strictly adheres to the data minimization mandate under RA 10173. Every data field requested is directly necessary for legitimate companion animal placement under Philippine regulatory standards:
-</p>
-<div class="space-y-space-sm">
-<div class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md">
-<div class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed">
-<span class="material-symbols-outlined text-[20px]">psychology</span>
-</div>
-<div class="space-y-1">
-<h4 class="font-label-lg text-label-lg text-on-surface">1. Behavioral &amp; Habitat Compatibility Matching</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Evaluating questionnaires to ensure an animal’s specific behavioral and space requirements align with your residential arrangement, conforming to Bureau of Animal Industry (BAI) animal welfare guidelines.
-</p>
-</div>
-</div>
-<div class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md">
-<div class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed">
-<span class="material-symbols-outlined text-[20px]">schedule_send</span>
-</div>
-<div class="space-y-1">
-<h4 class="font-label-lg text-label-lg text-on-surface">2. Direct Meet-and-Greet &amp; Status Coordination</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Enabling encrypted real-time communications between applicants and Philippine rescue foster guardians, managing home visit interviews, and facilitating digital adoption agreements.
-</p>
-</div>
-</div>
-<div class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md">
-<div class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed">
-<span class="material-symbols-outlined text-[20px]">fact_check</span>
-</div>
-<div class="space-y-1">
-<h4 class="font-label-lg text-label-lg text-on-surface">3. Municipal Registry &amp; Anti-Rabies Compliance</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Facilitating mandatory local city veterinary pet registration and rabies vaccination records pursuant to Republic Act No. 9482 (Anti-Rabies Act of 2007) and municipal animal control ordinances.
-</p>
-</div>
-</div>
-<div class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md">
-<div class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed">
-<span class="material-symbols-outlined text-[20px]">security</span>
-</div>
-<div class="space-y-1">
-<h4 class="font-label-lg text-label-lg text-on-surface">4. Animal Welfare Blacklist &amp; Protection Shielding</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Cross-referencing applicant identity records against verified Philippine shelter animal cruelty blacklists, unlicensed commercial breeders, and illegal trade syndicates to protect rescue animals.
-</p>
-</div>
-</div>
-</div></article>
-<!-- SECTION 4 -->
-<article class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md" id="section-4"><div class="flex items-center gap-space-sm pb-space-xs">
-<div class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
-<span class="font-headline-sm text-headline-sm">04</span>
-</div>
-<div>
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary">Direct Shield Guarantee</span>
-<h2 class="font-headline-lg text-headline-lg text-on-surface">4. Data Sharing &amp; Verification</h2>
-</div>
-</div>
-<p class="font-body-lg text-body-lg text-on-surface leading-relaxed">
-Applicant data is shared <strong class="text-primary font-bold">STRICTLY AND SOLELY</strong> with the specific SEC-registered animal rescue foundation or verified Philippine LGU shelter managing the pet application you explicitly authorize.
-</p>
-<div class="p-space-md rounded-xl bg-surface-container-low text-on-surface space-y-space-sm">
-<div class="flex items-center justify-between">
-<span class="font-label-md text-label-md text-on-surface">Adoptly Philippines Compartmentalized Flow</span>
-<span class="font-label-sm text-label-sm text-primary flex items-center gap-1">
-<span class="material-symbols-outlined text-[16px]">lock</span>
-Zero Leakage
-</span>
-</div>
-<div class="w-full py-space-sm overflow-x-auto">
-<svg class="w-full min-w-[540px] h-32" fill="none" viewBox="0 0 600 120" xmlns="http://www.w3.org/2000/svg">
-<!-- Adopter Box -->
-<rect class="text-surface-container-lowest shadow" fill="currentColor" height="70" rx="8" width="140" x="10" y="25"></rect>
-<text class="fill-current text-on-surface text-[12px] font-bold" text-anchor="middle" x="80" y="55">You (PH Applicant)</text>
-<text class="fill-current text-tertiary text-[10px]" text-anchor="middle" x="80" y="75">PhilID / RA 10173 Consent</text>
-<!-- Arrow 1 -->
-<path class="text-primary" d="M155 60 H225" stroke="currentColor" stroke-dasharray="4 4" stroke-width="2"></path>
-<circle class="text-primary-fixed" cx="190" cy="60" fill="currentColor" r="10"></circle>
-<text class="fill-current text-primary text-[10px] font-bold" text-anchor="middle" x="190" y="64">SSL</text>
-<!-- Central Adoptly Engine -->
-<rect class="text-secondary-container shadow-md" fill="currentColor" height="90" rx="10" width="140" x="230" y="15"></rect>
-<text class="fill-current text-on-secondary-fixed text-[13px] font-bold" text-anchor="middle" x="300" y="50">Adoptly PH Core</text>
-<text class="fill-current text-on-surface-variant text-[10px]" text-anchor="middle" x="300" y="70">NPC Registered PIC</text>
-<text class="fill-current text-primary text-[9px] font-semibold" text-anchor="middle" x="300" y="86">• No Commercial Resale</text>
-<!-- Arrow 2 -->
-<path class="text-primary" d="M375 60 H445" stroke="currentColor" stroke-width="2"></path>
-<polygon class="text-primary" fill="currentColor" points="445,55 455,60 445,65"></polygon>
-<!-- Rescue Partner -->
-<rect class="text-surface-container-lowest shadow" fill="currentColor" height="70" rx="8" width="140" x="450" y="25"></rect>
-<text class="fill-current text-on-surface text-[12px] font-bold" text-anchor="middle" x="520" y="55">Verified Rescue</text>
-<text class="fill-current text-[#4CAF50] text-[10px] font-semibold" text-anchor="middle" x="520" y="75">• SEC / BAI Partner Only</text>
-</svg>
-</div>
-</div>
-<div class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs">
-<div class="space-y-space-xs">
-<h4 class="font-label-lg text-label-lg text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-primary text-[20px]">thumb_up</span>
-Authorized PIP Processors
-</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-We engage accredited Personal Information Processors (PIPs) under binding NPC-compliant Data Sharing and Outsourcing Agreements for secure hosting, encrypted SMS 2FA notifications (e.g., local telco gateways), and automated identity verification.
-</p>
-</div>
-<div class="space-y-space-xs">
-<h4 class="font-label-lg text-label-lg text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-error text-[20px]">cancel</span>
-Prohibited Transfers
-</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Adoptly never sells, trades, or discloses Philippine applicant records, Barangay coordinates, or pet histories to commercial pet food manufacturers, financial marketing firms, or unvetted third parties.
-</p>
-</div>
-</div></article><article class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md transition-all" id="section-5">
-<div class="flex items-center gap-space-sm pb-space-xs">
-<div class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
-<span class="font-headline-sm text-headline-sm">05</span>
-</div>
-<div>
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary">Security Safeguards</span>
-<h2 class="font-headline-lg text-headline-lg text-on-surface">5. Storage &amp; NPC Security Compliance</h2>
-</div>
-</div>
-<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-Adoptly maintains organizational, physical, and technical measures pursuant to Section 20 of RA 10173 and NPC Circular 16-01 (Security of Personal Data in Government and Private Sectors):
-</p>
-<div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
-<div class="p-space-md rounded-lg bg-surface-container-low space-y-space-xs">
-<h4 class="font-label-lg text-label-lg text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-primary text-[20px]">enhanced_encryption</span>
-Encryption &amp; Access Controls
-</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-Personal data and sensitive personal information (such as PhilID credentials) are encrypted at rest using AES-256 and transmitted via TLS 1.3. Role-based least-privilege access is restricted exclusively to authorized shelter adoption coordinators.
-</p>
-</div>
-<div class="p-space-md rounded-lg bg-surface-container-low space-y-space-xs">
-<h4 class="font-label-lg text-label-lg text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-primary text-[20px]">notification_important</span>
-NPC Breach Protocol
-</h4>
-<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-In compliance with NPC Circular 16-03, Adoptly maintains an incident response protocol requiring notification to the National Privacy Commission and affected data subjects within seventy-two (72) hours of confirming any security incident involving personal data.
-</p>
-</div>
-</div>
-</article>
-<!-- SECTION 5 -->
-
-
-<!-- SECTION 6 -->
-
-
-<!-- SECTION 7 -->
-
-
-<!-- SECTION 8 -->
-
-
-</main>
-</div>
-</div>
-<!-- Micro Toast for PDF generation feedback -->
-<div class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none p-space-md rounded-xl bg-inverse-surface text-inverse-on-surface shadow-2xl flex items-center gap-space-sm max-w-sm" id="pdfToast">
-<span class="material-symbols-outlined text-primary text-[24px]">download_done</span>
-<div>
-<h5 class="font-label-md text-label-md">Downloading Policy PDF</h5>
-<p class="font-legal text-legal text-surface-dim">Official Adoptly v2.4 legal copy formatted for offline filing.</p>
-</div>
-</div>
-</div>
-<script>
-  // Smooth interactive scroll highlight for TOC
-  document.addEventListener('DOMContentLoaded', () => {
-    const sections = document.querySelectorAll('article[id^="section-"]');
-    const navLinks = document.querySelectorAll('.toc-link');
-
-
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const id = entry.target.getAttribute('id');
-          navLinks.forEach(link => {
-            const href = link.getAttribute('href');
-            if (href === '#' + id) {
-              link.classList.add('bg-secondary-container', 'text-on-secondary-fixed', 'font-semibold');
-              link.classList.remove('text-on-surface-variant');
-            } else {
-              link.classList.remove('bg-secondary-container', 'text-on-secondary-fixed', 'font-semibold');
-              link.classList.add('text-on-surface-variant');
-            }
-          });
+<!doctype html>
+<html class="light" lang="en" style="">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <meta content="web_standard" name="shell-type" />
+    <link href="https://fonts.googleapis.com" rel="preconnect" />
+    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @layer base {
+        html,
+        body {
+          margin: 0;
+          padding: 0;
         }
-      });
-    }, {
-      rootMargin: '-20% 0px -70% 0px'
-    });
-
-
-    sections.forEach(sec => observer.observe(sec));
-
-
-    // Download PDF Toast simulation
-    const downloadBtn = document.getElementById('downloadPdfBtn');
-    const toast = document.getElementById('pdfToast');
-
-
-    if (downloadBtn && toast) {
-      downloadBtn.addEventListener('click', () => {
-        toast.classList.remove('translate-y-24', 'opacity-0');
-        toast.classList.add('translate-y-0', 'opacity-100');
-        setTimeout(() => {
-          toast.classList.add('translate-y-24', 'opacity-0');
-          toast.classList.remove('translate-y-0', 'opacity-100');
-        }, 3600);
-      });
-    }
-  });
-
-
-  // Client inquiry form handling
-  function handleInquirySubmit() {
-    const form = document.getElementById('privacyInquiryForm');
-    const successMsg = document.getElementById('inquirySuccessMessage');
-    const submitBtn = document.getElementById('submitInquiryBtn');
-
-
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span> Processing...';
-    }
-
-
-    setTimeout(() => {
-      if (form) form.reset();
-      if (successMsg) successMsg.classList.remove('hidden');
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">done</span> Sent';
+        body {
+          overscroll-behavior: none;
+        }
+        main > :first-child {
+          margin-top: 0 !important;
+        }
+        main > :last-child {
+          margin-bottom: 0 !important;
+        }
       }
-    }, 900);
-  }
-</script></main>
-<div id="footer-placeholder"></div>
-<script src="../Js/Components.js"></script>
-</body></html>
+      ::-webkit-scrollbar {
+        display: none;
+      }
+    </style>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              "tertiary-fixed-dim": "#dcc0bc",
+              secondary: "#665d4f",
+              "on-tertiary-container": "#fffbff",
+              "on-primary-fixed": "#410002",
+              error: "#ba1a1a",
+              "on-error-container": "#93000a",
+              "on-tertiary-fixed-variant": "#56423f",
+              "on-secondary-container": "#6b6153",
+              "tertiary-container": "#876f6c",
+              "surface-tint": "#ab342c",
+              "on-surface": "#1b1b1c",
+              "on-secondary": "#ffffff",
+              "surface-container-low": "#f6f3f2",
+              "on-primary": "#ffffff",
+              "on-secondary-fixed": "#211b10",
+              "on-error": "#ffffff",
+              "on-tertiary": "#ffffff",
+              outline: "#8c716d",
+              "on-tertiary-fixed": "#271816",
+              tertiary: "#6d5754",
+              "inverse-surface": "#303030",
+              "surface-bright": "#fcf9f8",
+              "on-primary-container": "#fffbff",
+              "surface-container-lowest": "#ffffff",
+              "surface-dim": "#dcd9d9",
+              surface: "#fcf9f8",
+              "inverse-on-surface": "#f3f0ef",
+              "primary-fixed-dim": "#ffb4ab",
+              background: "#fcf9f8",
+              "on-primary-fixed-variant": "#8a1b18",
+              "on-secondary-fixed-variant": "#4e4639",
+              "secondary-fixed-dim": "#d2c5b4",
+              "secondary-fixed": "#eee1cf",
+              "surface-container": "#f0eded",
+              primary: "#a8312a",
+              "surface-variant": "#e5e2e1",
+              "secondary-container": "#ebdecc",
+              "surface-container-highest": "#e5e2e1",
+              "error-container": "#ffdad6",
+              "surface-container-high": "#eae7e7",
+              "primary-fixed": "#ffdad6",
+              "inverse-primary": "#ffb4ab",
+              "outline-variant": "#dfbfbb",
+              "tertiary-fixed": "#fadcd8",
+              "on-surface-variant": "#58413e",
+              "primary-container": "#c94940",
+              "on-background": "#1b1b1c",
+            },
+            borderRadius: {
+              DEFAULT: "0.25rem",
+              lg: "0.5rem",
+              xl: "0.75rem",
+              full: "9999px",
+            },
+            spacing: {
+              "space-xl": "2.5rem",
+              "margin-tablet": "2rem",
+              margin: "3rem",
+              gutter: "1.5rem",
+              "space-lg": "1.5rem",
+              "space-sm": "0.5rem",
+              "margin-mobile": "1rem",
+              "gutter-mobile": "1rem",
+              "space-md": "1rem",
+              "space-xs": "0.25rem",
+            },
+            fontFamily: {
+              "body-sm": ["Plus Jakarta Sans"],
+              "label-md": ["Plus Jakarta Sans"],
+              "headline-xl-mobile": ["Plus Jakarta Sans"],
+              legal: ["Plus Jakarta Sans"],
+              "label-lg": ["Plus Jakarta Sans"],
+              "headline-xl": ["Plus Jakarta Sans"],
+              "headline-sm": ["Plus Jakarta Sans"],
+              "body-md": ["Plus Jakarta Sans"],
+              "headline-lg": ["Plus Jakarta Sans"],
+              "headline-lg-mobile": ["Plus Jakarta Sans"],
+              "label-sm": ["Plus Jakarta Sans"],
+              "headline-md": ["Plus Jakarta Sans"],
+              "body-lg": ["Plus Jakarta Sans"],
+            },
+            fontSize: {
+              "body-sm": ["14px", { lineHeight: "20px", fontWeight: "400" }],
+              "label-md": ["14px", { lineHeight: "18px", fontWeight: "600" }],
+              "headline-xl-mobile": [
+                "32px",
+                {
+                  lineHeight: "40px",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "700",
+                },
+              ],
+              legal: ["12px", { lineHeight: "18px", fontWeight: "400" }],
+              "label-lg": ["16px", { lineHeight: "22px", fontWeight: "600" }],
+              "headline-xl": [
+                "48px",
+                {
+                  lineHeight: "56px",
+                  letterSpacing: "-0.02em",
+                  fontWeight: "700",
+                },
+              ],
+              "headline-sm": [
+                "20px",
+                { lineHeight: "28px", fontWeight: "600" },
+              ],
+              "body-md": ["16px", { lineHeight: "24px", fontWeight: "400" }],
+              "headline-lg": [
+                "36px",
+                {
+                  lineHeight: "44px",
+                  letterSpacing: "-0.015em",
+                  fontWeight: "700",
+                },
+              ],
+              "headline-lg-mobile": [
+                "26px",
+                {
+                  lineHeight: "34px",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "700",
+                },
+              ],
+              "label-sm": [
+                "12px",
+                {
+                  lineHeight: "16px",
+                  letterSpacing: "0.04em",
+                  fontWeight: "600",
+                },
+              ],
+              "headline-md": [
+                "24px",
+                {
+                  lineHeight: "32px",
+                  letterSpacing: "-0.01em",
+                  fontWeight: "700",
+                },
+              ],
+              "body-lg": ["18px", { lineHeight: "28px", fontWeight: "400" }],
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body
+    class="bg-background font-body-md text-on-surface antialiased min-h-screen flex flex-col justify-between"
+  >
+    <div id="navbar-placeholder"></div>
+    <main class="w-full bg-background flex-1">
+      <div class="flex flex-col w-full">
+        <!-- Top Banner / Intro Area with Soft Warmth & Distinct Asymmetry -->
+        <section
+          class="w-full bg-surface-container-low px-margin-mobile md:px-margin-tablet lg:px-margin pt-space-lg pb-space-xl"
+        >
+          <div class="max-w-[1360px] mx-auto">
+            <!-- Breadcrumb -->
+            <nav
+              aria-label="Breadcrumb"
+              class="flex items-center gap-space-xs text-on-surface-variant font-label-sm text-label-sm mb-space-md"
+            >
+              <a
+                class="hover:text-primary transition-colors flex items-center gap-1"
+                data-path="home"
+                href="../Html/index.html"
+              >
+                <span class="material-symbols-outlined text-[15px]">home</span>
+                <span class="">Home</span>
+              </a>
+              <span class="text-outline-variant font-medium">/</span>
+              <span class="text-on-surface-variant"
+                >Legal &amp; Compliance</span
+              >
+              <span class="text-outline-variant font-medium">/</span>
+              <span class="text-primary font-semibold">Privacy Policy</span>
+            </nav>
+            <!-- Header Grid: Typographic Authority meets Rescue Care -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-end">
+              <div class="lg:col-span-8 space-y-space-md">
+                <h1
+                  class="font-headline-xl text-headline-xl text-on-surface tracking-tight leading-tight"
+                >
+                  Adoptly Privacy Policy
+                </h1>
+                <p
+                  class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl leading-relaxed"
+                >
+                  Our commitment to protecting your privacy, your household
+                  information, and safeguarding rescue pet matching workflows
+                  with transparent, bank-grade institutional standards.
+                </p>
+                <!-- Status Bar & Transparency Indicator -->
+                <div
+                  class="flex flex-wrap items-center gap-space-md pt-space-xs"
+                >
+                  <div
+                    class="flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-surface-container-lowest text-on-surface shadow-sm font-label-sm text-label-sm"
+                  >
+                    <span
+                      class="w-2.5 h-2.5 rounded-full bg-[#4CAF50] inline-block animate-pulse"
+                    ></span>
+                    <span class="font-semibold text-on-surface"
+                      >NPC Registered • RA 10173 Compliant</span
+                    >
+                  </div>
+                  <div
+                    class="flex items-center gap-space-xs text-on-surface-variant font-body-sm text-body-sm"
+                  ></div>
+                  <div
+                    class="flex items-center gap-space-xs text-on-surface-variant font-body-sm text-body-sm"
+                  >
+                    <span
+                      class="material-symbols-outlined text-[18px] text-tertiary"
+                      >block</span
+                    >
+                    <span class="font-semibold text-primary"
+                      >Zero advertiser data selling</span
+                    >
+                  </div>
+                </div>
+              </div>
+              <!-- Action Drawer: Policy Utilities -->
+              <div
+                class="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-space-sm justify-end lg:items-end"
+              ></div>
+            </div>
+          </div>
+        </section>
+        <!-- Main Content Grid with Asymmetric Sticky Sidebar -->
+        <div
+          class="w-full px-margin-mobile md:px-margin-tablet lg:px-margin py-space-xl"
+        >
+          <div
+            class="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter relative"
+          >
+            <!-- LEFT SIDEBAR: Sticky Interactive Navigation & Compliance Pledge -->
+            <aside class="lg:col-span-4 xl:col-span-3 space-y-space-lg">
+              <div class="lg:sticky lg:top-24 space-y-space-md">
+                <!-- Sticky TOC Card -->
+                <div
+                  class="p-space-md rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md"
+                >
+                  <div class="flex items-center justify-between pb-space-xs">
+                    <h3
+                      class="font-headline-sm text-headline-sm text-on-surface tracking-tight"
+                    >
+                      Table of Contents
+                    </h3>
+                    <span
+                      class="material-symbols-outlined text-secondary text-[20px]"
+                      >menu_book</span
+                    >
+                  </div>
+                  <!-- Dynamic Quick Nav Links -->
+                  <nav
+                    aria-label="Policy sections"
+                    class="space-y-1 text-left font-body-sm text-body-sm"
+                    id="tocNav"
+                  >
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all bg-secondary-container text-on-secondary-fixed font-semibold"
+                      href="#section-1"
+                    >
+                      <span class="truncate"
+                        >1. Overview &amp; Platform Scope</span
+                      >
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant"
+                      href="#section-2"
+                    >
+                      <span class="truncate">2. Information We Collect</span>
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant"
+                      href="#section-3"
+                    >
+                      <span class="truncate">3. How Information is Used</span>
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant"
+                      href="#section-4"
+                    >
+                      <span class="truncate"
+                        >4. Data Sharing &amp; Verification</span
+                      >
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant"
+                      href="#section-5"
+                    >
+                      <span class="truncate"
+                        >5. Storage &amp; NPC Security</span
+                      >
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                  </nav>
+                </div>
+                <!-- Strict No-Sale Guarantee Badge Card -->
+                <div
+                  class="p-space-lg rounded-xl bg-secondary-container text-on-secondary-fixed shadow-md relative overflow-hidden space-y-space-sm"
+                >
+                  <div
+                    class="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm mb-space-xs"
+                  >
+                    <span class="material-symbols-outlined text-[26px]"
+                      >shield_with_heart</span
+                    >
+                  </div>
+                  <h4
+                    class="font-headline-sm text-headline-sm text-on-surface leading-tight"
+                  >
+                    Strict No-Sale Guarantee
+                  </h4>
+                  <p
+                    class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                  >
+                    We never sell, rent, monetize, or broker your personal,
+                    household, or applicant screening data to commercial third
+                    parties, marketers, or data brokers. Ever.
+                  </p>
+                  <div
+                    class="pt-space-xs flex items-center gap-space-xs text-primary font-label-sm text-label-sm"
+                  >
+                    <span class="material-symbols-outlined text-[18px]"
+                      >verified</span
+                    >
+                    <span class="font-semibold"
+                      >Adoptly Shelter Trust Charter</span
+                    >
+                  </div>
+                </div>
+                <!-- Quick Regulatory Reference Box -->
+                <div
+                  class="p-space-md rounded-xl bg-surface-container-low text-on-surface-variant space-y-space-xs"
+                >
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="material-symbols-outlined text-primary text-[18px]"
+                      >policy</span
+                    >
+                    <span class="font-label-md text-label-md text-on-surface"
+                      >Philippine Regulatory Alignment</span
+                    >
+                  </div>
+                  <p class="font-legal text-legal leading-relaxed">
+                    Fully compliant with Republic Act No. 10173 (Data Privacy
+                    Act of 2012), its 2016 IRR, NPC Circulars, and Animal
+                    Welfare Act (RA 8485 as amended by RA 10631).
+                  </p>
+                </div>
+              </div>
+            </aside>
+            <!-- RIGHT COLUMN: Detailed Legal Copywriting -->
+            <main class="lg:col-span-8 xl:col-span-9 space-y-space-xl">
+              <!-- SECTION 1 -->
+              <article
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md transition-all"
+                id="section-1"
+              >
+                <div class="flex items-center gap-space-sm pb-space-xs">
+                  <div
+                    class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center"
+                  >
+                    <span class="font-headline-sm text-headline-sm">01</span>
+                  </div>
+                  <div>
+                    <span
+                      class="font-label-sm text-label-sm uppercase tracking-wider text-primary"
+                      >Foundational Framework</span
+                    >
+                    <h2
+                      class="font-headline-lg text-headline-lg text-on-surface"
+                    >
+                      1. Overview &amp; Platform Scope
+                    </h2>
+                  </div>
+                </div>
+                <p
+                  class="font-body-lg text-body-lg text-on-surface leading-relaxed"
+                >
+                  Adoptly operates as a secure digital clearinghouse and
+                  matching network designed exclusively to connect prospective
+                  adopters and foster guardians with verified SEC-registered
+                  animal welfare foundations, Bureau of Animal Industry
+                  (BAI)-accredited rescue organizations, and licensed municipal
+                  and city veterinary pounds across Luzon, Visayas, and Mindanao
+                  (including Metro Manila, Cebu, and Davao).
+                </p>
+                <p
+                  class="font-body-md text-body-md text-on-surface-variant leading-relaxed"
+                >
+                  This Privacy Policy governs every interaction with our
+                  website, mobile interface, adoption questionnaire workflows,
+                  background coordination tools, and customer support channels
+                  in the Philippines. Under Republic Act No. 10173 (the Data
+                  Privacy Act of 2012), Adoptly acts as a Personal Information
+                  Controller (PIC) committed to transparency, legitimate
+                  purpose, and proportionality in all applicant screening
+                  operations.
+                </p>
+                <div
+                  class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md"
+                >
+                  <span
+                    class="material-symbols-outlined text-primary text-[24px] mt-0.5"
+                    >volunteer_activism</span
+                  >
+                  <div class="space-y-1">
+                    <h4 class="font-label-lg text-label-lg text-on-surface">
+                      Our Fiduciary Animal Welfare Responsibility
+                    </h4>
+                    <p
+                      class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                    >
+                      Pursuant to the Philippine Animal Welfare Act (RA 8485, as
+                      amended by RA 10631), Adoptly ensures personal information
+                      collected during vetting is processed solely to verify
+                      dwelling safety, assess adopter capability, and prevent
+                      animal cruelty, neglect, or unlawful abandonment.
+                    </p>
+                  </div>
+                </div>
+              </article>
+              <!-- SECTION 2 -->
+              <article
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-lg"
+                id="section-2"
+              >
+                <div class="flex items-center gap-space-sm pb-space-xs">
+                  <div
+                    class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center"
+                  >
+                    <span class="font-headline-sm text-headline-sm">02</span>
+                  </div>
+                  <div>
+                    <span
+                      class="font-label-sm text-label-sm uppercase tracking-wider text-primary"
+                      >Data Classification</span
+                    >
+                    <h2
+                      class="font-headline-lg text-headline-lg text-on-surface"
+                    >
+                      2. Information We Collect
+                    </h2>
+                  </div>
+                </div>
+                <p
+                  class="font-body-md text-body-md text-on-surface-variant leading-relaxed"
+                >
+                  In strict compliance with the National Privacy Commission
+                  (NPC) principle of proportionality, Adoptly categorizes
+                  collected information into four unambiguous operational tiers
+                  required by Philippine animal welfare groups and partner city
+                  shelters:
+                </p>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+                  <!-- Tier A: Personal Identification -->
+                  <div
+                    class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm"
+                  >
+                    <div class="flex items-center gap-space-sm text-primary">
+                      <span class="material-symbols-outlined text-[24px]"
+                        >badge</span
+                      >
+                      <h3
+                        class="font-headline-sm text-headline-sm text-on-surface"
+                      >
+                        Personal Identification
+                      </h3>
+                    </div>
+                    <ul
+                      class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5"
+                    >
+                      <li class="">
+                        Full legal name, honorific, and preferred contact
+                        details
+                      </li>
+                      <li class="">
+                        Verified email address and Philippine mobile number (+63
+                        format)
+                      </li>
+                      <li class="">
+                        Valid Philippine government ID (PhilID / National ID,
+                        Philippine Passport, UMID, PRC ID, or Driver's License)
+                      </li>
+                      <li class="">
+                        Applicant selfie or profile photograph for verified
+                        rescue meet-and-greets
+                      </li>
+                    </ul>
+                  </div>
+                  <!-- Tier B: Household & Housing Environment -->
+                  <div
+                    class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm"
+                  >
+                    <div class="flex items-center gap-space-sm text-primary">
+                      <span class="material-symbols-outlined text-[24px]"
+                        >cottage</span
+                      >
+                      <h3
+                        class="font-headline-sm text-headline-sm text-on-surface"
+                      >
+                        Household &amp; Housing Details
+                      </h3>
+                    </div>
+                    <ul
+                      class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5"
+                    >
+                      <li class="">
+                        Residential address and Barangay / City location
+                        verification
+                      </li>
+                      <li class="">
+                        Housing classification (owned property, rental unit, or
+                        condominium)
+                      </li>
+                      <li class="">
+                        Condominium Corporation House Rules &amp; HOA Pet
+                        Ownership clearance
+                      </li>
+                      <li class="">
+                        Dwelling physical security (gate/fence height, balcony
+                        netting, household member census)
+                      </li>
+                    </ul>
+                  </div>
+                  <!-- Tier C: Pet Ownership & Veterinary History -->
+                  <div
+                    class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm"
+                  >
+                    <div class="flex items-center gap-space-sm text-primary">
+                      <span class="material-symbols-outlined text-[24px]"
+                        >medical_services</span
+                      >
+                      <h3
+                        class="font-headline-sm text-headline-sm text-on-surface"
+                      >
+                        Veterinary &amp; Pet History
+                      </h3>
+                    </div>
+                    <ul
+                      class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5"
+                    >
+                      <li class="">
+                        Census of current companion pets in the Philippine
+                        household
+                      </li>
+                      <li class="">
+                        Spay/neuter verification and mandatory Anti-Rabies
+                        vaccination records (RA 9482)
+                      </li>
+                      <li class="">
+                        Attending Philippine veterinary clinic or licensed
+                        veterinarian contact details
+                      </li>
+                      <li class="">
+                        Five-year ownership track record and previous pet care
+                        history
+                      </li>
+                    </ul>
+                  </div>
+                  <!-- Tier D: Technical & Telemetry Data -->
+                  <div
+                    class="p-space-md rounded-xl bg-surface-container-low space-y-space-sm"
+                  >
+                    <div class="flex items-center gap-space-sm text-primary">
+                      <span class="material-symbols-outlined text-[24px]"
+                        >devices</span
+                      >
+                      <h3
+                        class="font-headline-sm text-headline-sm text-on-surface"
+                      >
+                        Technical &amp; Telemetry Data
+                      </h3>
+                    </div>
+                    <ul
+                      class="space-y-space-xs font-body-sm text-body-sm text-on-surface-variant list-disc pl-5"
+                    >
+                      <li class="">
+                        Philippine ISP routing IP address and approximate
+                        city-level geolocation
+                      </li>
+                      <li class="">
+                        Browser specifications, operating system, and hardware
+                        identifiers
+                      </li>
+                      <li class="">
+                        Session duration, adoption questionnaire timestamps, and
+                        filter telemetry
+                      </li>
+                      <li class="">
+                        Cryptographic verification tokens and digital consent
+                        logs
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </article>
+              <!-- SECTION 3 -->
+              <article
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md"
+                id="section-3"
+              >
+                <div class="flex items-center gap-space-sm pb-space-xs">
+                  <div
+                    class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center"
+                  >
+                    <span class="font-headline-sm text-headline-sm">03</span>
+                  </div>
+                  <div>
+                    <span
+                      class="font-label-sm text-label-sm uppercase tracking-wider text-primary"
+                      >Purpose Limitation</span
+                    >
+                    <h2
+                      class="font-headline-lg text-headline-lg text-on-surface"
+                    >
+                      3. How Your Information is Used
+                    </h2>
+                  </div>
+                </div>
+                <p
+                  class="font-body-md text-body-md text-on-surface-variant leading-relaxed"
+                >
+                  Adoptly strictly adheres to the data minimization mandate
+                  under RA 10173. Every data field requested is directly
+                  necessary for legitimate companion animal placement under
+                  Philippine regulatory standards:
+                </p>
+                <div class="space-y-space-sm">
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md"
+                  >
+                    <div
+                      class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed"
+                    >
+                      <span class="material-symbols-outlined text-[20px]"
+                        >psychology</span
+                      >
+                    </div>
+                    <div class="space-y-1">
+                      <h4 class="font-label-lg text-label-lg text-on-surface">
+                        1. Behavioral &amp; Habitat Compatibility Matching
+                      </h4>
+                      <p
+                        class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                      >
+                        Evaluating questionnaires to ensure an animal’s specific
+                        behavioral and space requirements align with your
+                        residential arrangement, conforming to Bureau of Animal
+                        Industry (BAI) animal welfare guidelines.
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md"
+                  >
+                    <div
+                      class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed"
+                    >
+                      <span class="material-symbols-outlined text-[20px]"
+                        >schedule_send</span
+                      >
+                    </div>
+                    <div class="space-y-1">
+                      <h4 class="font-label-lg text-label-lg text-on-surface">
+                        2. Direct Meet-and-Greet &amp; Status Coordination
+                      </h4>
+                      <p
+                        class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                      >
+                        Enabling encrypted real-time communications between
+                        applicants and Philippine rescue foster guardians,
+                        managing home visit interviews, and facilitating digital
+                        adoption agreements.
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md"
+                  >
+                    <div
+                      class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed"
+                    >
+                      <span class="material-symbols-outlined text-[20px]"
+                        >fact_check</span
+                      >
+                    </div>
+                    <div class="space-y-1">
+                      <h4 class="font-label-lg text-label-lg text-on-surface">
+                        3. Municipal Registry &amp; Anti-Rabies Compliance
+                      </h4>
+                      <p
+                        class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                      >
+                        Facilitating mandatory local city veterinary pet
+                        registration and rabies vaccination records pursuant to
+                        Republic Act No. 9482 (Anti-Rabies Act of 2007) and
+                        municipal animal control ordinances.
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low flex items-start gap-space-md"
+                  >
+                    <div
+                      class="p-2 rounded-lg bg-secondary-container text-on-secondary-fixed"
+                    >
+                      <span class="material-symbols-outlined text-[20px]"
+                        >security</span
+                      >
+                    </div>
+                    <div class="space-y-1">
+                      <h4 class="font-label-lg text-label-lg text-on-surface">
+                        4. Animal Welfare Blacklist &amp; Protection Shielding
+                      </h4>
+                      <p
+                        class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                      >
+                        Cross-referencing applicant identity records against
+                        verified Philippine shelter animal cruelty blacklists,
+                        unlicensed commercial breeders, and illegal trade
+                        syndicates to protect rescue animals.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </article>
+              <!-- SECTION 4 -->
+              <article
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md"
+                id="section-4"
+              >
+                <div class="flex items-center gap-space-sm pb-space-xs">
+                  <div
+                    class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center"
+                  >
+                    <span class="font-headline-sm text-headline-sm">04</span>
+                  </div>
+                  <div>
+                    <span
+                      class="font-label-sm text-label-sm uppercase tracking-wider text-primary"
+                      >Direct Shield Guarantee</span
+                    >
+                    <h2
+                      class="font-headline-lg text-headline-lg text-on-surface"
+                    >
+                      4. Data Sharing &amp; Verification
+                    </h2>
+                  </div>
+                </div>
+                <p
+                  class="font-body-lg text-body-lg text-on-surface leading-relaxed"
+                >
+                  Applicant data is shared
+                  <strong class="text-primary font-bold"
+                    >STRICTLY AND SOLELY</strong
+                  >
+                  with the specific SEC-registered animal rescue foundation or
+                  verified Philippine LGU shelter managing the pet application
+                  you explicitly authorize.
+                </p>
+                <div
+                  class="p-space-md rounded-xl bg-surface-container-low text-on-surface space-y-space-sm"
+                >
+                  <div class="flex items-center justify-between">
+                    <span class="font-label-md text-label-md text-on-surface"
+                      >Adoptly Philippines Compartmentalized Flow</span
+                    >
+                    <span
+                      class="font-label-sm text-label-sm text-primary flex items-center gap-1"
+                    >
+                      <span class="material-symbols-outlined text-[16px]"
+                        >lock</span
+                      >
+                      Zero Leakage
+                    </span>
+                  </div>
+                  <div class="w-full py-space-sm overflow-x-auto">
+                    <svg
+                      class="w-full min-w-[540px] h-32"
+                      fill="none"
+                      viewBox="0 0 600 120"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <!-- Adopter Box -->
+                      <rect
+                        class="text-surface-container-lowest shadow"
+                        fill="currentColor"
+                        height="70"
+                        rx="8"
+                        width="140"
+                        x="10"
+                        y="25"
+                      ></rect>
+                      <text
+                        class="fill-current text-on-surface text-[12px] font-bold"
+                        text-anchor="middle"
+                        x="80"
+                        y="55"
+                      >
+                        You (PH Applicant)
+                      </text>
+                      <text
+                        class="fill-current text-tertiary text-[10px]"
+                        text-anchor="middle"
+                        x="80"
+                        y="75"
+                      >
+                        PhilID / RA 10173 Consent
+                      </text>
+                      <!-- Arrow 1 -->
+                      <path
+                        class="text-primary"
+                        d="M155 60 H225"
+                        stroke="currentColor"
+                        stroke-dasharray="4 4"
+                        stroke-width="2"
+                      ></path>
+                      <circle
+                        class="text-primary-fixed"
+                        cx="190"
+                        cy="60"
+                        fill="currentColor"
+                        r="10"
+                      ></circle>
+                      <text
+                        class="fill-current text-primary text-[10px] font-bold"
+                        text-anchor="middle"
+                        x="190"
+                        y="64"
+                      >
+                        SSL
+                      </text>
+                      <!-- Central Adoptly Engine -->
+                      <rect
+                        class="text-secondary-container shadow-md"
+                        fill="currentColor"
+                        height="90"
+                        rx="10"
+                        width="140"
+                        x="230"
+                        y="15"
+                      ></rect>
+                      <text
+                        class="fill-current text-on-secondary-fixed text-[13px] font-bold"
+                        text-anchor="middle"
+                        x="300"
+                        y="50"
+                      >
+                        Adoptly PH Core
+                      </text>
+                      <text
+                        class="fill-current text-on-surface-variant text-[10px]"
+                        text-anchor="middle"
+                        x="300"
+                        y="70"
+                      >
+                        NPC Registered PIC
+                      </text>
+                      <text
+                        class="fill-current text-primary text-[9px] font-semibold"
+                        text-anchor="middle"
+                        x="300"
+                        y="86"
+                      >
+                        • No Commercial Resale
+                      </text>
+                      <!-- Arrow 2 -->
+                      <path
+                        class="text-primary"
+                        d="M375 60 H445"
+                        stroke="currentColor"
+                        stroke-width="2"
+                      ></path>
+                      <polygon
+                        class="text-primary"
+                        fill="currentColor"
+                        points="445,55 455,60 445,65"
+                      ></polygon>
+                      <!-- Rescue Partner -->
+                      <rect
+                        class="text-surface-container-lowest shadow"
+                        fill="currentColor"
+                        height="70"
+                        rx="8"
+                        width="140"
+                        x="450"
+                        y="25"
+                      ></rect>
+                      <text
+                        class="fill-current text-on-surface text-[12px] font-bold"
+                        text-anchor="middle"
+                        x="520"
+                        y="55"
+                      >
+                        Verified Rescue
+                      </text>
+                      <text
+                        class="fill-current text-[#4CAF50] text-[10px] font-semibold"
+                        text-anchor="middle"
+                        x="520"
+                        y="75"
+                      >
+                        • SEC / BAI Partner Only
+                      </text>
+                    </svg>
+                  </div>
+                </div>
+                <div
+                  class="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-space-xs"
+                >
+                  <div class="space-y-space-xs">
+                    <h4
+                      class="font-label-lg text-label-lg text-on-surface flex items-center gap-2"
+                    >
+                      <span
+                        class="material-symbols-outlined text-primary text-[20px]"
+                        >thumb_up</span
+                      >
+                      Authorized PIP Processors
+                    </h4>
+                    <p
+                      class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                    >
+                      We engage accredited Personal Information Processors
+                      (PIPs) under binding NPC-compliant Data Sharing and
+                      Outsourcing Agreements for secure hosting, encrypted SMS
+                      2FA notifications (e.g., local telco gateways), and
+                      automated identity verification.
+                    </p>
+                  </div>
+                  <div class="space-y-space-xs">
+                    <h4
+                      class="font-label-lg text-label-lg text-on-surface flex items-center gap-2"
+                    >
+                      <span
+                        class="material-symbols-outlined text-error text-[20px]"
+                        >cancel</span
+                      >
+                      Prohibited Transfers
+                    </h4>
+                    <p
+                      class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                    >
+                      Adoptly never sells, trades, or discloses Philippine
+                      applicant records, Barangay coordinates, or pet histories
+                      to commercial pet food manufacturers, financial marketing
+                      firms, or unvetted third parties.
+                    </p>
+                  </div>
+                </div>
+              </article>
+              <article
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-xl bg-surface-container-lowest shadow-sm space-y-space-md transition-all"
+                id="section-5"
+              >
+                <div class="flex items-center gap-space-sm pb-space-xs">
+                  <div
+                    class="w-10 h-10 rounded-lg bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center"
+                  >
+                    <span class="font-headline-sm text-headline-sm">05</span>
+                  </div>
+                  <div>
+                    <span
+                      class="font-label-sm text-label-sm uppercase tracking-wider text-primary"
+                      >Security Safeguards</span
+                    >
+                    <h2
+                      class="font-headline-lg text-headline-lg text-on-surface"
+                    >
+                      5. Storage &amp; NPC Security Compliance
+                    </h2>
+                  </div>
+                </div>
+                <p
+                  class="font-body-md text-body-md text-on-surface-variant leading-relaxed"
+                >
+                  Adoptly maintains organizational, physical, and technical
+                  measures pursuant to Section 20 of RA 10173 and NPC Circular
+                  16-01 (Security of Personal Data in Government and Private
+                  Sectors):
+                </p>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low space-y-space-xs"
+                  >
+                    <h4
+                      class="font-label-lg text-label-lg text-on-surface flex items-center gap-2"
+                    >
+                      <span
+                        class="material-symbols-outlined text-primary text-[20px]"
+                        >enhanced_encryption</span
+                      >
+                      Encryption &amp; Access Controls
+                    </h4>
+                    <p
+                      class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                    >
+                      Personal data and sensitive personal information (such as
+                      PhilID credentials) are encrypted at rest using AES-256
+                      and transmitted via TLS 1.3. Role-based least-privilege
+                      access is restricted exclusively to authorized shelter
+                      adoption coordinators.
+                    </p>
+                  </div>
+                  <div
+                    class="p-space-md rounded-lg bg-surface-container-low space-y-space-xs"
+                  >
+                    <h4
+                      class="font-label-lg text-label-lg text-on-surface flex items-center gap-2"
+                    >
+                      <span
+                        class="material-symbols-outlined text-primary text-[20px]"
+                        >notification_important</span
+                      >
+                      NPC Breach Protocol
+                    </h4>
+                    <p
+                      class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
+                    >
+                      In compliance with NPC Circular 16-03, Adoptly maintains
+                      an incident response protocol requiring notification to
+                      the National Privacy Commission and affected data subjects
+                      within seventy-two (72) hours of confirming any security
+                      incident involving personal data.
+                    </p>
+                  </div>
+                </div>
+              </article>
+              <!-- SECTION 5 -->
 
+              <!-- SECTION 6 -->
+
+              <!-- SECTION 7 -->
+
+              <!-- SECTION 8 -->
+            </main>
+          </div>
+        </div>
+        <!-- Micro Toast for PDF generation feedback -->
+        <div
+          class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none p-space-md rounded-xl bg-inverse-surface text-inverse-on-surface shadow-2xl flex items-center gap-space-sm max-w-sm"
+          id="pdfToast"
+        >
+          <span class="material-symbols-outlined text-primary text-[24px]"
+            >download_done</span
+          >
+          <div>
+            <h5 class="font-label-md text-label-md">Downloading Policy PDF</h5>
+            <p class="font-legal text-legal text-surface-dim">
+              Official Adoptly v2.4 legal copy formatted for offline filing.
+            </p>
+          </div>
+        </div>
+      </div>
+      <script>
+        // Smooth interactive scroll highlight for TOC
+        document.addEventListener("DOMContentLoaded", () => {
+          const sections = document.querySelectorAll('article[id^="section-"]');
+          const navLinks = document.querySelectorAll(".toc-link");
+
+          const observer = new IntersectionObserver(
+            (entries) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  const id = entry.target.getAttribute("id");
+                  navLinks.forEach((link) => {
+                    const href = link.getAttribute("href");
+                    if (href === "#" + id) {
+                      link.classList.add(
+                        "bg-secondary-container",
+                        "text-on-secondary-fixed",
+                        "font-semibold",
+                      );
+                      link.classList.remove("text-on-surface-variant");
+                    } else {
+                      link.classList.remove(
+                        "bg-secondary-container",
+                        "text-on-secondary-fixed",
+                        "font-semibold",
+                      );
+                      link.classList.add("text-on-surface-variant");
+                    }
+                  });
+                }
+              });
+            },
+            {
+              rootMargin: "-20% 0px -70% 0px",
+            },
+          );
+
+          sections.forEach((sec) => observer.observe(sec));
+
+          // Download PDF Toast simulation
+          const downloadBtn = document.getElementById("downloadPdfBtn");
+          const toast = document.getElementById("pdfToast");
+
+          if (downloadBtn && toast) {
+            downloadBtn.addEventListener("click", () => {
+              toast.classList.remove("translate-y-24", "opacity-0");
+              toast.classList.add("translate-y-0", "opacity-100");
+              setTimeout(() => {
+                toast.classList.add("translate-y-24", "opacity-0");
+                toast.classList.remove("translate-y-0", "opacity-100");
+              }, 3600);
+            });
+          }
+        });
+
+        // Client inquiry form handling
+        function handleInquirySubmit() {
+          const form = document.getElementById("privacyInquiryForm");
+          const successMsg = document.getElementById("inquirySuccessMessage");
+          const submitBtn = document.getElementById("submitInquiryBtn");
+
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML =
+              '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span> Processing...';
+          }
+
+          setTimeout(() => {
+            if (form) form.reset();
+            if (successMsg) successMsg.classList.remove("hidden");
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML =
+                '<span class="material-symbols-outlined text-[18px]">done</span> Sent';
+            }
+          }, 900);
+        }
+      </script>
+    </main>
+    <div id="footer-placeholder"></div>
+    <script src="../Js/Components.js"></script>
+  </body>
+</html>

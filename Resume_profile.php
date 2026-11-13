@@ -3,6 +3,12 @@ declare(strict_types=1);
 if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
+if (empty($_SESSION['loggedInUser'])) {
+  $_SESSION['after_login_redirect'] = 'Resume_profile.php';
+  $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account first to access your adopter profile.';
+  header('Location: php/log_in.php?msg=login_required');
+  exit;
+}
 $profileSaved = !empty($_SESSION['profile_saved']);
 unset($_SESSION['profile_saved']);
 require_once __DIR__ . '/profile_data.php';

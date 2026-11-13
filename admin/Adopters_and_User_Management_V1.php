@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
@@ -93,11 +96,11 @@
 <!-- Profile Badge -->
 <div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 pl-2 cursor-pointer" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-600 font-bold text-xs">
-  AU
+  <?= htmlspecialchars(get_logged_in_admin_profile()['initials']) ?>
 </div>
 <div class="text-left leading-tight">
-<span class="block text-xs font-bold text-slate-900">Admin User</span>
-<span class="block text-[10px] text-slate-400">Super Administrator</span>
+<span class="block text-xs font-bold text-slate-900"><?= htmlspecialchars(get_current_admin_name()) ?></span>
+<span class="block text-[10px] text-slate-400"><?= htmlspecialchars(get_current_admin_role()) ?></span>
 </div>
 </div>
 </div>

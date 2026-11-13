@@ -7,9 +7,12 @@ require_once __DIR__ . '/database/db.php';
 
 // Restore user data from database if logged in
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+if ($loggedInUser === '') {
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your application status.';
+    header('Location: php/log_in.php?msg=login_required');
+    exit;
 }
+db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
 $appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
@@ -33,8 +36,11 @@ if ($applicantName === '') {
     $applicantName = $loggedInUser ?: 'Sarah Jenkins';
 }
 
-// Sync application into database under schedule_interviews
-db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+// Sync application into database under schedule_interviews ONLY if not already finalized in records
+$existingApp = db_get_application($appRef);
+if (!$existingApp || (($existingApp['tab_category'] ?? '') !== 'record_adoptions' && (int)($existingApp['stage'] ?? 1) < 4)) {
+    db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+}
 
 // Handle advance to Stage 3 / decision
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {

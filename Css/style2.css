@@ -496,7 +496,7 @@ button { font: inherit; cursor: pointer; }
   .footer-grid { grid-template-columns: 1fr; }
 }
 
-.qr__img { width: 144px; height: 144px; margin: 0 auto; object-fit: contain; border: 1px solid var(--gray-200); border-radius: var(--radius-xl); background: #fff; }
+.qr__img { width: 144px; height: 144px; padding: 6px; margin: 0 auto; object-fit: contain; border: 1px solid var(--gray-200); border-radius: var(--radius-xl); background: #fff; }
 
 .qr + .field { margin-top: 16px; }
 

@@ -40,6 +40,7 @@ if ($profilePhoto === '' || !str_starts_with($profilePhoto, 'uploads/profile/') 
 $initials = compute_user_initials($firstName, $lastName, $fullName);
 
 $isLoggedIn = $email !== '' || $fullName !== '' || !empty($mergedProfile);
+$activeApp = ($email !== '') ? adoption_get_blocking_active_application($email) : null;
 
 echo json_encode([
     'loggedIn' => $isLoggedIn,
@@ -47,4 +48,11 @@ echo json_encode([
     'initials' => $initials !== '' ? $initials : 'NA',
     'photo' => $profilePhoto,
     'role' => 'New Adopter',
+    'hasActiveAdoption' => $activeApp !== null,
+    'activeAdoption' => $activeApp ? [
+        'petName' => (string)($activeApp['pet_name'] ?? ''),
+        'statusLabel' => (string)($activeApp['status_label'] ?? 'Under Review'),
+        'referenceId' => (string)($activeApp['reference_id'] ?? ''),
+        'dashboardUrl' => 'Dashboard_userProfile.php',
+    ] : null,
 ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);

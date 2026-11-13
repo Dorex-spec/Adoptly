@@ -1,4 +1,41 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php
+header('Content-Type: text/html; charset=UTF-8');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/admin_helpers.php';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $adminInput = trim($_POST['admin_username'] ?? $_POST['adminEmail'] ?? $_POST['email'] ?? '');
+    if ($adminInput !== '') {
+        $_SESSION['admin_raw_login'] = $adminInput;
+        $profile = get_logged_in_admin_profile();
+        $_SESSION['admin_username'] = $profile['name'];
+        $_SESSION['admin_user'] = $profile['name'];
+        $_SESSION['admin_role'] = $profile['role'];
+        $_SESSION['admin_email'] = $profile['email'];
+
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+            || (isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false)
+            || isset($_POST['ajax']);
+
+        if ($isAjax) {
+            header('Content-Type: application/json');
+            echo json_encode([
+                'status' => 'success',
+                'username' => $profile['name'],
+                'role' => $profile['role'],
+                'email' => $profile['email']
+            ]);
+            exit;
+        }
+
+        header('Location: v1_dashboard.php');
+        exit;
+    }
+}
+$savedAdminName = $_SESSION['admin_raw_login'] ?? $_SESSION['admin_username'] ?? 'spmatienzo0210qc@student.fatima.edu.ph';
+?>
 <!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
   darkMode: "class",
@@ -192,7 +229,7 @@
       }
     }
   }
-};</script></head><body class="bg-[#FAF7F5] font-body-md text-[#221B1A] antialiased min-h-screen flex flex-col justify-between selection:bg-primary-container selection:text-on-primary-container"><header class="w-full bg-white/90 backdrop-blur-md border-b border-[#F2ECE7] shadow-sm sticky top-0 z-20"><div class="w-full px-6 md:px-10 h-16 flex items-center justify-between"><a href="../Html/index.html" class="flex items-center gap-space-sm hover:opacity-90 transition-opacity" title="Adoptly Home"><div class="w-8 h-8 bg-[#E05A4F] flex items-center justify-center rounded-lg shadow-sm shadow-[#E05A4F]/20"><span class="material-symbols-outlined text-white text-[19px]">pets</span></div><div class="flex flex-col"><span class="font-headline-sm text-headline-sm uppercase tracking-wider text-[#221B1A] font-bold leading-none">Adoptly</span><span class="font-label-sm text-label-sm uppercase tracking-widest text-[#E05A4F] font-semibold leading-tight mt-0.5">Admin System</span></div></a><div class="flex items-center gap-space-md"></div></div></header><main class="w-full flex-1 flex flex-col items-center justify-center relative px-4 py-8 overflow-hidden"><div class="w-full flex-1 flex items-center justify-center relative"><div class="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(#E05A4F_1px,transparent_1px)] [background-size:24px_24px]"></div><div class="relative z-10 w-full max-w-xl bg-white border border-[#EFE8E3] shadow-[0_20px_50px_-12px_rgba(224,90,79,0.12),0_4px_20px_rgba(34,27,26,0.05)] rounded-2xl overflow-hidden"><div class="p-8 sm:p-12 flex flex-col gap-7"><div class="flex flex-col items-center text-center"><div class="relative mb-5"><div class="w-20 h-20 bg-[#FDF2F1] border border-[#FADCD8] text-[#E05A4F] rounded-2xl flex items-center justify-center shadow-md shadow-[#E05A4F]/15"><span class="material-symbols-outlined text-[42px]" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span></div></div><h1 class="font-headline-lg text-2xl sm:text-3xl text-[#221B1A] font-bold tracking-tight">System Administration</h1><p class="font-body-md text-base text-[#736360] mt-2 max-w-sm">Sign in to manage shelter operations and staff credentials.</p></div><form class="flex flex-col gap-5" id="authForm" novalidate="" onsubmit="event.preventDefault(); triggerAuth();"><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminEmail">Email Address</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">alternate_email</span></div><input class="w-full h-14 pl-12 pr-4 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminEmail" placeholder="admin@adoptly.org" required="" type="email" value="ops-lead@adoptly.org"></div></div><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminPassword">Password</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">key</span></div><input class="w-full h-14 pl-12 pr-12 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminPassword" placeholder="••••••••••••••••" required="" type="password"><button aria-label="Toggle password visibility" class="absolute right-3 text-[#8A7976] hover:text-[#E05A4F] p-2 rounded-lg transition-colors" id="togglePasswordBtn" onclick="togglePasscodeVisibility()" type="button"><span class="material-symbols-outlined text-[22px] block" id="eyeIcon">visibility</span></button></div></div><div class="flex items-start gap-2 mt-1 select-none"><label class="relative flex items-center justify-center cursor-pointer mt-0.5"><input checked="" class="peer sr-only" id="trustStation" type="checkbox"><div class="w-5 h-5 bg-[#F2ECE7] border border-[#DBD2CB] rounded peer-checked:bg-[#E05A4F] peer-checked:border-[#E05A4F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#E05A4F] flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-white text-[15px] opacity-0 peer-checked:opacity-100 font-bold">check</span></div></label><label class="cursor-pointer font-body-md text-sm text-[#736360] leading-snug" for="trustStation">Remember this device</label></div><div class="mt-2 flex flex-col gap-4"><button class="w-full h-14 bg-[#E05A4F] hover:bg-[#c94a40] text-white font-headline-sm text-base uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-colors group shadow-md shadow-[#E05A4F]/25 active:scale-[0.99]" id="loginSubmitBtn" type="submit"><span class="font-semibold text-base" id="btnLabel">Log In</span><span class="material-symbols-outlined text-[20px] group-hover:translate-x-1 transition-transform">arrow_forward</span></button><div class="text-center pt-1"><a class="font-body-md text-sm text-[#736360] hover:text-[#E05A4F] transition-colors underline underline-offset-4 decoration-[#DFBFBB] hover:decoration-[#E05A4F]" href="#recovery-dialog" onclick="showAuditModal('Password reset instructions have been dispatched to authorized administrators.')">Forgot password?</a></div></div></form></div></div><div class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-4 transition-all duration-300 bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 max-w-sm border border-white/10" id="systemToast"><span class="material-symbols-outlined text-[#E05A4F] text-[20px]">info</span><div class="flex flex-col"><span class="font-label-sm text-label-sm uppercase tracking-wider font-bold text-white" id="toastTitle">System Broadcast</span><span class="font-body-sm text-body-sm text-inverse-on-surface/90 text-left" id="toastMessage">Default Notification</span></div></div></div>
+};</script></head><body class="bg-[#FAF7F5] font-body-md text-[#221B1A] antialiased min-h-screen flex flex-col justify-between selection:bg-primary-container selection:text-on-primary-container"><header class="w-full bg-white/90 backdrop-blur-md border-b border-[#F2ECE7] shadow-sm sticky top-0 z-20"><div class="w-full px-6 md:px-10 h-16 flex items-center justify-between"><a href="../Html/index.html" class="flex items-center gap-space-sm hover:opacity-90 transition-opacity" title="Adoptly Home"><div class="w-8 h-8 bg-[#E05A4F] flex items-center justify-center rounded-lg shadow-sm shadow-[#E05A4F]/20"><span class="material-symbols-outlined text-white text-[19px]">pets</span></div><div class="flex flex-col"><span class="font-headline-sm text-headline-sm uppercase tracking-wider text-[#221B1A] font-bold leading-none">Adoptly</span><span class="font-label-sm text-label-sm uppercase tracking-widest text-[#E05A4F] font-semibold leading-tight mt-0.5">Admin System</span></div></a><div class="flex items-center gap-space-md"></div></div></header><main class="w-full flex-1 flex flex-col items-center justify-center relative px-4 py-8 overflow-hidden"><div class="w-full flex-1 flex items-center justify-center relative"><div class="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(#E05A4F_1px,transparent_1px)] [background-size:24px_24px]"></div><div class="relative z-10 w-full max-w-xl bg-white border border-[#EFE8E3] shadow-[0_20px_50px_-12px_rgba(224,90,79,0.12),0_4px_20px_rgba(34,27,26,0.05)] rounded-2xl overflow-hidden"><div class="p-8 sm:p-12 flex flex-col gap-7"><div class="flex flex-col items-center text-center"><div class="relative mb-5"><div class="w-20 h-20 bg-[#FDF2F1] border border-[#FADCD8] text-[#E05A4F] rounded-2xl flex items-center justify-center shadow-md shadow-[#E05A4F]/15"><span class="material-symbols-outlined text-[42px]" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span></div></div><h1 class="font-headline-lg text-2xl sm:text-3xl text-[#221B1A] font-bold tracking-tight">System Administration</h1><p class="font-body-md text-base text-[#736360] mt-2 max-w-sm">Sign in to manage shelter operations and staff credentials.</p></div><form class="flex flex-col gap-5" id="authForm" method="POST" action="LOG_IN_ADMIN.php" novalidate="" onsubmit="event.preventDefault(); triggerAuth();"><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminEmail">Admin Username / Email</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">account_circle</span></div><input class="w-full h-14 pl-12 pr-4 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminEmail" name="admin_username" placeholder="e.g. ops-lead or admin" required="" type="text" value="<?= htmlspecialchars($savedAdminName) ?>"></div></div><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminPassword">Password</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">key</span></div><input class="w-full h-14 pl-12 pr-12 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminPassword" placeholder="••••••••••••••••" required="" type="password"><button aria-label="Toggle password visibility" class="absolute right-3 text-[#8A7976] hover:text-[#E05A4F] p-2 rounded-lg transition-colors" id="togglePasswordBtn" onclick="togglePasscodeVisibility()" type="button"><span class="material-symbols-outlined text-[22px] block" id="eyeIcon">visibility</span></button></div></div><div class="flex items-start gap-2 mt-1 select-none"><label class="relative flex items-center justify-center cursor-pointer mt-0.5"><input checked="" class="peer sr-only" id="trustStation" type="checkbox"><div class="w-5 h-5 bg-[#F2ECE7] border border-[#DBD2CB] rounded peer-checked:bg-[#E05A4F] peer-checked:border-[#E05A4F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#E05A4F] flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-white text-[15px] opacity-0 peer-checked:opacity-100 font-bold">check</span></div></label><label class="cursor-pointer font-body-md text-sm text-[#736360] leading-snug" for="trustStation">Remember this device</label></div><div class="mt-2 flex flex-col gap-4"><button class="w-full h-14 bg-[#E05A4F] hover:bg-[#c94a40] text-white font-headline-sm text-base uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-colors group shadow-md shadow-[#E05A4F]/25 active:scale-[0.99]" id="loginSubmitBtn" type="submit"><span class="font-semibold text-base" id="btnLabel">Log In</span><span class="material-symbols-outlined text-[20px] group-hover:translate-x-1 transition-transform">arrow_forward</span></button><div class="text-center pt-1"><a class="font-body-md text-sm text-[#736360] hover:text-[#E05A4F] transition-colors underline underline-offset-4 decoration-[#DFBFBB] hover:decoration-[#E05A4F]" href="#recovery-dialog" onclick="showAuditModal('Password reset instructions have been dispatched to authorized administrators.')">Forgot password?</a></div></div></form></div></div><div class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-4 transition-all duration-300 bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 max-w-sm border border-white/10" id="systemToast"><span class="material-symbols-outlined text-[#E05A4F] text-[20px]">info</span><div class="flex flex-col"><span class="font-label-sm text-label-sm uppercase tracking-wider font-bold text-white" id="toastTitle">System Broadcast</span><span class="font-body-sm text-body-sm text-inverse-on-surface/90 text-left" id="toastMessage">Default Notification</span></div></div></div>
 <script>
   function togglePasscodeVisibility() {
     var passInput = document.getElementById('adminPassword');
@@ -221,18 +258,30 @@
     label.textContent = 'VERIFYING CREDENTIALS...';
     btn.classList.add('opacity-80', 'pointer-events-none');
 
+    // Save admin username to session via fetch POST
+    var formData = new FormData();
+    formData.append('admin_username', email);
+    formData.append('ajax', '1');
+
+    fetch('LOG_IN_ADMIN.php', {
+      method: 'POST',
+      body: formData
+    }).catch(function(err) {
+      console.error(err);
+    });
+
     setTimeout(function() {
       label.textContent = 'AUTHENTICATED // REDIRECTING...';
       btn.classList.remove('bg-on-surface');
       btn.classList.add('bg-tertiary');
       showAuditModal('Token accepted. Establishing secure operator session for ' + email);
-      setTimeout(function() { window.location.href = 'v1_dashboard.php'; }, 1200);
+      setTimeout(function() { window.location.href = 'v1_dashboard.php'; }, 1000);
       setTimeout(function() {
-        label.textContent = 'AUTHENTICATE &rarr;';
+        label.textContent = 'Log In';
         btn.classList.remove('bg-tertiary', 'opacity-80', 'pointer-events-none');
         btn.classList.add('bg-on-surface');
       }, 2200);
-    }, 900);
+    }, 700);
   }
 
   function triggerSSOHandshake() {

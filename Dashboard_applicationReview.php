@@ -7,9 +7,12 @@ require_once __DIR__ . '/database/db.php';
 
 // Restore user data from database if logged in
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+if ($loggedInUser === '') {
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your application status.';
+    header('Location: php/log_in.php?msg=login_required');
+    exit;
 }
+db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
 $appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
@@ -24,10 +27,7 @@ $ans = $_SESSION['adoptly']['answers'] ?? [];
 
 $petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
 $_SESSION['target_pet'] = $petTarget;
-$petImg = 'photos/BROWSE PAGE/' . strtoupper($petTarget) . '.jpg';
-if (!file_exists(__DIR__ . '/' . $petImg)) {
-    $petImg = 'photos/BROWSE PAGE/BELLA.jpg';
-}
+$petImg = db_resolve_pet_photo($petTarget, false);
 
 $applicantName = trim((string)($_SESSION['full_name'] ?? ($userApp['applicant_name'] ?? ($ans['full_name'] ?? ''))));
 if ($applicantName === '') {
@@ -72,7 +72,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     if ($_POST['action'] === 'advance_to_meet') {
         $_SESSION['adoption_submitted'] = true;
         $_SESSION['adoption_milestone_stage'] = 2;
-        db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+        $existingApp = db_get_application($appRef);
+        if (!$existingApp || (($existingApp['tab_category'] ?? '') !== 'record_adoptions' && (int)($existingApp['stage'] ?? 1) < 4)) {
+            db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
+        }
         header('Location: Dashboard_Meet&Greet.php');
         exit;
     }

@@ -1,5 +1,209 @@
 <?php
-session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+// -------------------------------------------------------------
+// STRICT ADOPTION AUTHENTICATION GUARD
+// Users cannot adopt unless they are logged in or signed in first.
+// -------------------------------------------------------------
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser === '') {
+    $reqPet = trim((string)($_GET['pet'] ?? ''));
+    if ($reqPet !== '') {
+        $_SESSION['target_pet'] = $reqPet;
+    } else {
+        unset($_SESSION['target_pet']);
+    }
+    $redirectTarget = 'Adoption_process_form.php' . ($reqPet !== '' ? '?pet=' . rawurlencode($reqPet) : '?new=1');
+    $_SESSION['after_login_redirect'] = $redirectTarget;
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account first before starting the adoption process.';
+    header('Location: php/log_in.php?msg=login_required' . ($reqPet !== '' ? '&pet=' . rawurlencode($reqPet) : ''));
+    exit;
+}
+
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+    define('ADOPTLY_PET_DATA_ONLY', true);
+}
+require_once __DIR__ . '/php/Browse_page.php';
+require_once __DIR__ . '/adoption_flow.php';
+
+$petIntentForType = static function (?string $type): string {
+    $t = strtolower(trim((string)$type));
+    if ($t === 'dog' || $t === 'dogs') return 'dog';
+    if ($t === 'cat' || $t === 'cats') return 'cat';
+    return 'other';
+};
+
+$resolvePetImgForForm = static function (string $name, ?string $rawImg = null, ?string $breed = null, ?string $type = null): string {
+    $clean = preg_replace('/^(?:\.\.\/)*photos\//', '', str_replace('\\', '/', ltrim((string)$rawImg, '/')));
+    if ($clean !== '') {
+        $parts = array_values(array_filter(explode('/', $clean), static fn($p) => $p !== '' && $p !== '..'));
+        if (!empty($parts)) {
+            $fs = __DIR__ . DIRECTORY_SEPARATOR . 'photos' . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
+            if (is_file($fs)) {
+                return 'photos/' . implode('/', array_map('rawurlencode', $parts));
+            }
+        }
+    }
+    $resolved = function_exists('db_resolve_pet_photo') ? db_resolve_pet_photo($name, false, $breed, $type) : '';
+    $rParts = array_values(array_filter(explode('/', ltrim($resolved, '/')), static fn($p) => $p !== '' && $p !== '..'));
+    return !empty($rParts)
+        ? implode('/', array_map('rawurlencode', $rParts))
+        : 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+};
+
+// Build full pet lookup + adoptable pet catalog
+$allPetsRaw = $morePets;
+try {
+    $dbPetsList = db_get_all_pet_listings();
+    $rawIdx = [];
+    foreach ($allPetsRaw as $idx => $pItem) {
+        $rawIdx[strtolower(trim((string)$pItem['name']))] = $idx;
+    }
+    foreach ($dbPetsList as $dbp) {
+        $dbName = trim((string)($dbp['name'] ?? ''));
+        if ($dbName === '') continue;
+        $dbKey = strtolower($dbName);
+        $mergedEntry = [
+            'name' => $dbName,
+            'type' => $dbp['type'] ?? 'Dog',
+            'img' => $dbp['photo'] ?? '',
+            'location' => $dbp['location'] ?? 'Manila',
+            'breed' => $dbp['breed'] ?: 'Mixed Breed',
+            'status' => strtolower(trim((string)($dbp['status'] ?? 'available'))),
+        ];
+        if (isset($rawIdx[$dbKey])) {
+            $allPetsRaw[$rawIdx[$dbKey]] = array_merge($allPetsRaw[$rawIdx[$dbKey]], $mergedEntry);
+        } else {
+            array_unshift($allPetsRaw, $mergedEntry);
+            $rawIdx[$dbKey] = 0;
+        }
+    }
+} catch (Throwable $e) {}
+
+$adoptedPetLookup = array_fill_keys(
+    array_map('strtolower', function_exists('db_get_adopted_pet_names') ? db_get_adopted_pet_names() : []),
+    true
+);
+
+$allPetsByName = [];
+$adoptableCatalog = [];
+foreach ($allPetsRaw as $item) {
+    $pName = trim((string)($item['name'] ?? ''));
+    if ($pName === '') continue;
+    $pKey = strtolower($pName);
+    $pType = trim((string)($item['type'] ?? 'Dog'));
+    $pBreed = trim((string)($item['breed'] ?? 'Mixed Breed'));
+    $pStatus = strtolower(trim((string)($item['status'] ?? 'available')));
+    $isAdopted = ($pStatus === 'adopted' || isset($adoptedPetLookup[$pKey]));
+
+    $normalized = [
+        'name' => $pName,
+        'type' => $pType,
+        'intent' => $petIntentForType($pType),
+        'breed' => $pBreed,
+        'location' => trim((string)($item['location'] ?? 'Manila')),
+        'img' => $resolvePetImgForForm($pName, (string)($item['img'] ?? ''), $pBreed, $pType),
+        'adopted' => $isAdopted,
+    ];
+    $allPetsByName[$pKey] = $normalized;
+    if (!$isAdopted) {
+        $adoptableCatalog[] = $normalized;
+    }
+}
+
+$blockingActiveApp = adoption_get_blocking_active_application($loggedInUser);
+$isPrgRedirect = !empty($_SESSION['adoptly_prg_redirect']);
+unset($_SESSION['adoptly_prg_redirect']);
+
+$isJustSubmittedReceipt = (
+    $_SERVER['REQUEST_METHOD'] === 'GET'
+    && !empty($_SESSION['adoptly_just_submitted'])
+    && empty($_GET['pet'])
+    && !isset($_GET['new'])
+);
+
+$activeAdoptionBlock = null;
+if ($isJustSubmittedReceipt) {
+    unset($_SESSION['adoptly_just_submitted']);
+} elseif ($blockingActiveApp !== null) {
+    $activeAdoptionBlock = $blockingActiveApp;
+}
+
+// 1. When allowed to adopt, initialize a fresh adoption application when requested or starting from Adoption Process
+$refererUrl = (string)($_SERVER['HTTP_REFERER'] ?? '');
+$refererPath = $refererUrl !== '' ? (string)(parse_url($refererUrl, PHP_URL_PATH) ?? $refererUrl) : '';
+$cameFromExternalPage = (
+    $refererPath !== ''
+    && stripos($refererPath, 'Adoption_process_form.php') === false
+    && stripos($refererPath, 'Adoption_application_form.php') === false
+    && stripos($refererPath, 'log_in.php') === false
+    && stripos($refererPath, 'sign_in.php') === false
+);
+
+$isCleanStartAppVisit = (
+    $_SERVER['REQUEST_METHOD'] === 'GET'
+    && empty($_GET['pet'])
+    && !$isJustSubmittedReceipt
+    && !$isPrgRedirect
+    && (
+        isset($_GET['new'])
+        || $cameFromExternalPage
+        || !empty($_SESSION['adoptly']['submitted'])
+        || ((int)($_SESSION['adoptly']['page'] ?? 0) === 0 && !empty($_SESSION['adoptly']['picked_via_adopt_me']))
+    )
+);
+
+if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']) || $isCleanStartAppVisit)) {
+    $petParam = trim((string)($_GET['pet'] ?? ''));
+    $matchedPetObj = ($petParam !== '') ? ($allPetsByName[strtolower($petParam)] ?? null) : null;
+    $resolvedPetName = $matchedPetObj ? $matchedPetObj['name'] : $petParam;
+    $resolvedIntent = $matchedPetObj ? $matchedPetObj['intent'] : '';
+
+    if ($resolvedPetName !== '') {
+        $_SESSION['target_pet'] = $resolvedPetName;
+    } else {
+        unset($_SESSION['target_pet']);
+    }
+
+    // Preserve account personal details while resetting form to Page 0
+    $existingAnswers = $_SESSION['adoptly']['answers'] ?? [];
+    $fullName = trim((string)($_SESSION['full_name'] ?? ($existingAnswers['full_name'] ?? '')));
+    $email = trim((string)($_SESSION['loggedInUser'] ?? ($existingAnswers['email'] ?? '')));
+    $phone = trim((string)($existingAnswers['phone'] ?? ''));
+    $address = trim((string)($existingAnswers['address'] ?? ''));
+
+    $_SESSION['adoptly'] = [
+        'page' => 0,
+        'submitted' => false,
+        'picked_via_adopt_me' => ($resolvedPetName !== ''),
+        'answers' => [
+            'intent' => $resolvedIntent,
+            'target_pet' => $resolvedPetName,
+            'full_name' => $fullName,
+            'email' => $email,
+            'phone' => $phone,
+            'address' => $address,
+        ],
+        'files' => []
+    ];
+    $_SESSION['adoption_submitted'] = false;
+    $_SESSION['current_app_ref'] = '#APP-' . strtoupper(substr(md5($email . $resolvedPetName . microtime()), 0, 4));
+} elseif (!isset($_SESSION['adoptly'])) {
+    $_SESSION['adoptly'] = [
+        'page' => 0,
+        'submitted' => false,
+        'picked_via_adopt_me' => false,
+        'answers' => [
+            'intent' => '',
+            'target_pet' => '',
+            'full_name' => $_SESSION['full_name'] ?? '',
+            'email' => $_SESSION['loggedInUser'] ?? '',
+        ],
+        'files' => []
+    ];
+}
 
 $sections = [
   [
@@ -72,7 +276,7 @@ $sections = [
     'description' => 'Share your preferred rescue, household composition, and motivation for adopting.',
     'fields' => [
       ['shelter', 'Shelter Location', 'select', [['bulacan', 'Bulacan Rescue Haven'], ['bacolod', 'Bacolod Sanctuary']]],
-      ['target_pet', 'Pet you want to adopt', 'text', null, 'Pet name or ID'],
+      ['target_pet', 'Pet you want to adopt', 'pet_picker', null, 'Choose a pet to adopt'],
       [
         'alternative',
         'If the animal is already adopted, are you willing to adopt another pet?',
@@ -435,11 +639,21 @@ $sections = [
   ],
 ];
 
+$exclusiveCheckOptions = [
+  'income_source' => ['other'],
+  'current_animals' => ['none'],
+  'outdoor_space' => ['indoor'],
+];
+
 if (!isset($_SESSION['adoptly'])) {
   $_SESSION['adoptly'] = ['page' => 0, 'answers' => [], 'files' => []];
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+  if ($activeAdoptionBlock !== null) {
+    header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
+    exit;
+  }
   $action = $_POST['action'] ?? 'next';
   $page = (int) ($_POST['page'] ?? $_SESSION['adoptly']['page']);
 
@@ -464,9 +678,84 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           : trim(strip_tags($value));
       }
     }
-    foreach ($_FILES as $key => $file) {
-      if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-        $_SESSION['adoptly']['files'][$key] = basename($file['name']);
+    if (isset($_POST['target_pet'])) {
+      $postedPet = trim(strip_tags((string)$_POST['target_pet']));
+      $_SESSION['target_pet'] = $postedPet;
+    }
+    // If Step 1 intent changed and the currently saved pet belongs to another species group, clear it
+    if ($page === 2 && isset($_POST['intent'])) {
+      $newIntent = strtolower(trim((string)$_POST['intent']));
+      $curTargetPet = trim((string)($_SESSION['adoptly']['answers']['target_pet'] ?? ''));
+      if ($curTargetPet !== '' && isset($allPetsByName[strtolower($curTargetPet)])) {
+        if ($allPetsByName[strtolower($curTargetPet)]['intent'] !== $newIntent) {
+          $_SESSION['adoptly']['answers']['target_pet'] = '';
+          $_SESSION['target_pet'] = '';
+        }
+      }
+    }
+    // Enforce mutually exclusive checkbox choices (e.g. Other Income Source, None currently, Indoor-only)
+    foreach ($exclusiveCheckOptions as $exKey => $exValues) {
+      if (isset($_SESSION['adoptly']['answers'][$exKey]) && is_array($_SESSION['adoptly']['answers'][$exKey])) {
+        foreach ($exValues as $exVal) {
+          if (in_array($exVal, $_SESSION['adoptly']['answers'][$exKey], true)) {
+            $_SESSION['adoptly']['answers'][$exKey] = [$exVal];
+            break;
+          }
+        }
+      }
+    }
+    // Process uploaded files and save to disk
+    $uploadDir = __DIR__ . '/uploads/application-photos';
+    if (!is_dir($uploadDir)) {
+      @mkdir($uploadDir, 0777, true);
+    }
+    if (!isset($_SESSION['adoptly']['uploaded_files'])) {
+      $_SESSION['adoptly']['uploaded_files'] = [];
+    }
+
+    foreach ($_FILES as $key => $fileData) {
+      if (is_array($fileData['name'])) {
+        $count = count($fileData['name']);
+        for ($i = 0; $i < $count; $i++) {
+          if (($fileData['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $origName = basename($fileData['name'][$i]);
+            $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+            $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '.jpg');
+            $dest = $uploadDir . '/' . $safeName;
+            if (move_uploaded_file($fileData['tmp_name'][$i], $dest)) {
+              $relPath = 'uploads/application-photos/' . $safeName;
+              if (!isset($_SESSION['adoptly']['uploaded_files'][$key]) || !is_array($_SESSION['adoptly']['uploaded_files'][$key])) {
+                $_SESSION['adoptly']['uploaded_files'][$key] = [];
+              }
+              $_SESSION['adoptly']['uploaded_files'][$key][] = [
+                'name' => $origName,
+                'path' => $relPath,
+                'url' => $relPath,
+                'size' => $fileData['size'][$i],
+                'uploaded_at' => date('Y-m-d H:i:s'),
+              ];
+              $_SESSION['adoptly']['files'][$key] = $origName;
+            }
+          }
+        }
+      } else {
+        if (($fileData['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+          $origName = basename($fileData['name']);
+          $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+          $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '.jpg');
+          $dest = $uploadDir . '/' . $safeName;
+          if (move_uploaded_file($fileData['tmp_name'], $dest)) {
+            $relPath = 'uploads/application-photos/' . $safeName;
+            $_SESSION['adoptly']['uploaded_files'][$key] = [
+              'name' => $origName,
+              'path' => $relPath,
+              'url' => $relPath,
+              'size' => $fileData['size'],
+              'uploaded_at' => date('Y-m-d H:i:s'),
+            ];
+            $_SESSION['adoptly']['files'][$key] = $origName;
+          }
+        }
       }
     }
 
@@ -484,6 +773,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($loggedInUser !== '') {
           $_SESSION['adoptly']['submitted'] = true;
           $_SESSION['adoption_submitted'] = true;
+          $_SESSION['adoptly_just_submitted'] = true;
           if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 1) {
             $_SESSION['adoption_milestone_stage'] = 1;
           }
@@ -497,10 +787,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           $appPhone = trim((string)($ans['phone'] ?? ''));
           $appAddress = trim((string)($ans['address'] ?? ''));
           $appIntent = trim((string)($ans['intent'] ?? 'Cat')) ?: 'Cat';
+          $matchedSubmitPet = $allPetsByName[strtolower($appPet)] ?? null;
+          $resolvedPetType = $matchedSubmitPet ? $matchedSubmitPet['type'] : ucfirst($appIntent);
+          $resolvedPetBreed = ($matchedSubmitPet && !empty($matchedSubmitPet['breed'])) ? $matchedSubmitPet['breed'] : 'Companion Pet';
 
-          $appPhoto = 'photos/BROWSE PAGE/' . strtoupper($appPet) . '.jpg';
-          if (!file_exists(__DIR__ . '/' . $appPhoto)) {
-            $appPhoto = 'photos/BROWSE PAGE/BELLA.jpg';
+          $appPhoto = db_resolve_pet_photo($appPet, false);
+          if ($appPhoto === '' || !file_exists(__DIR__ . '/' . $appPhoto)) {
+            $appPhoto = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
           }
 
           if (empty($_SESSION['current_app_ref'])) {
@@ -523,11 +816,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'phone' => $appPhone,
             'location' => $appAddress ?: 'Austin, TX',
             'pet_name' => $appPet,
-            'pet_type' => ucfirst($appIntent),
-            'pet_breed' => 'Companion Pet',
-            'pet_id' => '#' . strtoupper(substr($appIntent, 0, 3)) . '-' . rand(1000, 9999),
+            'pet_type' => $resolvedPetType,
+            'pet_breed' => $resolvedPetBreed,
+            'pet_id' => '#' . strtoupper(substr($resolvedPetType, 0, 3)) . '-' . rand(1000, 9999),
             'pet_photo' => $appPhoto,
-            'shelter_location' => 'Austin Animal Center',
+            'shelter_location' => (strtolower((string)($ans['shelter'] ?? '')) === 'bacolod') ? 'Bacolod Sanctuary' : 'Bulacan Rescue Haven',
             'tab_category' => 'review_applications',
             'stage' => 1,
             'status' => 'pending_review',
@@ -541,7 +834,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'documents_status' => 'Pending Initial Review',
             'interview_slot' => 'Not Scheduled',
             'notes' => (string)($ans['adoption_reason'] ?? 'Submitted through Adoptly process form.'),
-            'form_data' => json_encode($ans),
+            'form_data' => json_encode(array_merge($ans, [
+              'uploaded_files' => $_SESSION['adoptly']['uploaded_files'] ?? [],
+              'files_summary' => $_SESSION['adoptly']['files'] ?? []
+            ])),
           ]);
         } else {
           // If no user is signed in or logged in, do not advance to submitted page.
@@ -552,6 +848,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
     }
   }
+  $_SESSION['adoptly_prg_redirect'] = true;
   header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
   exit;
 }
@@ -560,32 +857,48 @@ $page = (int) $_SESSION['adoptly']['page'];
 $answers = $_SESSION['adoptly']['answers'];
 $files = $_SESSION['adoptly']['files'];
 
-function e($value): string
-{
-  return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+if (!function_exists('e')) {
+  function e($value): string
+  {
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+  }
 }
-function answer(string $key, $default = '')
-{
-  global $answers;
-  return $answers[$key] ?? $default;
-}
-function selected(string $key, string $value): bool
-{
-  $answer = answer($key);
-  return is_array($answer) ? in_array($value, $answer, true) : $answer === $value;
-}
-function labelFor(string $key, array $sections): string
-{
-  $value = answer($key);
-  foreach ($sections as $section)
-    foreach ($section['fields'] as $field) {
-      if ($field[0] !== $key || empty($field[3]))
-        continue;
-      foreach ($field[3] as $option)
-        if (($option[0] ?? '') === $value)
-          return $option[1] ?? $value;
+if (!function_exists('answer')) {
+  function answer(string $key, $default = '')
+  {
+    global $answers;
+    if (!isset($answers[$key]) || $answers[$key] === '') {
+      if ($key === 'email' && !empty($_SESSION['loggedInUser'])) {
+        return (string)$_SESSION['loggedInUser'];
+      }
+      if ($key === 'full_name' && !empty($_SESSION['full_name'])) {
+        return (string)$_SESSION['full_name'];
+      }
     }
-  return is_array($value) ? implode(', ', $value) : (string) $value;
+    return $answers[$key] ?? $default;
+  }
+}
+if (!function_exists('selected')) {
+  function selected(string $key, string $value): bool
+  {
+    $answer = answer($key);
+    return is_array($answer) ? in_array($value, $answer, true) : $answer === $value;
+  }
+}
+if (!function_exists('labelFor')) {
+  function labelFor(string $key, array $sections): string
+  {
+    $value = answer($key);
+    foreach ($sections as $section)
+      foreach ($section['fields'] as $field) {
+        if ($field[0] !== $key || empty($field[3]))
+          continue;
+        foreach ($field[3] as $option)
+          if (($option[0] ?? '') === $value)
+            return $option[1] ?? $value;
+      }
+    return is_array($value) ? implode(', ', $value) : (string) $value;
+  }
 }
 ?>
 <!doctype html>
@@ -863,6 +1176,408 @@ function labelFor(string $key, array $sections): string
       box-shadow: 0 0 0 3px rgba(223, 89, 77, .1)
     }
 
+    .pet-picker {
+      position: relative;
+      width: 100%;
+    }
+
+    .pet-picker-trigger {
+      width: 100%;
+      min-height: 52px;
+      padding: 7px 14px;
+      border: 1.5px solid #ddd7d1;
+      border-radius: 13px;
+      background: #fff;
+      color: #252321;
+      font-family: Poppins, sans-serif;
+      font-size: 12px;
+      font-weight: 400;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color .2s, box-shadow .2s, background-color .2s;
+    }
+
+    .pet-picker-trigger:hover {
+      border-color: #c8bfb7;
+    }
+
+    .pet-picker.is-open .pet-picker-trigger,
+    .pet-picker-trigger:focus-visible {
+      outline: none;
+      border-color: var(--coral);
+      box-shadow: 0 0 0 3px rgba(223, 89, 77, .12);
+    }
+
+    .pet-picker.has-error .pet-picker-trigger {
+      border-color: var(--coral);
+      background: #fff8f7;
+    }
+
+    .pet-picker-selected {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .pet-thumb-zoom-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: zoom-in;
+      border-radius: 9px;
+    }
+
+    .pet-thumb {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid #ece6e0;
+      background: #f5f1ed;
+      transition: transform .22s cubic-bezier(.2, .8, .2, 1), border-color .2s ease, box-shadow .2s ease;
+    }
+
+    .pet-thumb-zoom-wrap:hover .pet-thumb {
+      transform: scale(1.09);
+      border-color: var(--coral);
+      box-shadow: 0 4px 12px rgba(223, 89, 77, .22);
+    }
+
+    .pet-thumb-hover-tip {
+      position: absolute;
+      left: calc(100% + 9px);
+      top: 50%;
+      transform: translateY(-50%) translateX(-6px) scale(.92);
+      background: #221d1c;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      padding: 6px 9px;
+      border-radius: 999px;
+      box-shadow: 0 8px 18px rgba(28, 19, 17, .22);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 60;
+      transition: opacity .2s ease, transform .24s cubic-bezier(.2, .9, .3, 1.15);
+    }
+
+    .pet-thumb-hover-tip::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: 50%;
+      width: 7px;
+      height: 7px;
+      background: #221d1c;
+      transform: translateY(-50%) rotate(45deg);
+    }
+
+    .pet-thumb-zoom-wrap:hover .pet-thumb-hover-tip {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0) scale(1);
+    }
+
+    .pet-zoom-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(20, 16, 15, .74);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      transition: opacity .22s ease;
+    }
+
+    .pet-zoom-modal.is-open {
+      opacity: 1;
+    }
+
+    .pet-zoom-modal[hidden] {
+      display: none !important;
+    }
+
+    .pet-zoom-card {
+      position: relative;
+      width: min(92vw, 460px);
+      background: #fff;
+      border-radius: 22px;
+      padding: 14px;
+      box-shadow: 0 28px 64px rgba(15, 10, 9, .38);
+      border: 1px solid #f0e8e3;
+      transform: scale(.93) translateY(8px);
+      transition: transform .24s cubic-bezier(.2, .85, .25, 1);
+    }
+
+    .pet-zoom-modal.is-open .pet-zoom-card {
+      transform: scale(1) translateY(0);
+    }
+
+    .pet-zoom-close {
+      position: absolute;
+      top: 22px;
+      right: 22px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .94);
+      color: #252321;
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, .18);
+      cursor: pointer;
+      z-index: 2;
+      transition: transform .18s ease, background-color .18s ease, color .18s ease;
+    }
+
+    .pet-zoom-close:hover {
+      background: var(--coral);
+      color: #fff;
+      transform: scale(1.06);
+    }
+
+    .pet-zoom-img {
+      width: 100%;
+      max-height: 62vh;
+      min-height: 240px;
+      object-fit: cover;
+      border-radius: 15px;
+      display: block;
+      background: #f5f1ed;
+    }
+
+    .pet-zoom-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 6px 4px;
+    }
+
+    .pet-zoom-caption-info {
+      min-width: 0;
+    }
+
+    .pet-zoom-caption-info strong {
+      display: block;
+      font-size: 16px;
+      font-weight: 700;
+      color: #1f1f1f;
+    }
+
+    .pet-zoom-caption-info small {
+      display: block;
+      font-size: 12px;
+      color: #6b645f;
+      margin-top: 2px;
+    }
+
+    .pet-zoom-select-btn {
+      flex-shrink: 0;
+      padding: 9px 15px;
+      border-radius: 999px;
+      background: var(--coral);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(223, 89, 77, .26);
+      transition: transform .16s ease, filter .16s ease;
+    }
+
+    .pet-zoom-select-btn:hover {
+      transform: translateY(-1px);
+      filter: brightness(.95);
+    }
+
+    .pet-zoom-select-btn[hidden] {
+      display: none !important;
+    }
+
+    .pet-thumb-placeholder {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      background: #ffe1dd;
+      color: var(--coral);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pet-picker-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .pet-picker-text strong {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #1f1f1f;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pet-picker-text small {
+      font-size: 10px;
+      color: #77706b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pet-picker-placeholder {
+      color: #87817c;
+      font-size: 12px;
+      font-weight: 400;
+    }
+
+    .pet-picker-chevron {
+      flex-shrink: 0;
+      color: #77706b;
+      transition: transform .18s ease;
+    }
+
+    .pet-picker.is-open .pet-picker-chevron {
+      transform: rotate(180deg);
+      color: var(--coral);
+    }
+
+    .pet-picker-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: #fff;
+      border: 1.5px solid #e2ddd8;
+      border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(28, 19, 17, .16);
+      overflow: hidden;
+    }
+
+    .pet-picker-search-wrap {
+      padding: 9px 10px;
+      border-bottom: 1px solid #f0ebe6;
+      background: #fcfaf8;
+    }
+
+    .field input.pet-picker-search {
+      height: 36px;
+      padding: 0 11px;
+      font-size: 11.5px;
+      border-radius: 9px;
+    }
+
+    .pet-picker-list {
+      max-height: 250px;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .pet-picker-item {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      font-weight: 400;
+      color: #1f1f1f;
+      cursor: pointer;
+      transition: background-color .14s ease;
+    }
+
+    .pet-picker-item:hover {
+      background: #fff5f3;
+    }
+
+    .pet-picker-item.active {
+      background: #ffe9e5;
+    }
+
+    .pet-picker-item-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .pet-picker-item-info strong {
+      font-size: 12px;
+      font-weight: 700;
+      color: #1f1f1f;
+    }
+
+    .pet-picker-item-info small {
+      font-size: 10px;
+      color: #77706b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pet-picker-check {
+      color: var(--coral);
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0;
+      flex-shrink: 0;
+    }
+
+    .pet-picker-item.active .pet-picker-check {
+      opacity: 1;
+    }
+
+    .pet-picker-empty {
+      padding: 18px 12px;
+      text-align: center;
+      font-size: 11.5px;
+      color: #87817c;
+    }
+
+    .pet-picker-error {
+      display: block;
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--coral);
+    }
+
+    .pet-picker-error[hidden],
+    .pet-picker-menu[hidden],
+    .pet-picker-empty[hidden] {
+      display: none !important;
+    }
+
     .options {
       display: grid;
       gap: 9px
@@ -884,6 +1599,15 @@ function labelFor(string $key, array $sections): string
     .option:has(input:checked) {
       border-color: var(--coral);
       background: #fff6f4
+    }
+
+    .option.disabled,
+    .option:has(input:disabled) {
+      opacity: 0.45;
+      background: #f5f3f1;
+      border-color: #e6e2de;
+      cursor: not-allowed;
+      pointer-events: none;
     }
 
     .option input {
@@ -1339,112 +2063,190 @@ function labelFor(string $key, array $sections): string
       box-shadow: inset 0 0 0 4px white
     }
 
+    .ref-id-line {
+      margin: 10px 0 22px;
+      color: #6b7280;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .ref-id-line strong {
+      font-weight: 800;
+      color: #111827;
+      letter-spacing: 0.03em;
+    }
+
     .milestones,
     .application-snapshot {
-      margin-top: 20px;
-      padding: 15px;
+      margin-top: 18px;
+      padding: 18px 22px;
       border: 1px solid #e7e1db;
-      border-radius: 12px;
-      text-align: left
+      border-radius: 14px;
+      background: #ffffff;
+      text-align: left;
     }
 
     .milestones>small,
     .application-snapshot>small {
       display: block;
-      margin-bottom: 12px;
-      color: var(--muted);
-      font-size: 8px;
+      margin-bottom: 14px;
+      color: #9ca3af;
+      font-size: 10px;
       font-weight: 700;
       letter-spacing: .08em;
-      text-transform: uppercase
+      text-transform: uppercase;
     }
 
     .milestones {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 9px
+      gap: 12px;
     }
 
     .milestones>small {
-      grid-column: 1/-1
+      grid-column: 1/-1;
     }
 
-    .milestones>div {
+    .milestones .milestone-step {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      font-size: 8px
+      gap: 5px;
+      font-size: 11px;
     }
 
-    .milestones>div>span {
+    .milestones .milestone-step strong {
+      font-size: 11px;
+      font-weight: 700;
+      color: #1f2937;
+      line-height: 1.3;
+    }
+
+    .milestones .milestone-step em {
+      color: #9ca3af;
+      font-style: normal;
+      font-size: 10px;
+    }
+
+    .milestones .milestone-step>span {
       display: grid;
       place-items: center;
-      width: 20px;
-      height: 20px;
+      width: 24px;
+      height: 24px;
+      margin-bottom: 4px;
       border-radius: 50%;
-      background: #ebe6e1;
-      color: #8d867f
+      background: #f3f0ec;
+      color: #9ca3af;
+      font-size: 11px;
+      font-weight: 700;
     }
 
-    .milestones>div>.done {
+    .milestones .milestone-step>.done {
       background: var(--coral);
-      color: white
+      color: white;
     }
 
-    .milestones>div>.current {
-      border: 1px solid var(--coral);
+    .milestones .milestone-step>.current {
+      border: 1.5px solid var(--coral);
       background: white;
-      color: var(--coral)
-    }
-
-    .milestones em {
-      color: #9a938d;
-      font-style: normal
+      color: var(--coral);
+      font-size: 16px;
+      line-height: 1;
     }
 
     .application-snapshot {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
     }
 
     .application-snapshot>small {
-      grid-column: 1/-1
+      width: 100%;
+      margin-bottom: 8px;
     }
 
-    .application-snapshot strong,
-    .application-snapshot span {
+    .application-snapshot .snapshot-col-pet strong {
+      font-size: 16px;
+      font-weight: 800;
+      color: #111827;
+    }
+
+    .application-snapshot .snapshot-col-user {
+      text-align: right;
+    }
+
+    .application-snapshot .snapshot-col-user strong {
       display: block;
-      overflow: hidden;
-      font-size: 9px;
-      text-overflow: ellipsis;
-      white-space: nowrap
+      font-size: 13px;
+      font-weight: 700;
+      color: #111827;
     }
 
-    .application-snapshot span {
+    .application-snapshot .snapshot-col-user span {
+      display: block;
       margin-top: 3px;
-      color: #8b847e;
-      font-size: 8px
+      color: #6b7280;
+      font-size: 11px;
     }
 
     .confirmation-notice {
-      margin-top: 16px;
-      padding: 13px 15px;
-      border-left: 3px solid var(--coral);
-      background: #fff6f4;
-      color: #6d6660;
-      font-size: 9px;
+      margin-top: 18px;
+      padding: 14px 18px;
+      border-left: 3.5px solid var(--coral);
+      border-radius: 0 10px 10px 0;
+      background: #fff5f4;
+      color: #4b5563;
+      font-size: 12px;
       line-height: 1.55;
-      text-align: left
+      text-align: left;
     }
 
     .confirmation-actions {
       display: flex;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-top: 20px;
-      padding-top: 18px;
-      border-top: 1px solid var(--line)
+      margin-top: 24px;
+      padding-top: 20px;
+    }
+
+    .confirmation-actions .primary-dashboard-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      background: var(--coral);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 13px 22px;
+      border-radius: 12px;
+      box-shadow: 0 4px 14px rgba(223, 89, 77, 0.28);
+      transition: background 0.15s;
+    }
+
+    .confirmation-actions .primary-dashboard-btn:hover {
+      background: var(--coral-dark);
+    }
+
+    .confirmation-actions .secondary-btn {
+      background: #fff;
+      color: #374151;
+      border: 1px solid #d1d5db;
+      font-weight: 600;
+      font-size: 13px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .confirmation-actions .secondary-btn:hover {
+      background: #f9fafb;
+      border-color: #9ca3af;
+      color: #111827;
     }
 
     @media(max-width:600px) {
@@ -1512,7 +2314,43 @@ function labelFor(string $key, array $sections): string
     </header>
 
     <main class="card">
-      <?php if ($page === 0): ?>
+      <?php if (!empty($activeAdoptionBlock)):
+        $blockPet = trim((string)($activeAdoptionBlock['pet_name'] ?? ''));
+        $blockRef = trim((string)($activeAdoptionBlock['reference_id'] ?? ''));
+        $blockStatus = trim((string)($activeAdoptionBlock['status_label'] ?? 'Under Review'));
+      ?>
+        <div style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(17,24,39,0.55);backdrop-filter:blur(4px);">
+          <div style="width:100%;max-width:440px;background:#ffffff;border:1px solid #eae5e3;border-radius:24px;padding:30px 28px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:center;">
+            <div style="width:58px;height:58px;margin:0 auto 14px;border-radius:9999px;background:#ffe1dd;color:#df594d;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 2px 6px rgba(223,89,77,0.12);">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
+                <circle cx="5.5" cy="8.5" r="2.1"></circle>
+                <circle cx="18.5" cy="8.5" r="2.1"></circle>
+                <circle cx="9.5" cy="4.8" r="2.1"></circle>
+                <circle cx="14.5" cy="4.8" r="2.1"></circle>
+                <path d="M5.8 14.2c0-3.3 2.8-5.7 6.2-5.7s6.2 2.4 6.2 5.7c0 2.4-1.9 4.3-6.2 4.3s-6.2-1.9-6.2-4.3z"></path>
+              </svg>
+            </div>
+            <span style="display:inline-block;padding:4px 12px;border-radius:9999px;background:#fdf2f0;color:#df594d;border:1px solid #f6d2cf;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Active Adoption In Progress</span>
+            <h1 style="margin:0 0 8px;font-size:21px;line-height:1.25;color:#1f1f1f;">You Already Made an Adoption</h1>
+            <p style="margin:0 0 16px;font-size:13px;line-height:1.65;color:#4b5563;">
+              <?php if ($blockPet !== ''): ?>
+                You already submitted an adoption application for <strong style="color:#1f1f1f;"><?= e($blockPet) ?></strong>. While your current form is still under process, you cannot start another adoption until it has been accepted or rejected.
+              <?php else: ?>
+                You already have an adoption application currently under review. You cannot submit another adoption form until your current application has been accepted or rejected.
+              <?php endif; ?>
+            </p>
+            <div style="background:#fdf6f5;border:1px solid #f6d2cf;border-radius:14px;padding:10px 14px;font-size:12px;color:#374151;line-height:1.6;margin-bottom:20px;">
+              <?php if ($blockPet !== ''): ?>Pet: <strong><?= e($blockPet) ?></strong> &bull; <?php endif; ?>
+              <?php if ($blockRef !== ''): ?>Ref: <strong><?= e($blockRef) ?></strong> &bull; <?php endif; ?>
+              Status: <strong style="color:#df594d;"><?= e($blockStatus) ?></strong>
+            </div>
+            <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+              <a href="Dashboard_userProfile.php" style="flex:1;min-width:165px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:9999px;background:#df594d;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;box-shadow:0 6px 16px rgba(223,89,77,0.28);">View My Application &rarr;</a>
+              <a href="Html/Browse_page.html" style="display:inline-flex;align-items:center;justify-content:center;padding:11px 20px;border-radius:9999px;background:#ffffff;color:#374151;border:1px solid #d1d5db;font-size:13px;font-weight:600;text-decoration:none;">Back to Browse Pets</a>
+            </div>
+          </div>
+        </div>
+      <?php elseif ($page === 0): ?>
         <section class="intro">
           <h1>Bring Love Home: Adoption Application</h1>
           <div class="intro-copy">
@@ -1595,19 +2433,123 @@ function labelFor(string $key, array $sections): string
                       </div><?php endforeach; ?>
                   </div>
                 </fieldset>
-              <?php elseif ($type === 'cards' || $type === 'checks'): ?>
-                <fieldset class="field field-<?= e($key) ?>">
+              <?php elseif ($type === 'cards' || $type === 'checks'):
+                $exclusiveList = ($type === 'checks' && !empty($exclusiveCheckOptions[$key])) ? $exclusiveCheckOptions[$key] : [];
+                $hasActiveExclusive = false;
+                foreach ($exclusiveList as $exVal) {
+                  if (selected($key, $exVal)) {
+                    $hasActiveExclusive = true;
+                    break;
+                  }
+                }
+                ?>
+                <fieldset class="field field-<?= e($key) ?>"<?= !empty($exclusiveList) ? ' data-exclusive="' . e(implode(',', $exclusiveList)) . '"' : '' ?>>
                   <legend><?= e($label) ?>       <?php if (!$optional): ?><em>*</em><?php endif; ?></legend>
                   <div class="options">
                     <?php foreach ($options as $option):
-                      $active = selected($key, $option[0]); ?>
-                      <label class="option <?= $active ? 'active' : '' ?>"><input
+                      $isExclusiveOpt = in_array($option[0], $exclusiveList, true);
+                      $isDisabled = $hasActiveExclusive && !$isExclusiveOpt;
+                      $active = selected($key, $option[0]) && !$isDisabled; ?>
+                      <label class="option <?= $active ? 'active' : '' ?><?= $isDisabled ? ' disabled' : '' ?>"><input
                           type="<?= $type === 'cards' ? 'radio' : 'checkbox' ?>"
-                          name="<?= e($key) ?><?= $type === 'checks' ? '[]' : '' ?>" value="<?= e($option[0]) ?>" <?= $active ? 'checked' : '' ?>         <?= !$optional && $type === 'cards' ? 'required' : '' ?>><span
+                          name="<?= e($key) ?><?= $type === 'checks' ? '[]' : '' ?>" value="<?= e($option[0]) ?>" <?= $active ? 'checked' : '' ?>         <?= $isDisabled ? 'disabled' : '' ?>         <?= !$optional && $type === 'cards' ? 'required' : '' ?>><span
                           class="mark <?= $type === 'cards' ? 'radio' : 'check' ?>"></span><span><strong><?= e($option[1]) ?></strong><?php if (!empty($option[2])): ?><small><?= e($option[2]) ?></small><?php endif; ?></span></label>
                     <?php endforeach; ?>
                   </div>
                 </fieldset>
+              <?php elseif ($type === 'pet_picker'):
+                $selectedIntent = strtolower(trim((string)answer('intent')));
+                $selectedPetVal = trim((string)answer('target_pet'));
+                $filteredPets = array_values(array_filter($adoptableCatalog, static function (array $p) use ($selectedIntent): bool {
+                  return $selectedIntent === '' || $p['intent'] === $selectedIntent;
+                }));
+                $selectedPetObj = ($selectedPetVal !== '') ? ($allPetsByName[strtolower($selectedPetVal)] ?? null) : null;
+                if ($selectedPetObj !== null && ($selectedIntent === '' || $selectedPetObj['intent'] === $selectedIntent)) {
+                  $foundInFiltered = false;
+                  foreach ($filteredPets as $fp) {
+                    if (strcasecmp($fp['name'], $selectedPetObj['name']) === 0) {
+                      $foundInFiltered = true;
+                      break;
+                    }
+                  }
+                  if (!$foundInFiltered) {
+                    array_unshift($filteredPets, $selectedPetObj);
+                  }
+                }
+                $intentNoun = match ($selectedIntent) {
+                  'dog' => 'dog',
+                  'cat' => 'cat',
+                  'other' => 'rabbit, bird, or small pet',
+                  default => 'pet',
+                };
+              ?>
+                <div class="field field-<?= e($key) ?>">
+                  <span><?= e($label) ?> <?php if (!$optional): ?><em>*</em><?php endif; ?></span>
+                  <div class="pet-picker" id="petPicker">
+                    <input type="hidden" name="<?= e($key) ?>" id="targetPetInput" value="<?= e($selectedPetVal) ?>" data-required="<?= !$optional ? '1' : '0' ?>">
+                    <button type="button" class="pet-picker-trigger" id="petPickerTrigger" aria-haspopup="listbox" aria-expanded="false">
+                      <span class="pet-picker-selected" id="petPickerSelected">
+                        <?php if ($selectedPetObj !== null): ?>
+                          <span class="pet-thumb-zoom-wrap" title="Click to view" data-zoom-src="<?= e($selectedPetObj['img']) ?>" data-zoom-name="<?= e($selectedPetObj['name']) ?>" data-zoom-meta="<?= e($selectedPetObj['type'] . ' · ' . $selectedPetObj['breed']) ?>">
+                            <img class="pet-thumb" src="<?= e($selectedPetObj['img']) ?>" alt="<?= e($selectedPetObj['name']) ?>">
+                            <span class="pet-thumb-hover-tip" aria-hidden="true">Click to view</span>
+                          </span>
+                          <span class="pet-picker-text">
+                            <strong><?= e($selectedPetObj['name']) ?></strong>
+                            <small><?= e($selectedPetObj['type'] . ' · ' . $selectedPetObj['breed']) ?></small>
+                          </span>
+                        <?php elseif ($selectedPetVal !== ''): ?>
+                          <span class="pet-thumb-placeholder" aria-hidden="true">🐾</span>
+                          <span class="pet-picker-text">
+                            <strong><?= e($selectedPetVal) ?></strong>
+                            <small>Selected pet</small>
+                          </span>
+                        <?php else: ?>
+                          <span class="pet-thumb-placeholder" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><circle cx="5.5" cy="8.5" r="2.1"></circle><circle cx="18.5" cy="8.5" r="2.1"></circle><circle cx="9.5" cy="4.8" r="2.1"></circle><circle cx="14.5" cy="4.8" r="2.1"></circle><path d="M5.8 14.2c0-3.3 2.8-5.7 6.2-5.7s6.2 2.4 6.2 5.7c0 2.4-1.9 4.3-6.2 4.3s-6.2-1.9-6.2-4.3z"></path></svg>
+                          </span>
+                          <span class="pet-picker-placeholder">Choose a <?= e($intentNoun) ?> to adopt...</span>
+                        <?php endif; ?>
+                      </span>
+                      <svg class="pet-picker-chevron" width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                      </svg>
+                    </button>
+                    <div class="pet-picker-menu" id="petPickerMenu" hidden>
+                      <div class="pet-picker-search-wrap">
+                        <input type="text" class="pet-picker-search" id="petPickerSearch" placeholder="Search <?= e($intentNoun) ?>s by name or breed..." autocomplete="off">
+                      </div>
+                      <div class="pet-picker-list" id="petPickerList" role="listbox">
+                        <?php foreach ($filteredPets as $fp):
+                          $isPetActive = ($selectedPetVal !== '' && strcasecmp($fp['name'], $selectedPetVal) === 0);
+                          $fpMeta = $fp['type'] . ' · ' . $fp['breed'] . ($fp['location'] !== '' ? ' · ' . $fp['location'] : '');
+                        ?>
+                          <button type="button"
+                            class="pet-picker-item<?= $isPetActive ? ' active' : '' ?>"
+                            role="option"
+                            aria-selected="<?= $isPetActive ? 'true' : 'false' ?>"
+                            data-name="<?= e($fp['name']) ?>"
+                            data-type="<?= e($fp['type']) ?>"
+                            data-breed="<?= e($fp['breed']) ?>"
+                            data-img="<?= e($fp['img']) ?>"
+                            data-search="<?= e(strtolower($fp['name'] . ' ' . $fp['breed'] . ' ' . $fp['type'] . ' ' . $fp['location'])) ?>">
+                            <span class="pet-thumb-zoom-wrap" title="Click to view" data-zoom-src="<?= e($fp['img']) ?>" data-zoom-name="<?= e($fp['name']) ?>" data-zoom-meta="<?= e($fp['type'] . ' · ' . $fp['breed']) ?>">
+                              <img class="pet-thumb" src="<?= e($fp['img']) ?>" alt="<?= e($fp['name']) ?>" loading="lazy" decoding="async">
+                              <span class="pet-thumb-hover-tip" aria-hidden="true">Click to view</span>
+                            </span>
+                            <span class="pet-picker-item-info">
+                              <strong><?= e($fp['name']) ?></strong>
+                              <small><?= e($fpMeta) ?></small>
+                            </span>
+                            <span class="pet-picker-check" aria-hidden="true">✓</span>
+                          </button>
+                        <?php endforeach; ?>
+                        <div class="pet-picker-empty" id="petPickerEmpty" <?= !empty($filteredPets) ? 'hidden' : '' ?>>No matching pets available in this category.</div>
+                      </div>
+                    </div>
+                  </div>
+                  <small class="pet-picker-error" id="petPickerError" hidden>Please select the pet you want to adopt.</small>
+                </div>
               <?php else: ?>
                 <label class="field field-<?= e($key) ?>"><span><?= e($label) ?>
                     <?php if (!$optional): ?><em>*</em><?php endif; ?></span>
@@ -1619,8 +2561,8 @@ function labelFor(string $key, array $sections): string
                     </select>
                   <?php elseif ($type === 'textarea'): ?><textarea name="<?= e($key) ?>" rows="3"
                       placeholder="<?= e($placeholder) ?>" <?= !$optional ? 'required' : '' ?>><?= e(answer($key)) ?></textarea>
-                  <?php elseif ($type === 'file'): ?><input type="file" name="<?= e($key) ?>" accept="image/*,.pdf"
-                      <?= $key === 'home_photos' ? 'multiple' : '' ?>         <?= empty($files[$key]) ? 'required' : '' ?>><?php if (!empty($files[$key])): ?><small>Uploaded: <?= e($files[$key]) ?></small><?php endif; ?>
+                  <?php elseif ($type === 'file'): ?><input type="file" name="<?= ($key === 'home_photos') ? 'home_photos[]' : e($key) ?>" accept="image/*,.pdf"
+                      <?= $key === 'home_photos' ? 'multiple' : '' ?> <?= empty($files[$key]) ? 'required' : '' ?>><?php if (!empty($files[$key])): ?><small>Uploaded: <?= e(is_array($files[$key]) ? implode(', ', $files[$key]) : $files[$key]) ?></small><?php endif; ?>
                   <?php else: ?><input type="<?= e($type) ?>" name="<?= e($key) ?>" value="<?= e(answer($key)) ?>"
                       placeholder="<?= e($placeholder) ?>" <?= !$optional ? 'required' : '' ?>><?php endif; ?>
                 </label>
@@ -1675,32 +2617,61 @@ function labelFor(string $key, array $sections): string
           <h1>Thank You! Your Application Has Been Received</h1>
           <p>We’re thrilled you’ve taken the first step toward giving a rescue pet their forever home. Our adoption review
             specialists are already screening your responses.</p>
-          <code>Reference ID: <strong><?= htmlspecialchars($_SESSION['current_app_ref'] ?? '#APP-8492') ?></strong></code>
-          <div class="milestones"><small>Application milestones & timeline</small>
-            <div><span class="done">✓</span><strong>1. Submitted</strong><em>Today</em></div>
-            <div><span class="current">•</span><strong>2. Screening & Review</strong><em>Est. 24–48 hours</em></div>
-            <div><span>3</span><strong>3. Virtual Interview</strong><em>Date pending</em></div>
-            <div><span>4</span><strong>4. Meet & Handover</strong><em>Final approval</em></div>
-          </div>
-          <div class="application-snapshot"><small>Application snapshot</small>
-            <div>
-              <strong><?= e(answer('target_pet', 'Chosen rescue')) ?></strong><span><?= e(labelFor('intent', $sections)) ?></span>
+          <p class="ref-id-line">Reference ID: <strong><?= htmlspecialchars($_SESSION['current_app_ref'] ?? '#APP-857F') ?></strong></p>
+          <div class="milestones">
+            <small>Application milestones & timeline</small>
+            <div class="milestone-step">
+              <span class="done">✓</span>
+              <strong>1. Submitted</strong>
+              <em>Today</em>
             </div>
-            <div>
-              <strong><?= e(answer('date', 'Interview pending')) ?></strong><span><?= e(labelFor('platform', $sections)) ?></span>
+            <div class="milestone-step">
+              <span class="current">•</span>
+              <strong>2. Screening & Review</strong>
+              <em>Est. 24–48 hours</em>
             </div>
-            <div><strong><?= e(answer('full_name', 'Applicant')) ?></strong><span><?= e(answer('email')) ?></span></div>
+            <div class="milestone-step">
+              <span>3</span>
+              <strong>3. Virtual Interview</strong>
+              <em>Date pending</em>
+            </div>
+            <div class="milestone-step">
+              <span>4</span>
+              <strong>4. Meet & Handover</strong>
+              <em>Final approval</em>
+            </div>
           </div>
-          <div class="confirmation-notice"><strong>Confirmation sent:</strong> A verification link, application copy, and
-            initial screening checklist have been emailed to you.</div>
+          <?php
+            $snapPet = answer('target_pet', trim((string)($_SESSION['target_pet'] ?? 'Jasper')));
+            if ($snapPet === '') $snapPet = 'Jasper';
+            $snapName = trim((string)($_SESSION['full_name'] ?? answer('full_name')));
+            if ($snapName === '') {
+              $snapName = trim((string)($_SESSION['loggedInUser'] ?? 'Applicant'));
+            }
+            $snapEmail = trim((string)($_SESSION['loggedInUser'] ?? answer('email')));
+          ?>
+          <div class="application-snapshot">
+            <small>Application snapshot</small>
+            <div class="snapshot-col-pet">
+              <strong><?= e($snapPet) ?></strong>
+            </div>
+            <div class="snapshot-col-user">
+              <strong><?= e($snapName) ?></strong>
+              <span><?= e($snapEmail) ?></span>
+            </div>
+          </div>
+          <div class="confirmation-notice">
+            <strong>Confirmation sent:</strong> A verification link, application copy, and
+            initial screening checklist have been emailed to you.
+          </div>
           <div class="confirmation-actions">
-            <a class="primary" href="Dashboard_userProfile.php" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:#e05a4f;color:#fff;font-weight:700;padding:0.75rem 1.5rem;border-radius:0.5rem;box-shadow:0 1px 2px rgba(0,0,0,0.05);gap:0.5rem;">
+            <a class="primary-dashboard-btn" href="Dashboard_userProfile.php">
               <span>Go to Application Dashboard</span>
               <span>→</span>
             </a>
             <form method="post"><input type="hidden" name="page" value="12"><input type="hidden" name="target"
-                value="11"><button class="secondary" name="action" value="goto">Review Answers</button></form>
-            <form method="post"><input type="hidden" name="page" value="12"><button class="secondary" name="action"
+                value="11"><button class="secondary-btn" name="action" value="goto">Review Answers</button></form>
+            <form method="post"><input type="hidden" name="page" value="12"><button class="secondary-btn" name="action"
                 value="restart">Start New Application</button></form>
           </div>
         </section>
@@ -1709,7 +2680,307 @@ function labelFor(string $key, array $sections): string
     <footer class="site-footer">“A small act of love can change <strong>two</strong> lives.”<small>Adoptly • Connecting
         pets to loving homes and hearts.</small></footer>
   </div>
+  <div class="pet-zoom-modal" id="petZoomModal" role="dialog" aria-modal="true" aria-labelledby="petZoomName" hidden>
+    <div class="pet-zoom-card">
+      <button type="button" class="pet-zoom-close" id="petZoomClose" aria-label="Close zoomed pet photo">&times;</button>
+      <img class="pet-zoom-img" id="petZoomImg" src="" alt="">
+      <div class="pet-zoom-caption">
+        <div class="pet-zoom-caption-info">
+          <strong id="petZoomName"></strong>
+          <small id="petZoomMeta"></small>
+        </div>
+        <button type="button" class="pet-zoom-select-btn" id="petZoomSelectBtn" hidden>Select Pet</button>
+      </div>
+    </div>
+  </div>
   <script src="Js/lazy-load.js" async></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      function syncExclusiveGroup(fieldset, changedInput) {
+        var raw = (fieldset.getAttribute('data-exclusive') || '').trim();
+        if (!raw) return;
+        var exclusiveValues = raw.split(',').map(function (v) { return v.trim(); }).filter(Boolean);
+        var checkboxes = Array.prototype.slice.call(fieldset.querySelectorAll('input[type="checkbox"]'));
+
+        var activeExclusive = null;
+        for (var i = 0; i < checkboxes.length; i++) {
+          if (exclusiveValues.indexOf(checkboxes[i].value) !== -1 && checkboxes[i].checked) {
+            activeExclusive = checkboxes[i];
+            break;
+          }
+        }
+
+        if (changedInput && exclusiveValues.indexOf(changedInput.value) === -1 && changedInput.checked) {
+          checkboxes.forEach(function (cb) {
+            if (exclusiveValues.indexOf(cb.value) !== -1) {
+              cb.checked = false;
+            }
+          });
+          activeExclusive = null;
+        }
+
+        checkboxes.forEach(function (cb) {
+          var label = cb.closest('.option');
+          if (activeExclusive) {
+            if (cb === activeExclusive) {
+              cb.disabled = false;
+              if (label) {
+                label.classList.add('active');
+                label.classList.remove('disabled');
+              }
+            } else {
+              cb.checked = false;
+              cb.disabled = true;
+              if (label) {
+                label.classList.remove('active');
+                label.classList.add('disabled');
+              }
+            }
+          } else {
+            cb.disabled = false;
+            if (label) {
+              label.classList.toggle('active', cb.checked);
+              label.classList.remove('disabled');
+            }
+          }
+        });
+      }
+
+      document.querySelectorAll('fieldset[data-exclusive]').forEach(function (fieldset) {
+        syncExclusiveGroup(fieldset, null);
+        fieldset.addEventListener('change', function (e) {
+          if (e.target && e.target.matches('input[type="checkbox"]')) {
+            syncExclusiveGroup(fieldset, e.target);
+          }
+        });
+      });
+
+      document.querySelectorAll('fieldset.field:not([data-exclusive]) .options').forEach(function (group) {
+        group.addEventListener('change', function (e) {
+          if (!e.target) return;
+          if (e.target.type === 'checkbox') {
+            var lbl = e.target.closest('.option');
+            if (lbl) lbl.classList.toggle('active', e.target.checked);
+          } else if (e.target.type === 'radio') {
+            group.querySelectorAll('.option').forEach(function (el) { el.classList.remove('active'); });
+            var activeLbl = e.target.closest('.option');
+            if (activeLbl && e.target.checked) activeLbl.classList.add('active');
+          }
+        });
+      });
+
+      var petPicker = document.getElementById('petPicker');
+      if (petPicker) {
+        var trigger = document.getElementById('petPickerTrigger');
+        var menu = document.getElementById('petPickerMenu');
+        var hiddenInput = document.getElementById('targetPetInput');
+        var selectedBox = document.getElementById('petPickerSelected');
+        var searchInput = document.getElementById('petPickerSearch');
+        var emptyMsg = document.getElementById('petPickerEmpty');
+        var errorMsg = document.getElementById('petPickerError');
+        var items = Array.prototype.slice.call(petPicker.querySelectorAll('.pet-picker-item'));
+        var formEl = petPicker.closest('form');
+
+        function setPickerOpen(open) {
+          petPicker.classList.toggle('is-open', open);
+          if (menu) menu.hidden = !open;
+          if (trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+          if (open && searchInput) {
+            setTimeout(function () { searchInput.focus(); }, 10);
+          }
+        }
+
+        function filterPickerItems() {
+          if (!searchInput) return;
+          var q = searchInput.value.toLowerCase().trim();
+          var visible = 0;
+          items.forEach(function (item) {
+            var hay = item.getAttribute('data-search') || '';
+            var show = !q || hay.indexOf(q) !== -1;
+            item.hidden = !show;
+            item.style.display = show ? 'flex' : 'none';
+            if (show) visible++;
+          });
+          if (emptyMsg) emptyMsg.hidden = visible > 0;
+        }
+
+        function selectPetItem(item) {
+          var name = item.getAttribute('data-name') || '';
+          var type = item.getAttribute('data-type') || '';
+          var breed = item.getAttribute('data-breed') || '';
+          var imgSrc = item.getAttribute('data-img') || '';
+
+          if (hiddenInput) hiddenInput.value = name;
+          items.forEach(function (it) {
+            var match = it === item;
+            it.classList.toggle('active', match);
+            it.setAttribute('aria-selected', match ? 'true' : 'false');
+          });
+
+          if (selectedBox) {
+            selectedBox.innerHTML = '';
+            var zoomWrap = document.createElement('span');
+            zoomWrap.className = 'pet-thumb-zoom-wrap';
+            zoomWrap.title = 'Click to view';
+            zoomWrap.setAttribute('data-zoom-src', imgSrc);
+            zoomWrap.setAttribute('data-zoom-name', name);
+            zoomWrap.setAttribute('data-zoom-meta', [type, breed].filter(Boolean).join(' · '));
+
+            var thumb = document.createElement('img');
+            thumb.className = 'pet-thumb';
+            thumb.src = imgSrc;
+            thumb.alt = name;
+
+            var hoverTip = document.createElement('span');
+            hoverTip.className = 'pet-thumb-hover-tip';
+            hoverTip.setAttribute('aria-hidden', 'true');
+            hoverTip.textContent = 'Click to view';
+
+            zoomWrap.appendChild(thumb);
+            zoomWrap.appendChild(hoverTip);
+
+            var textWrap = document.createElement('span');
+            textWrap.className = 'pet-picker-text';
+            var strong = document.createElement('strong');
+            strong.textContent = name;
+            var small = document.createElement('small');
+            small.textContent = [type, breed].filter(Boolean).join(' · ');
+            textWrap.appendChild(strong);
+            textWrap.appendChild(small);
+
+            selectedBox.appendChild(zoomWrap);
+            selectedBox.appendChild(textWrap);
+          }
+
+          petPicker.classList.remove('has-error');
+          if (errorMsg) errorMsg.hidden = true;
+          setPickerOpen(false);
+        }
+
+        var zoomModal = document.getElementById('petZoomModal');
+        var zoomImg = document.getElementById('petZoomImg');
+        var zoomName = document.getElementById('petZoomName');
+        var zoomMeta = document.getElementById('petZoomMeta');
+        var zoomCloseBtn = document.getElementById('petZoomClose');
+        var zoomSelectBtn = document.getElementById('petZoomSelectBtn');
+        var activeZoomPickerItem = null;
+
+        function openPetZoomModal(src, name, meta, sourceItem) {
+          if (!zoomModal || !zoomImg) return;
+          zoomImg.src = src || '';
+          zoomImg.alt = name || 'Pet preview';
+          if (zoomName) zoomName.textContent = name || '';
+          if (zoomMeta) zoomMeta.textContent = meta || '';
+          activeZoomPickerItem = sourceItem || null;
+          if (zoomSelectBtn) {
+            var alreadySelected = hiddenInput && name && hiddenInput.value.trim().toLowerCase() === name.trim().toLowerCase();
+            zoomSelectBtn.hidden = !(activeZoomPickerItem && !alreadySelected);
+          }
+          zoomModal.hidden = false;
+          requestAnimationFrame(function () {
+            zoomModal.classList.add('is-open');
+          });
+          if (zoomCloseBtn) zoomCloseBtn.focus();
+        }
+
+        function closePetZoomModal() {
+          if (!zoomModal || zoomModal.hidden) return;
+          zoomModal.classList.remove('is-open');
+          setTimeout(function () {
+            if (!zoomModal.classList.contains('is-open')) {
+              zoomModal.hidden = true;
+            }
+          }, 220);
+        }
+
+        if (zoomCloseBtn) {
+          zoomCloseBtn.addEventListener('click', closePetZoomModal);
+        }
+        if (zoomModal) {
+          zoomModal.addEventListener('click', function (e) {
+            if (e.target === zoomModal) closePetZoomModal();
+          });
+        }
+        if (zoomSelectBtn) {
+          zoomSelectBtn.addEventListener('click', function () {
+            if (activeZoomPickerItem) {
+              selectPetItem(activeZoomPickerItem);
+            }
+            closePetZoomModal();
+          });
+        }
+
+        petPicker.addEventListener('click', function (e) {
+          var wrap = e.target.closest('.pet-thumb-zoom-wrap');
+          if (!wrap) return;
+          e.preventDefault();
+          e.stopPropagation();
+          var src = wrap.getAttribute('data-zoom-src') || '';
+          var name = wrap.getAttribute('data-zoom-name') || '';
+          var meta = wrap.getAttribute('data-zoom-meta') || '';
+          var rowItem = wrap.closest('.pet-picker-item');
+          openPetZoomModal(src, name, meta, rowItem);
+        }, true);
+
+        if (trigger) {
+          trigger.addEventListener('click', function () {
+            setPickerOpen(Boolean(menu && menu.hidden));
+          });
+        }
+
+        if (searchInput) {
+          searchInput.addEventListener('input', filterPickerItems);
+          searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+              setPickerOpen(false);
+              if (trigger) trigger.focus();
+            }
+          });
+        }
+
+        items.forEach(function (item) {
+          item.addEventListener('click', function () {
+            selectPetItem(item);
+          });
+        });
+
+        document.addEventListener('click', function (e) {
+          if (zoomModal && !zoomModal.hidden && zoomModal.contains(e.target)) {
+            return;
+          }
+          if (!petPicker.contains(e.target)) {
+            setPickerOpen(false);
+          }
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            if (zoomModal && !zoomModal.hidden) {
+              closePetZoomModal();
+              return;
+            }
+            if (petPicker.classList.contains('is-open')) {
+              setPickerOpen(false);
+            }
+          }
+        });
+
+        if (formEl && hiddenInput && hiddenInput.getAttribute('data-required') === '1') {
+          formEl.addEventListener('submit', function (e) {
+            var submitter = e.submitter || document.activeElement;
+            if (submitter && submitter.getAttribute('value') === 'back') return;
+            if (!hiddenInput.value.trim()) {
+              e.preventDefault();
+              petPicker.classList.add('has-error');
+              if (errorMsg) errorMsg.hidden = false;
+              setPickerOpen(true);
+              petPicker.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          });
+        }
+      }
+    });
+  </script>
 </body>
 
 </html>

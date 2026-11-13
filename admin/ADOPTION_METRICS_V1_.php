@@ -1,4 +1,7 @@
-<?php header('Content-Type: text/html; charset=UTF-8'); ?>
+<?php 
+header('Content-Type: text/html; charset=UTF-8'); 
+require_once __DIR__ . '/admin_helpers.php';
+?>
 <!DOCTYPE html>
 
 <html lang="en"><head>
@@ -97,11 +100,11 @@
 <!-- User Avatar / Profile -->
 <div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-2.5 cursor-pointer pl-1 hover:opacity-90 transition-opacity" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-[#E05A4F] flex items-center justify-center text-white font-semibold text-xs shadow-xs">
-            AU
+            <?= htmlspecialchars(get_logged_in_admin_profile()['initials']) ?>
           </div>
 <div class="flex flex-col">
-<span class="text-xs font-semibold text-[#1F1F1F] leading-tight">Admin User</span>
-<span class="text-[10px] text-[#71717A] leading-tight">Super Administrator</span>
+<span class="text-xs font-semibold text-[#1F1F1F] leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span>
+<span class="text-[10px] text-[#71717A] leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
 </div>
 <span class="material-symbols-outlined text-[16px] text-[#71717A]">arrow_drop_down</span>
 </div>

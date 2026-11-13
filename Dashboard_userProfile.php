@@ -7,9 +7,12 @@ require_once __DIR__ . '/database/db.php';
 
 // Restore user application and milestone state from database
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+if ($loggedInUser === '') {
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your adopter dashboard.';
+    header('Location: php/log_in.php?msg=login_required');
+    exit;
 }
+db_restore_user_session($loggedInUser);
 
 $flow = get_adoption_milestone_state();
 $isSubmitted = $flow['is_submitted'];
@@ -37,10 +40,7 @@ $userInitials = compute_user_initials($firstName, $lastName, $userName);
 // Target Pet details
 $targetPetName = $_SESSION['adoptly']['answers']['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella');
 if (empty($targetPetName)) $targetPetName = 'Bella';
-$targetPetPhoto = 'photos/BROWSE PAGE/' . strtoupper(trim($targetPetName)) . '.jpg';
-if (!file_exists(__DIR__ . '/' . $targetPetPhoto)) {
-    $targetPetPhoto = 'photos/BROWSE PAGE/BELLA.jpg';
-}
+$targetPetPhoto = db_resolve_pet_photo($targetPetName, false);
 ?>
 <!DOCTYPE html><html class="h-full bg-[#FCF9F8] stitch-anim-fade-in" lang="en" style=""><head>
 <meta charset="utf-8">
@@ -233,9 +233,9 @@ if (!file_exists(__DIR__ . '/' . $targetPetPhoto)) {
 <span class="material-symbols-outlined filled text-amber-600 text-[20px] flex-shrink-0 mt-0.5">lightbulb</span>
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
 <p class="leading-relaxed text-amber-950">
-<strong class="font-bold text-amber-900">Notice:</strong> This dashboard is designed specifically to display and track your live adoption application progress. You need to apply to adopt a pet first by submitting <a href="Adoption_process_form.php" class="underline font-bold text-[#E05A4F]">Adoption_process_form.php</a> before any tracking features, timeline updates, or status details will appear here.
+<strong class="font-bold text-amber-900">Notice:</strong> This dashboard is designed specifically to display and track your live adoption application progress. You need to apply to adopt a pet first by submitting <a href="Adoption_process_form.php?new=1" class="underline font-bold text-[#E05A4F]">Adoption_process_form.php</a> before any tracking features, timeline updates, or status details will appear here.
 </p>
-<a class="flex-shrink-0 font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-1 text-xs whitespace-nowrap" href="Adoption_process_form.php">
+<a class="flex-shrink-0 font-bold text-[#E05A4F] hover:text-[#cf4f44] transition-colors flex items-center gap-1 text-xs whitespace-nowrap" href="Adoption_process_form.php?new=1">
 <span class="">Fill Application Form</span>
 <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
 </a>
@@ -264,7 +264,7 @@ if (!file_exists(__DIR__ . '/' . $targetPetPhoto)) {
             You haven't applied to adopt a pet yet. Ready to start your journey? Fill out the adoption process form, or browse our adoptable animals, and return here anytime to monitor your application progress, scheduled interviews, and final approval!
           </p>
 <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-<a class="px-6 py-2.5 rounded-full bg-[#E05A4F] hover:bg-[#cf4f44] text-white font-bold text-xs shadow-sm transition inline-flex items-center space-x-2" href="Adoption_process_form.php">
+<a class="px-6 py-2.5 rounded-full bg-[#E05A4F] hover:bg-[#cf4f44] text-white font-bold text-xs shadow-sm transition inline-flex items-center space-x-2" href="Adoption_process_form.php?new=1">
 <span class="material-symbols-outlined text-[16px]">edit_document</span>
 <span class="">Fill Adoption Process Form</span>
 </a>
@@ -587,7 +587,7 @@ Review digital contract signing, settle medical fees, and schedule safe facility
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between">
 <div class="flex flex-col gap-3">
 <div class="relative w-full h-44 rounded-xl overflow-hidden bg-neutral-100">
-<img src="photos/BROWSE%20PAGE/BELLA.jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async">
+<img src="photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async">
 <span class="absolute top-2.5 right-2.5 bg-white/90 backdrop-blur-xs p-1.5 rounded-full text-[#E05A4F] shadow-sm flex items-center justify-center">
 <span class="material-symbols-outlined filled text-[16px]">favorite</span>
 </span>
@@ -653,7 +653,7 @@ Review digital contract signing, settle medical fees, and schedule safe facility
 <div class="bg-white rounded-2xl border border-[#EAE5E3] p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between">
 <div class="flex flex-col gap-3">
 <div class="relative w-full h-44 rounded-xl overflow-hidden bg-neutral-100">
-<img src="photos/BROWSE%20PAGE/POLLY.jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async">
+<img src="photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async">
 <span class="absolute top-2.5 right-2.5 bg-white/90 backdrop-blur-xs p-1.5 rounded-full text-neutral-400 hover:text-[#E05A4F] shadow-sm flex items-center justify-center transition">
 <span class="material-symbols-outlined text-[16px]">favorite</span>
 </span>

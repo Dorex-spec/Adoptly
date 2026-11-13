@@ -1,9 +1,12 @@
 <?php
+require_once __DIR__ . '/admin_helpers.php';
+$alertBadgeNum = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 5;
+$alertBadge = $alertBadgeNum > 0 ? (string)$alertBadgeNum : null;
 $currentAdminPage = basename($_SERVER['PHP_SELF'] ?? '');
 $adminNavigation = [
     'Main' => [
         ['v1_dashboard.php', 'Dashboard / Overview', 'grid_view', null],
-        ['alert_notif.php', 'Alert Notifications', 'inbox', '3'],
+        ['alert_notif.php', 'Alert Notifications', 'inbox', $alertBadge],
     ],
     'Adoption Management' => [
         ['ADOPTION_REVIEW_V1.php', 'Applications Review', 'rate_review', null],

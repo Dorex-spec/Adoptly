@@ -1,6 +1,180 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+    define('ADOPTLY_PET_DATA_ONLY', true);
+}
 require_once __DIR__ . '/admin_helpers.php';
+require_once __DIR__ . '/../php/Browse_page.php';
+
+// Retrieve database dossiers
+$dbPets = db_get_all_pet_listings();
+$dbMap = [];
+foreach ($dbPets as $dbp) {
+    $dbMap[strtolower(trim($dbp['name']))] = $dbp;
+}
+
+// Retrieve all adoption applications to compute real-time status and queue for every pet
+$pdo = db_get_connection();
+$appsByPet = [];
+try {
+    $appStmt = $pdo->query("SELECT * FROM adoption_applications ORDER BY id DESC");
+    if ($appStmt) {
+        while ($appRow = $appStmt->fetch(PDO::FETCH_ASSOC)) {
+            $pnameLower = strtolower(trim($appRow['pet_name'] ?? ''));
+            if ($pnameLower !== '') {
+                $appsByPet[$pnameLower][] = $appRow;
+            }
+        }
+    }
+} catch (Throwable $e) {}
+
+$adoptedLookup = array_fill_keys(array_map('strtolower', db_get_adopted_pet_names()), true);
+
+// Status resolver closure for accurate live statuses
+$resolvePetStatusInfo = function(string $petName, ?array $dbp) use ($appsByPet, $adoptedLookup): array {
+    $lower = strtolower(trim($petName));
+    $isAdopted = false;
+    $isPending = false;
+    $adopterName = '';
+    $activeApplicantCount = 0;
+
+    if (!empty($appsByPet[$lower])) {
+        foreach ($appsByPet[$lower] as $app) {
+            $st = strtolower((string)($app['status'] ?? ''));
+            $stage = (int)($app['stage'] ?? 1);
+            $isReject = ($st === 'rejected' || stripos($app['status_label'] ?? '', 'reject') !== false);
+            if ($isReject) {
+                continue;
+            }
+            $activeApplicantCount++;
+            if (in_array($st, ['finalized', 'adopted', 'approved'], true) && ($stage >= 4 || !empty($app['finalized_at']) || ($app['tab_category'] ?? '') === 'record_adoptions')) {
+                $isAdopted = true;
+                if (empty($adopterName) && !empty($app['applicant_name'])) {
+                    $adopterName = $app['applicant_name'];
+                }
+            } else {
+                $isPending = true;
+                if (empty($adopterName) && !empty($app['applicant_name'])) {
+                    $adopterName = $app['applicant_name'];
+                }
+            }
+        }
+    }
+
+    $dbStatus = strtolower(trim($dbp['status'] ?? ''));
+    if ($isAdopted || isset($adoptedLookup[$lower]) || $dbStatus === 'adopted') {
+        $status = 'adopted';
+    } elseif ($isPending || $dbStatus === 'pending') {
+        $status = 'pending';
+    } else {
+        $status = ($dbStatus === 'available' || $dbStatus === '') ? 'available' : $dbStatus;
+        if (!in_array($status, ['available', 'pending', 'adopted'], true)) {
+            $status = 'available';
+        }
+    }
+
+    return [$status, $activeApplicantCount, $adopterName];
+};
+
+$allListings = [];
+$speciesCounts = ['all' => 0, 'dog' => 0, 'cat' => 0, 'other' => 0];
+$statusCounts = ['available' => 0, 'pending' => 0, 'adopted' => 0];
+
+foreach ($morePets as $mp) {
+    $lower = strtolower(trim($mp['name']));
+    $dbp = $dbMap[$lower] ?? null;
+    
+    $type = $dbp['type'] ?? $mp['type'];
+    [$status, $applicantCount, $adopterName] = $resolvePetStatusInfo($mp['name'], $dbp);
+
+    $entry = [
+        'name' => $mp['name'],
+        'type' => $type,
+        'breed' => $dbp['breed'] ?? $mp['breed'],
+        'age' => $dbp['age'] ?? $mp['age'],
+        'gender' => $dbp['gender'] ?? $mp['gender'],
+        'location' => $dbp['location'] ?? $mp['location'],
+        'fee' => $dbp['fee'] ?? '0.00',
+        'status' => $status,
+        'microchip_id' => $dbp['microchip_id'] ?? ('#MC-' . strtoupper(substr(md5($mp['name']), 0, 10))),
+        'vaccinated' => $dbp['vaccinated'] ?? 'Up to date (Fully Core)',
+        'photo' => get_admin_pet_image($mp['name']),
+        'applicant_count' => $applicantCount,
+        'adopter_name' => $adopterName,
+    ];
+    $allListings[] = $entry;
+
+    $speciesCounts['all']++;
+    $typeLower = strtolower($type);
+    if ($typeLower === 'dog') $speciesCounts['dog']++;
+    elseif ($typeLower === 'cat') $speciesCounts['cat']++;
+    else $speciesCounts['other']++;
+
+    $statusCounts[$status] = ($statusCounts[$status] ?? 0) + 1;
+}
+
+// Any additional pets in DB not in $morePets
+foreach ($dbPets as $dbp) {
+    $lower = strtolower(trim($dbp['name']));
+    $exists = false;
+    foreach ($morePets as $mp) {
+        if (strcasecmp($mp['name'], $dbp['name']) === 0) {
+            $exists = true;
+            break;
+        }
+    }
+    if (!$exists && !empty($dbp['name'])) {
+        $type = $dbp['type'] ?? 'Dog';
+        [$status, $applicantCount, $adopterName] = $resolvePetStatusInfo($dbp['name'], $dbp);
+        $entry = [
+            'name' => $dbp['name'],
+            'type' => $type,
+            'breed' => $dbp['breed'] ?? 'Mixed Breed',
+            'age' => $dbp['age'] ?? 'Adult',
+            'gender' => $dbp['gender'] ?? 'Female',
+            'location' => $dbp['location'] ?? 'Austin, TX',
+            'fee' => $dbp['fee'] ?? '0.00',
+            'status' => $status,
+            'microchip_id' => $dbp['microchip_id'] ?? ('#MC-' . strtoupper(substr(md5($dbp['name']), 0, 10))),
+            'vaccinated' => $dbp['vaccinated'] ?? 'Up to date (Fully Core)',
+            'photo' => get_admin_pet_image($dbp['name']),
+            'applicant_count' => $applicantCount,
+            'adopter_name' => $adopterName,
+        ];
+        array_unshift($allListings, $entry);
+
+        $speciesCounts['all']++;
+        $typeLower = strtolower($type);
+        if ($typeLower === 'dog') $speciesCounts['dog']++;
+        elseif ($typeLower === 'cat') $speciesCounts['cat']++;
+        else $speciesCounts['other']++;
+
+        $statusCounts[$status] = ($statusCounts[$status] ?? 0) + 1;
+    }
+}
+
+$totalCount = $speciesCounts['all'];
+$dogCount = $speciesCounts['dog'];
+$catCount = $speciesCounts['cat'];
+$otherCount = $speciesCounts['other'];
+$availableCount = $statusCounts['available'];
+$pendingCount = $statusCounts['pending'];
+$adoptedCount = $statusCounts['adopted'];
+
+// Prioritize newly adopted pet so it appears right at the top of Page 1
+if (!empty($_GET['adopted_pet'])) {
+    $highlightTarget = strtolower(trim($_GET['adopted_pet']));
+    usort($allListings, function($a, $b) use ($highlightTarget) {
+        $aMatch = strtolower(trim($a['name'])) === $highlightTarget;
+        $bMatch = strtolower(trim($b['name'])) === $highlightTarget;
+        if ($aMatch && !$bMatch) return -1;
+        if (!$aMatch && $bMatch) return 1;
+        return 0;
+    });
+}
 ?>
 <!DOCTYPE html>
 
@@ -120,8 +294,8 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-[18px]">person</span>
 </div>
 <div class="flex flex-col text-left">
-<span class="text-[12px] font-semibold text-[#1F1F1F] leading-tight group-hover:text-[#E05A4F] transition-colors">Admin User</span>
-<span class="text-[11px] text-gray-500 leading-tight">Super Administrator</span>
+<span class="text-[12px] font-semibold text-[#1F1F1F] leading-tight group-hover:text-[#E05A4F] transition-colors"><?= htmlspecialchars(get_current_admin_name()) ?></span>
+<span class="text-[11px] text-gray-500 leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
 </div>
 <span class="material-symbols-outlined text-[18px] text-gray-400 group-hover:text-[#1F1F1F]">arrow_drop_down</span>
 </div>
@@ -165,6 +339,22 @@ require_once __DIR__ . '/admin_helpers.php';
 </button>
 </div>
 </div>
+<?php if (!empty($_GET['adopted_pet'])): ?>
+<div class="flex items-center justify-between px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 shadow-sm animate-fade-in mb-3">
+  <div class="flex items-center gap-3">
+    <div class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0 shadow-xs">
+      <span class="material-symbols-outlined text-[22px]">check_circle</span>
+    </div>
+    <div class="flex items-center gap-2 text-[13px] flex-wrap">
+      <span class="font-bold text-emerald-900">Custody Handover Confirmed:</span>
+      <span><strong><?= htmlspecialchars($_GET['adopted_pet']) ?></strong> has been successfully adopted<?= !empty($_GET['adopter']) ? ' by <strong>' . htmlspecialchars($_GET['adopter']) . '</strong>' : '' ?>! The listing status is updated to <span class="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-bold text-xs inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>Adopted / Placed</span>.</span>
+    </div>
+  </div>
+  <button onclick="this.parentElement.remove()" class="text-emerald-600 hover:text-emerald-900 p-1 rounded-md hover:bg-emerald-100 transition-colors" title="Dismiss">
+    <span class="material-symbols-outlined text-[18px]">close</span>
+  </button>
+</div>
+<?php endif; ?>
 <!-- System Notification Banner: Auto-Locking Active -->
 <div class="flex items-center justify-between px-4 py-3 rounded-lg bg-[#FFE1DD]/60 border border-[#FFE1DD] text-[#1F1F1F]">
 <div class="flex items-center gap-3">
@@ -192,7 +382,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="my-2">
-<span class="text-3xl font-bold text-[#1F1F1F]">142</span>
+<span class="text-3xl font-bold text-[#1F1F1F]"><?= $totalCount ?></span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span class="text-[#4CAF50] font-semibold flex items-center gap-0.5">
@@ -202,7 +392,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <!-- Card 2: Available Pets -->
-<div onclick="window.location.href='PET_LISTING_V1.php?status=available'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#4CAF50] transition-colors" title="Filter Available">
+<div onclick="filterByStatus('available')" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#4CAF50] transition-colors" title="Filter Available">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Available Pets</span>
 <div class="w-7 h-7 rounded bg-emerald-50 flex items-center justify-center text-[#4CAF50]">
@@ -210,7 +400,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="my-2">
-<span class="text-3xl font-bold text-[#4CAF50]">86</span>
+<span class="text-3xl font-bold text-[#4CAF50]"><?= $availableCount ?></span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span>Active in Public Directory</span>
@@ -218,7 +408,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <!-- Card 3: Pending Adoption -->
-<div onclick="window.location.href='ADOPTION_REVIEW_V1.php'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#d97706] transition-colors" title="Go to Applications Review">
+<div onclick="filterByStatus('pending')" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#d97706] transition-colors" title="Go to Applications Review">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pending Adoption</span>
 <div class="w-7 h-7 rounded bg-amber-50 flex items-center justify-center text-[#d97706]">
@@ -226,7 +416,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="my-2">
-<span class="text-3xl font-bold text-[#d97706]">34</span>
+<span class="text-3xl font-bold text-[#d97706]"><?= $pendingCount ?></span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span class="flex items-center gap-1 text-[#d97706] font-medium">
@@ -236,7 +426,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <!-- Card 4: Adopted / Placed -->
-<div onclick="window.location.href='READY_FOR_ADOPTION_V1.php'" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-blue-500 transition-colors" title="Go to Final Handover">
+<div onclick="filterByStatus('adopted')" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-blue-500 transition-colors" title="Go to Final Handover">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Adopted / Placed</span>
 <div class="w-7 h-7 rounded bg-blue-50 flex items-center justify-center text-blue-600">
@@ -244,7 +434,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="my-2">
-<span class="text-3xl font-bold text-blue-600">22</span>
+<span class="text-3xl font-bold text-blue-600"><?= $adoptedCount ?></span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span>Final Contracts Signed</span>
@@ -258,43 +448,43 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 <!-- Species Category Tabs -->
 <div class="flex items-center p-1 bg-gray-100 rounded-lg max-w-fit">
-<button class="px-3.5 py-1.5 text-[13px] font-semibold rounded-md bg-white text-[#1F1F1F] shadow-xs flex items-center gap-1.5" type="button">
+<button id="catTab_all" onclick="filterBySpecies('all')" class="species-tab px-3.5 py-1.5 text-[13px] font-semibold rounded-md bg-white text-[#1F1F1F] shadow-xs flex items-center gap-1.5 transition-all" type="button">
 <span>All Animals</span>
-<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-100 text-gray-600">142</span>
+<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-100 text-gray-600"><?= $totalCount ?></span>
 </button>
-<button class="px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-colors flex items-center gap-1.5" type="button">
+<button id="catTab_dog" onclick="filterBySpecies('dog')" class="species-tab px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-all flex items-center gap-1.5" type="button">
 <span>Dogs</span>
-<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600">78</span>
+<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600"><?= $dogCount ?></span>
 </button>
-<button class="px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-colors flex items-center gap-1.5" type="button">
+<button id="catTab_cat" onclick="filterBySpecies('cat')" class="species-tab px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-all flex items-center gap-1.5" type="button">
 <span>Cats</span>
-<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600">52</span>
+<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600"><?= $catCount ?></span>
 </button>
-<button class="px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-colors flex items-center gap-1.5" type="button">
+<button id="catTab_other" onclick="filterBySpecies('other')" class="species-tab px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-all flex items-center gap-1.5" type="button">
 <span>Other Critters</span>
-<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600">12</span>
+<span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-gray-200 text-gray-600"><?= $otherCount ?></span>
 </button>
 </div>
 <!-- Search, Dropdown Selects, and Reset -->
 <div class="flex items-center gap-2.5 flex-wrap">
 <div class="relative flex items-center min-w-[240px] flex-1">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-gray-400">search</span>
-<input class="w-full h-9 pl-9 pr-3 rounded-md bg-[#F2F2F2] border border-[#E5E5E5] text-[13px] text-[#1F1F1F] placeholder:text-gray-400 focus:outline-none focus:bg-white focus:border-[#E05A4F] transition-all" placeholder="Search pet name, microchip ID, breed..." type="text"/>
+<input class="w-full h-9 pl-9 pr-3 rounded-md bg-[#F2F2F2] border border-[#E5E5E5] text-[13px] text-[#1F1F1F] placeholder:text-gray-400 focus:outline-none focus:bg-white focus:border-[#E05A4F] transition-all" id="petTableSearchInput" oninput="onSearchInput(this.value)" placeholder="Search pet name, microchip ID, breed..." type="text"/>
 </div>
-<select class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
-<option value="all">All Statuses</option>
-<option value="available">Available (86)</option>
-<option value="pending">Pending Screening (34)</option>
-<option value="adopted">Adopted (22)</option>
+<select id="statusFilterSelect" onchange="filterByStatus(this.value)" class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
+<option value="all">All Statuses (<?= $totalCount ?>)</option>
+<option value="available">Available (<?= $availableCount ?>)</option>
+<option value="pending">Pending Screening (<?= $pendingCount ?>)</option>
+<option value="adopted">Adopted / Placed (<?= $adoptedCount ?>)</option>
 <option value="draft">Draft (0)</option>
 </select>
-<select class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
+<select id="healthFilterSelect" class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
 <option value="all">All Health Clearances</option>
 <option value="cleared">Fully Cleared</option>
 <option value="vaccines">Missing Vaccines</option>
 <option value="pending-vet">Pending Vet Clearance</option>
 </select>
-<select class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
+<select id="locationFilterSelect" class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
 <option value="all">All Locations / Shelters</option>
 <option value="main">Main Rescue Center (Bldg A)</option>
 <option value="annex">North Haven Annex</option>
@@ -317,7 +507,7 @@ require_once __DIR__ . '/admin_helpers.php';
               Location: All Shelters
               <button class="hover:text-[#E05A4F] flex items-center" type="button"><span class="material-symbols-outlined text-[13px]">close</span></button>
 </span>
-<button class="text-[12px] font-bold text-[#E05A4F] hover:underline ml-1" type="button">Clear all filters</button>
+<button onclick="clearAllFilters()" class="text-[12px] font-bold text-[#E05A4F] hover:underline ml-1" type="button">Clear all filters</button>
 </div>
 <!-- Pet Listings Data Table -->
 <div class="overflow-x-auto w-full border border-[#E5E5E5] rounded-lg">
@@ -336,425 +526,31 @@ require_once __DIR__ . '/admin_helpers.php';
 <th class="px-4 py-2 font-semibold text-center w-28">Actions</th>
 </tr>
 </thead>
-<tbody class="divide-y divide-[#E5E5E5] text-[13px]">
-<!-- 1. Barnaby -->
-<tr class="h-16 hover:bg-gray-50/80 transition-colors group">
-<td class="px-4 py-2 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-3">
-<!-- Pet Avatar Image -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden">
-<img src="<?= get_admin_pet_image('Barnaby') ?>" alt="Barnaby" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-</div>
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Barnaby</span>
-<span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
-</div>
-<span class="text-[12px] text-gray-500">Golden Retriever Mix</span>
-<span class="font-mono text-[11px] text-gray-400">#MC-9851410023</span>
-</div>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-col gap-1">
-<div class="flex items-center gap-1.5 text-[13px]">
-<span class="material-symbols-outlined text-[16px] text-gray-400">pets</span>
-<span class="text-[#1F1F1F] font-medium">Canine</span>
-<span class="text-gray-300 text-xs">•</span>
-<span class="text-gray-500">Adult (3 yrs)</span>
-</div>
-<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
-<span class="material-symbols-outlined text-[12px] text-blue-600">male</span> Male • Neutered
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2 text-right">
-<div class="flex flex-col items-end">
-<span class="font-mono text-[14px] font-bold text-[#1F1F1F]">$200.00</span>
-<span class="font-mono text-[10px] text-gray-400">Standard Dog</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-wrap gap-1 max-w-[210px]">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> DHPP Core
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Rabies 3-Yr
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px] font-semibold">
-                        HW Clear
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 text-[12px] font-semibold">
-<span class="w-2 h-2 rounded-full bg-[#4CAF50]"></span>
-<span>Available</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Barnaby">
-<span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
-<span>3 Applicants</span>
-</a>
-<span class="w-2 h-2 rounded-full bg-[#E05A4F]" title="New unread application"></span>
-</div>
-</td>
-<td class="px-4 py-2 text-center">
-<div class="flex items-center justify-center gap-1">
-<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
-<span class="material-symbols-outlined text-[18px]">edit</span>
-</button>
-<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
-<span class="material-symbols-outlined text-[18px]">how_to_reg</span>
-</button>
-<button onclick="window.location.href='Adoption_Contracts_.php?pet=Barnaby'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Placement &amp; Contracts" type="button">
-<span class="material-symbols-outlined text-[18px]">description</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- 2. Polly -->
-<tr class="h-16 hover:bg-gray-50/80 transition-colors group">
-<td class="px-4 py-2 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-3">
-<!-- Pet Avatar Image -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'">
-<img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
-</div>
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Polly</span>
-</div>
-<span class="text-[12px] text-gray-500">Domestic Short Hair Mix</span>
-<span class="font-mono text-[11px] text-gray-400">#MC-8492018814</span>
-</div>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-col gap-1">
-<div class="flex items-center gap-1.5 text-[13px]">
-<span class="material-symbols-outlined text-[16px] text-gray-400">cruelty_free</span>
-<span class="text-[#1F1F1F] font-medium">Feline</span>
-<span class="text-gray-300 text-xs">•</span>
-<span class="text-gray-500">Young (1 yr)</span>
-</div>
-<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
-<span class="material-symbols-outlined text-[12px] text-[#E05A4F]">female</span> Female • Spayed
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2 text-right">
-<div class="flex flex-col items-end">
-<span class="font-mono text-[14px] font-bold text-[#1F1F1F]">$120.00</span>
-<span class="font-mono text-[10px] text-gray-400">Subsidized Fee</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-wrap gap-1 max-w-[210px]">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> FVRCP Done
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> FeLV/FIV Neg
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 text-[12px] font-semibold">
-<span class="material-symbols-outlined text-[14px] text-amber-600">lock</span>
-<span>Pending Screening</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 text-[12px] font-semibold transition-colors" href="ADOPTION_REVIEW_V1.php?search=Polly">
-<span class="material-symbols-outlined text-[15px]">pending_actions</span>
-<span>1 Active Review</span>
-</a>
-</div>
-</td>
-<td class="px-4 py-2 text-center">
-<div class="flex items-center justify-center gap-1">
-<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
-<span class="material-symbols-outlined text-[18px]">edit</span>
-</button>
-<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
-<span class="material-symbols-outlined text-[18px]">how_to_reg</span>
-</button>
-<button onclick="window.location.href='Meet_and_Greet_V1_.php?pet=Polly'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Schedule Meet &amp; Greet" type="button">
-<span class="material-symbols-outlined text-[18px]">calendar_month</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- 3. Jasper -->
-<tr class="h-16 hover:bg-gray-50/80 transition-colors group">
-<td class="px-4 py-2 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-3">
-<!-- Pet Avatar Image -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden">
-<img src="<?= get_admin_pet_image('Jasper') ?>" alt="Jasper" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-</div>
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Jasper</span>
-</div>
-<span class="text-[12px] text-gray-500">Australian Shepherd</span>
-<span class="font-mono text-[11px] text-gray-400">#MC-4720912440</span>
-</div>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-col gap-1">
-<div class="flex items-center gap-1.5 text-[13px]">
-<span class="material-symbols-outlined text-[16px] text-gray-400">pets</span>
-<span class="text-[#1F1F1F] font-medium">Canine</span>
-<span class="text-gray-300 text-xs">•</span>
-<span class="text-gray-500">Puppy (6 mos)</span>
-</div>
-<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
-<span class="material-symbols-outlined text-[12px] text-blue-600">male</span> Male • Intact (Hold)
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2 text-right">
-<div class="flex flex-col items-end">
-<span class="font-mono text-[14px] font-bold text-[#1F1F1F]">$250.00</span>
-<span class="font-mono text-[10px] text-gray-400">Puppy Premium</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-wrap gap-1 max-w-[210px]">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 text-[#E53935] text-[11px] font-semibold">
-<span class="material-symbols-outlined text-[12px]">medical_services</span> Booster Due
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold">
-                        Neuter Sched
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 text-[12px] font-semibold">
-<span class="w-2 h-2 rounded-full bg-[#4CAF50]"></span>
-<span>Available</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Jasper">
-<span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
-<span>8 Applicants</span>
-</a>
-<span class="px-1.5 py-0.2 rounded bg-[#E05A4F] text-white font-mono text-[10px] font-bold">HOT</span>
-</div>
-</td>
-<td class="px-4 py-2 text-center">
-<div class="flex items-center justify-center gap-1">
-<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
-<span class="material-symbols-outlined text-[18px]">edit</span>
-</button>
-<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
-<span class="material-symbols-outlined text-[18px]">how_to_reg</span>
-</button>
-<button onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=Jasper'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Medical Clearance" type="button">
-<span class="material-symbols-outlined text-[18px]">medical_services</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- 4. Mochi -->
-<tr class="h-16 hover:bg-gray-50/80 transition-colors group">
-<td class="px-4 py-2 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-3">
-<!-- Pet Avatar Image -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Mochi'">
-<img src="<?= get_admin_pet_image('Mochi') ?>" alt="Mochi" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-</div>
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Mochi'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Mochi</span>
-<span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
-</div>
-<span class="text-[12px] text-gray-500">Scottish Fold Mix</span>
-<span class="font-mono text-[11px] text-gray-400">#MC-1108239924</span>
-</div>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-col gap-1">
-<div class="flex items-center gap-1.5 text-[13px]">
-<span class="material-symbols-outlined text-[16px] text-gray-400">cruelty_free</span>
-<span class="text-[#1F1F1F] font-medium">Feline</span>
-<span class="text-gray-300 text-xs">•</span>
-<span class="text-gray-500">Senior (7 yrs)</span>
-</div>
-<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
-<span class="material-symbols-outlined text-[12px] text-blue-600">male</span> Male • Neutered
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2 text-right">
-<div class="flex flex-col items-end">
-<span class="font-mono text-[14px] font-bold text-[#1F1F1F]">$75.00</span>
-<span class="font-mono text-[10px] text-[#4CAF50] font-semibold">Senior Pet Grant</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-wrap gap-1 max-w-[210px]">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Dental Cleared
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Core Complete
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 text-[12px] font-semibold">
-<span class="material-symbols-outlined text-[14px]">check_circle</span>
-<span>Adopted</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-2">
-<a href="Adoption_Contracts_.php?pet=Mochi" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-blue-50 text-gray-700 hover:text-blue-700 text-[12px] font-medium transition-colors" title="View Placement Record">
-<span class="material-symbols-outlined text-[15px] text-gray-500">verified_user</span>
-<span>Placed #AD-490</span>
-</a>
-</div>
-</td>
-<td class="px-4 py-2 text-center">
-<div class="flex items-center justify-center gap-1">
-<button onclick="window.location.href='Adoption_Contracts_.php?pet=Mochi'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="View Placement Contract" type="button">
-<span class="material-symbols-outlined text-[18px]">description</span>
-</button>
-<button onclick="alert('Mochi (#MC-1108239924) placement archive record saved.');" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Archive Pet" type="button">
-<span class="material-symbols-outlined text-[18px]">archive</span>
-</button>
-</div>
-</td>
-</tr>
-<!-- 5. Bella -->
-<tr class="h-16 hover:bg-gray-50/80 transition-colors group">
-<td class="px-4 py-2 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-3">
-<!-- Pet Avatar Image -->
-<div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'">
-<img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
-</div>
-<div class="flex flex-col">
-<div class="flex items-center gap-1.5">
-<span onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] cursor-pointer transition-colors text-[14px]">Bella</span>
-<span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
-</div>
-<span class="text-[12px] text-gray-500">Border Collie Mix</span>
-<span class="font-mono text-[11px] text-gray-400">#MC-6309881127</span>
-</div>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-col gap-1">
-<div class="flex items-center gap-1.5 text-[13px]">
-<span class="material-symbols-outlined text-[16px] text-gray-400">pets</span>
-<span class="text-[#1F1F1F] font-medium">Canine</span>
-<span class="text-gray-300 text-xs">•</span>
-<span class="text-gray-500">Adult (2 yrs)</span>
-</div>
-<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
-<span class="material-symbols-outlined text-[12px] text-[#E05A4F]">female</span> Female • Spayed
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2 text-right">
-<div class="flex flex-col items-end">
-<span class="font-mono text-[14px] font-bold text-[#1F1F1F]">$180.00</span>
-<span class="font-mono text-[10px] text-gray-400">Standard Dog</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex flex-wrap gap-1 max-w-[210px]">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> DHPP Core
-                      </span>
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-<span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Microchipped
-                      </span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 text-[12px] font-semibold">
-<span class="w-2 h-2 rounded-full bg-[#4CAF50]"></span>
-<span>Available</span>
-</div>
-</td>
-<td class="px-4 py-2">
-<div class="flex items-center gap-2">
-<a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-700 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=Bella">
-<span class="material-symbols-outlined text-[15px] text-gray-500">group</span>
-<span>5 Applicants</span>
-</a>
-</div>
-</td>
-<td class="px-4 py-2 text-center">
-<div class="flex items-center justify-center gap-1">
-<button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
-<span class="material-symbols-outlined text-[18px]">edit</span>
-</button>
-<button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
-<span class="material-symbols-outlined text-[18px]">how_to_reg</span>
-</button>
-<button onclick="window.location.href='READY_FOR_ADOPTION_V1.php?pet=Bella'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Ready for Handover" type="button">
-<span class="material-symbols-outlined text-[18px]">task_alt</span>
-</button>
-</div>
-</td>
-</tr>
+<tbody id="petListingsTableBody" class="divide-y divide-[#E5E5E5] text-[13px]">
+  <!-- Populated dynamically by JavaScript -->
 </tbody>
 </table>
 </div>
 <!-- Pagination Bar -->
 <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
 <div class="flex items-center gap-2 text-gray-500 text-[12px]">
-<span>Showing <span class="font-mono text-[#1F1F1F] font-semibold">1-5</span> of <span class="font-mono text-[#1F1F1F] font-semibold">142</span> total listings</span>
+<span id="paginationSummary">Showing <span class="font-mono text-[#1F1F1F] font-semibold">1-10</span> of <span class="font-mono text-[#1F1F1F] font-semibold"><?= $totalCount ?></span> total listings</span>
 <span class="text-xs text-gray-300">•</span>
-<select class="h-7 px-2 rounded-md bg-gray-100 border border-gray-200 font-mono text-[11px] text-gray-600 focus:outline-none cursor-pointer">
-<option>10 per page</option>
-<option>25 per page</option>
-<option>50 per page</option>
+<select id="itemsPerPageSelect" onchange="changePageSize(parseInt(this.value))" class="h-7 px-2 rounded-md bg-gray-100 border border-gray-200 font-mono text-[11px] text-gray-600 focus:outline-none cursor-pointer">
+<option value="10" selected>10 per page</option>
+<option value="25">25 per page</option>
+<option value="50">50 per page</option>
+<option value="200">All listings</option>
 </select>
 </div>
 <!-- Page Buttons -->
 <div class="flex items-center gap-1">
-<button class="h-8 px-2.5 rounded-md bg-gray-100 border border-gray-200 text-gray-600 hover:bg-gray-200 hover:text-[#1F1F1F] text-[12px] font-semibold flex items-center gap-1 transition-colors" type="button">
+<button id="adminPrevBtn" onclick="goToAdminPage(currentAdminPage - 1)" class="h-8 px-2.5 rounded-md bg-gray-100 border border-gray-200 text-gray-600 hover:bg-gray-200 hover:text-[#1F1F1F] text-[12px] font-semibold flex items-center gap-1 transition-colors" type="button">
 <span class="material-symbols-outlined text-[16px]">chevron_left</span>
 <span>Prev</span>
 </button>
-<div class="flex items-center gap-1 px-1">
-<button class="w-8 h-8 rounded-md bg-[#E05A4F] text-white font-mono text-[12px] font-bold" type="button">1</button>
-<button class="w-8 h-8 rounded-md hover:bg-gray-100 text-gray-600 font-mono text-[12px] transition-colors" type="button">2</button>
-<button class="w-8 h-8 rounded-md hover:bg-gray-100 text-gray-600 font-mono text-[12px] transition-colors" type="button">3</button>
-<span class="px-1 text-gray-400 font-mono text-xs">...</span>
-<button class="w-8 h-8 rounded-md hover:bg-gray-100 text-gray-600 font-mono text-[12px] transition-colors" type="button">29</button>
-</div>
-<button class="h-8 px-2.5 rounded-md bg-gray-100 border border-gray-200 text-gray-600 hover:bg-gray-200 hover:text-[#1F1F1F] text-[12px] font-semibold flex items-center gap-1 transition-colors" type="button">
+<div id="adminPageButtons" class="flex items-center gap-1 px-1 flex-wrap"></div>
+<button id="adminNextBtn" onclick="goToAdminPage(currentAdminPage + 1)" class="h-8 px-2.5 rounded-md bg-gray-100 border border-gray-200 text-gray-600 hover:bg-gray-200 hover:text-[#1F1F1F] text-[12px] font-semibold flex items-center gap-1 transition-colors" type="button">
 <span>Next</span>
 <span class="material-symbols-outlined text-[16px]">chevron_right</span>
 </button>
@@ -851,28 +647,308 @@ require_once __DIR__ . '/admin_helpers.php';
 </main>
 </div>
 <script>
-  // Table search & filter synchronization
-  document.addEventListener('DOMContentLoaded', function() {
-    const tableSearch = document.querySelector('input[placeholder*="microchip"]');
-    if (tableSearch) {
-      tableSearch.addEventListener('input', function(e) {
-        const val = e.target.value.toLowerCase().trim();
-        const rows = document.querySelectorAll('tbody tr');
-        rows.forEach(r => {
-          const text = r.textContent.toLowerCase();
-          r.style.display = text.includes(val) ? '' : 'none';
-        });
-      });
+const allAdminPets = <?= json_encode($allListings, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+let currentAdminPage = 1;
+let adminItemsPerPage = 10;
+let activeSpeciesFilter = 'all';
+let activeStatusFilter = 'all';
+let searchKeyword = '';
+
+function getFilteredAdminPets() {
+  return allAdminPets.filter(p => {
+    // Species filter
+    if (activeSpeciesFilter !== 'all') {
+      const typeLower = (p.type || '').toLowerCase();
+      if (activeSpeciesFilter === 'dog' && typeLower !== 'dog') return false;
+      if (activeSpeciesFilter === 'cat' && typeLower !== 'cat') return false;
+      if (activeSpeciesFilter === 'other' && (typeLower === 'dog' || typeLower === 'cat')) return false;
+    }
+    // Status filter
+    if (activeStatusFilter !== 'all') {
+      if ((p.status || 'available').toLowerCase() !== activeStatusFilter) return false;
+    }
+    // Search keyword
+    if (searchKeyword) {
+      const target = `${p.name} ${p.breed} ${p.microchip_id} ${p.location} ${p.type}`.toLowerCase();
+      if (!target.includes(searchKeyword)) return false;
+    }
+    return true;
+  });
+}
+
+function renderAdminTable() {
+  const filtered = getFilteredAdminPets();
+  const totalItems = filtered.length;
+  const totalPages = Math.ceil(totalItems / adminItemsPerPage) || 1;
+  currentAdminPage = Math.min(Math.max(currentAdminPage, 1), totalPages);
+
+  const startIdx = (currentAdminPage - 1) * adminItemsPerPage;
+  const endIdx = Math.min(startIdx + adminItemsPerPage, totalItems);
+  const pageItems = filtered.slice(startIdx, endIdx);
+
+  // Update summary
+  const summaryEl = document.getElementById('paginationSummary');
+  if (summaryEl) {
+    if (totalItems === 0) {
+      summaryEl.innerHTML = 'Showing <span class="font-mono text-[#1F1F1F] font-semibold">0</span> listings';
+    } else {
+      summaryEl.innerHTML = `Showing <span class="font-mono text-[#1F1F1F] font-semibold">${startIdx + 1}-${endIdx}</span> of <span class="font-mono text-[#1F1F1F] font-semibold">${totalItems}</span> total listings`;
+    }
+  }
+
+  // Render Table Rows
+  const tbody = document.getElementById('petListingsTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  if (pageItems.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-10 text-gray-500 font-medium">No pet listings match your search or filter criteria.</td></tr>`;
+    renderAdminPaginationButtons(1, 1);
+    return;
+  }
+
+  pageItems.forEach(p => {
+    const tr = document.createElement('tr');
+    tr.className = 'h-16 hover:bg-gray-50/80 transition-colors group';
+
+    const speciesIcon = p.type === 'Dog' ? 'pets' : (p.type === 'Cat' ? 'cruelty_free' : 'pest_control_rodent');
+    const isMale = (p.gender || '').toLowerCase() === 'male';
+    const genderIcon = isMale ? 'male' : 'female';
+    const genderColor = isMale ? 'text-blue-600' : 'text-rose-500';
+
+    let statusBadge = '';
+    const st = (p.status || 'available').toLowerCase();
+    if (st === 'available') {
+      statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 text-[12px] font-semibold">
+        <span class="w-2 h-2 rounded-full bg-[#4CAF50]"></span><span>Available</span></div>`;
+    } else if (st === 'pending') {
+      statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 text-[12px] font-semibold">
+        <span class="w-2 h-2 rounded-full bg-[#d97706]"></span><span>Pending Screening</span></div>`;
+    } else {
+      statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 text-[12px] font-semibold">
+        <span class="w-2 h-2 rounded-full bg-blue-500"></span><span>Adopted / Placed</span></div>`;
     }
 
-    const resetBtn = document.querySelector('button[title="Reset Filters"]');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function() {
-        if (tableSearch) tableSearch.value = '';
-        const rows = document.querySelectorAll('tbody tr');
-        rows.forEach(r => r.style.display = '');
-      });
+    const encName = encodeURIComponent(p.name);
+
+    tr.innerHTML = `
+      <td class="px-4 py-2 text-center">
+        <input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
+      </td>
+      <td class="px-4 py-2">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-lg bg-gray-100 border border-gray-200 flex-shrink-0 overflow-hidden cursor-pointer" onclick="window.location.href='../Pet_details.php?pet=${encName}'" title="View Public Pet Dossier">
+            <img src="${escapeHtml(p.photo)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+          </div>
+          <div class="flex flex-col">
+            <div class="flex items-center gap-1.5">
+              <a href="../Pet_details.php?pet=${encName}" class="font-bold text-[#1F1F1F] group-hover:text-[#E05A4F] transition-colors text-[14px]" title="Open Pet Details">${escapeHtml(p.name)}</a>
+              <span class="material-symbols-outlined text-[15px] text-blue-600" title="Verified Intake Dossier">verified</span>
+            </div>
+            <span class="text-[12px] text-gray-500">${escapeHtml(p.breed)}</span>
+            <span class="font-mono text-[11px] text-gray-400">${escapeHtml(p.microchip_id)}</span>
+          </div>
+        </div>
+      </td>
+      <td class="px-4 py-2">
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-1.5 text-[13px]">
+            <span class="material-symbols-outlined text-[16px] text-gray-400">${speciesIcon}</span>
+            <span class="text-[#1F1F1F] font-medium">${escapeHtml(p.type)}</span>
+            <span class="text-gray-300 text-xs">•</span>
+            <span class="text-gray-500">${escapeHtml(p.age)}</span>
+          </div>
+          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded w-max bg-gray-100 text-gray-700 font-mono text-[11px]">
+            <span class="material-symbols-outlined text-[12px] ${genderColor}">${genderIcon}</span> ${escapeHtml(p.gender)}
+          </span>
+        </div>
+      </td>
+      <td class="px-4 py-2 text-right">
+        <div class="flex flex-col items-end">
+          <span class="font-mono text-[14px] font-bold text-[#1F1F1F]">${escapeHtml(p.fee)}</span>
+          <span class="font-mono text-[10px] text-gray-400">Standard ${escapeHtml(p.type)}</span>
+        </div>
+      </td>
+      <td class="px-4 py-2">
+        <div class="flex flex-wrap gap-1 max-w-[210px]">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Core Vax
+          </span>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px] font-semibold">
+            Health Cleared
+          </span>
+        </div>
+      </td>
+      <td class="px-4 py-2">
+        ${statusBadge}
+      </td>
+      <td class="px-4 py-2">
+        <div class="flex items-center gap-2">
+          ${st === 'adopted' ? `
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=${encName}" title="View Finalized Adoption Dossier">
+              <span class="material-symbols-outlined text-[15px] text-blue-500">task_alt</span>
+              <span>${p.adopter_name ? 'Adopted (' + escapeHtml(p.adopter_name.split(' ')[0]) + ')' : 'Adopted'}</span>
+            </a>
+          ` : (p.applicant_count > 0 ? `
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=${encName}" title="Review Active Applicant Pipeline">
+              <span class="material-symbols-outlined text-[15px] text-amber-600">group</span>
+              <span>${p.applicant_count} Applicant${p.applicant_count > 1 ? 's' : ''}</span>
+            </a>
+          ` : `
+            <a class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-[#FFE1DD] text-gray-600 hover:text-[#E05A4F] text-[12px] font-medium transition-colors" href="ADOPTION_REVIEW_V1.php?search=${encName}" title="Review Applicants">
+              <span class="material-symbols-outlined text-[15px] text-gray-400">group</span>
+              <span>Review Queue</span>
+            </a>
+          `)}
+        </div>
+      </td>
+      <td class="px-4 py-2 text-center">
+        <div class="flex items-center justify-center gap-1">
+          <button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+            <span class="material-symbols-outlined text-[18px]">edit</span>
+          </button>
+          <button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+            <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
+          </button>
+          <button onclick="window.location.href='Adoption_Contracts_.php?pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Placement & Contracts" type="button">
+            <span class="material-symbols-outlined text-[18px]">description</span>
+          </button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  renderAdminPaginationButtons(currentAdminPage, totalPages);
+}
+
+function renderAdminPaginationButtons(curr, total) {
+  const container = document.getElementById('adminPageButtons');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const prevBtn = document.getElementById('adminPrevBtn');
+  const nextBtn = document.getElementById('adminNextBtn');
+  if (prevBtn) prevBtn.disabled = curr === 1;
+  if (nextBtn) nextBtn.disabled = curr === total;
+
+  // Max 7 buttons displayed with ellipsis if large
+  let pages = [];
+  if (total <= 7) {
+    for (let i = 1; i <= total; i++) pages.push(i);
+  } else if (curr <= 4) {
+    pages = [1, 2, 3, 4, 5, '...', total];
+  } else if (curr >= total - 3) {
+    pages = [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  } else {
+    pages = [1, '...', curr - 1, curr, curr + 1, '...', total];
+  }
+
+  pages.forEach(p => {
+    if (p === '...') {
+      const span = document.createElement('span');
+      span.className = 'px-1 text-gray-400 font-mono text-xs';
+      span.textContent = '...';
+      container.appendChild(span);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = (p === curr)
+        ? 'w-8 h-8 rounded-md bg-[#E05A4F] text-white font-mono text-[12px] font-bold shadow-xs'
+        : 'w-8 h-8 rounded-md hover:bg-gray-100 text-gray-600 font-mono text-[12px] transition-colors';
+      btn.textContent = p;
+      btn.onclick = () => goToAdminPage(p);
+      container.appendChild(btn);
     }
   });
+}
+
+function goToAdminPage(page) {
+  currentAdminPage = page;
+  renderAdminTable();
+  const table = document.querySelector('table');
+  if (table) table.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function changePageSize(size) {
+  adminItemsPerPage = size;
+  currentAdminPage = 1;
+  renderAdminTable();
+}
+
+function filterBySpecies(species) {
+  activeSpeciesFilter = species;
+  currentAdminPage = 1;
+
+  // Update tabs active styling
+  document.querySelectorAll('.species-tab').forEach(tab => {
+    tab.className = 'species-tab px-3.5 py-1.5 text-[13px] font-medium text-gray-600 hover:text-[#1F1F1F] transition-all flex items-center gap-1.5';
+  });
+  const activeTab = document.getElementById('catTab_' + species);
+  if (activeTab) {
+    activeTab.className = 'species-tab px-3.5 py-1.5 text-[13px] font-semibold rounded-md bg-white text-[#1F1F1F] shadow-xs flex items-center gap-1.5 transition-all';
+  }
+
+  renderAdminTable();
+}
+
+function filterByStatus(status) {
+  activeStatusFilter = status;
+  currentAdminPage = 1;
+  const statusSelect = document.getElementById('statusFilterSelect');
+  if (statusSelect) statusSelect.value = status;
+  renderAdminTable();
+}
+
+// Parse URL parameters on initial load
+(function initUrlFilters() {
+  const params = new URLSearchParams(window.location.search);
+  const stParam = params.get('status');
+  if (stParam && ['available', 'pending', 'adopted'].includes(stParam.toLowerCase())) {
+    activeStatusFilter = stParam.toLowerCase();
+    const statusSelect = document.getElementById('statusFilterSelect');
+    if (statusSelect) statusSelect.value = activeStatusFilter;
+  }
+  const searchParam = params.get('search') || params.get('q');
+  if (searchParam) {
+    searchKeyword = searchParam.toLowerCase().trim();
+    const searchInput = document.getElementById('petTableSearchInput');
+    if (searchInput) searchInput.value = searchParam;
+  }
+})();
+
+function onSearchInput(val) {
+  searchKeyword = val.toLowerCase().trim();
+  currentAdminPage = 1;
+  renderAdminTable();
+}
+
+function clearAllFilters() {
+  activeSpeciesFilter = 'all';
+  activeStatusFilter = 'all';
+  searchKeyword = '';
+
+  const searchInput = document.getElementById('petTableSearchInput');
+  if (searchInput) searchInput.value = '';
+
+  const statusSelect = document.getElementById('statusFilterSelect');
+  if (statusSelect) statusSelect.value = 'all';
+
+  filterBySpecies('all');
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  renderAdminTable();
+});
 </script>
 </body></html>

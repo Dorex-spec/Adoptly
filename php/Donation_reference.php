@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require __DIR__ . '/data.php';
+require dirname(__DIR__) . '/data.php';
 ?>
 <!DOCTYPE html>
 <html lang="en">

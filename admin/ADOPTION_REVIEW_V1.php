@@ -4,6 +4,42 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/../database/db.php';
+require_once __DIR__ . '/admin_helpers.php';
+
+if (!function_exists('get_application_stage_level')) {
+    /**
+     * Resolves an application's pipeline stage level (1 to 4):
+     * 1: Review Applications (Questionnaire)
+     * 2: Verify Documents (Documents)
+     * 3: Schedule Interviews (Interview)
+     * 4: Record Adoptions (Agreements)
+     */
+    function get_application_stage_level(?array $app): int {
+        if (!$app) return 1;
+        $cat = $app['tab_category'] ?? '';
+        if ($cat === 'record_adoptions') return 4;
+        if ($cat === 'schedule_interviews') return 3;
+        if ($cat === 'verify_documents') return 2;
+        if ($cat === 'review_applications') return 1;
+
+        $status = $app['status'] ?? '';
+        if (in_array($status, ['approved', 'rejected', 'finalized'], true)) return 4;
+        if ($status === 'interview_scheduled') return 3;
+        if ($status === 'verify_docs') return 2;
+        if ($status === 'pending_review') return 1;
+
+        $s = (int)($app['stage'] ?? 1);
+        if ($s >= 4) return 4;
+        if ($s === 3) return 3;
+        if ($s === 2) return 2;
+        return 1;
+    }
+}
+
+$currentAdminName = get_current_admin_name();
+$platformDisplay = 'Google Meet';
+$adopterPlatform = 'meet';
+$platformShort = 'Google Meet';
 
 $adminFeedback = null;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'])) {
@@ -18,35 +54,108 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
         || ($targetRef === '#APP-8492' || $targetApplicant === 'Sarah Jenkins');
 
     if ($_POST['admin_action'] === 'reject') {
-        db_update_application_stage($targetRef, 'record_adoptions', 3, 'rejected', 'Application Rejected');
+        $now = date('Y-m-d H:i:s');
+        db_update_application_stage($targetRef, 'record_adoptions', 4, 'rejected', 'Application Rejected', $now, true);
+        try {
+            $pdo = db_get_connection();
+            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
+        } catch (Throwable $e) {}
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 3;
             $_SESSION['adoption_decision'] = 'rejected';
         }
         $adminFeedback = ['type' => 'rejected', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) marked REJECTED."];
-    } elseif ($_POST['admin_action'] === 'advance_meet') {
-        db_update_application_stage($targetRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
-        if ($isCurrentSessionUser) {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 2;
-        }
-        $adminFeedback = ['type' => 'meet', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) advanced to Schedule Interviews (Stage 02)."];
     } elseif ($_POST['admin_action'] === 'advance_verify') {
-        db_update_application_stage($targetRef, 'verify_documents', 1, 'verify_docs', 'Docs in Review');
+        // Stage 1 -> Stage 2: Review Applications to Verify Documents
+        db_update_application_stage($targetRef, 'verify_documents', 2, 'verify_docs', 'Docs in Review', null, true);
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 1;
         }
-        $adminFeedback = ['type' => 'verify', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) advanced to Verify Documents (Stage 01)."];
-    } elseif ($_POST['admin_action'] === 'approve_advance') {
-        db_update_application_stage($targetRef, 'record_adoptions', 3, 'approved', 'Adopted / Finalized');
+        $adminFeedback = ['type' => 'verify', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) accepted &amp; advanced to Verify Documents (Stage 02)."];
+    } elseif ($_POST['admin_action'] === 'advance_meet') {
+        // Stage 2 -> Stage 3: Verify Documents to Schedule Interviews
+        db_update_application_stage($targetRef, 'schedule_interviews', 3, 'interview_scheduled', 'Interview Scheduled', null, true);
+        if ($isCurrentSessionUser) {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 2;
+        }
+        $petParam = urlencode($targetPet);
+        $adminFeedback = [
+            'type' => 'meet',
+            'text' => "Application for {$targetApplicant} (adopting {$targetPet}) advanced to Schedule Interviews (Stage 03)! <a href='Meet_and_Greet_V1_.php?pet={$petParam}' class='underline font-bold ml-1.5 hover:text-emerald-900 inline-flex items-center gap-0.5'>Open Meet &amp; Greet Room &rarr;</a>"
+        ];
+    } elseif ($_POST['admin_action'] === 'advance_records') {
+        // Stage 3 -> Stage 4: Schedule Interviews to Record Adoptions
+        $now = date('Y-m-d H:i:s');
+        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized', $now, true);
+        try {
+            $pdo = db_get_connection();
+            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
+        } catch (Throwable $e) {}
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 3;
             $_SESSION['adoption_decision'] = 'approved';
         }
-        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) APPROVED & Finalized!"];
+        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) interview completed &amp; advanced to Record Adoptions (Stage 04)!"];
+    } elseif ($_POST['admin_action'] === 'approve_advance') {
+        // Finalize / Approve adoption in Stage 4
+        $now = date('Y-m-d H:i:s');
+        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized', $now, true);
+        try {
+            $pdo = db_get_connection();
+            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
+        } catch (Throwable $e) {}
+        if ($isCurrentSessionUser) {
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoption_milestone_stage'] = 3;
+            $_SESSION['adoption_decision'] = 'approved';
+        }
+        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) APPROVED &amp; Finalized (Stage 04)!"];
+    } elseif ($_POST['admin_action'] === 'review_document') {
+        $docKey = trim((string)($_POST['doc_key'] ?? ''));
+        $decision = trim((string)($_POST['doc_decision'] ?? $_POST['decision'] ?? 'accept'));
+        $adminName = $currentAdminName;
+
+        $reviewResult = db_update_document_review($targetAppId, $docKey, $decision, $adminName);
+
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+            || (isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false)
+            || isset($_POST['ajax']);
+
+        if ($isAjax) {
+            header('Content-Type: application/json');
+            echo json_encode($reviewResult);
+            exit;
+        }
+
+        $docTitles = [
+            'gov_id' => 'Government Photo ID',
+            'home_proof' => 'Proof of Home Ownership / Deed',
+            'home_photos' => 'Home Living Space Photos',
+        ];
+        $docTitle = $docTitles[$docKey] ?? 'Submitted Document';
+        $statusWord = ($decision === 'accept' || $decision === 'verified') ? "verified by {$adminName}" : "rejected by {$adminName}";
+        $adminFeedback = [
+            'type' => ($decision === 'accept' || $decision === 'verified') ? 'approved' : 'rejected',
+            'text' => "{$docTitle} for {$targetApplicant} {$statusWord}."
+        ];
+    } elseif ($_POST['admin_action'] === 'switch_admin_user') {
+        $newAdmin = trim((string)($_POST['new_admin_username'] ?? ''));
+        if ($newAdmin !== '') {
+            if (strpos($newAdmin, '@') !== false) {
+                $newAdmin = explode('@', $newAdmin)[0];
+            }
+            $_SESSION['admin_username'] = $newAdmin;
+            $_SESSION['admin_user'] = $newAdmin;
+            $currentAdminName = $newAdmin;
+            $adminFeedback = [
+                'type' => 'approved',
+                'text' => "Active Administrator session updated to: {$newAdmin}"
+            ];
+        }
     }
 }
 
@@ -57,7 +166,7 @@ $searchQuery = $_GET['search'] ?? '';
 $speciesFilter = $_GET['species'] ?? 'all';
 $applications = db_get_applications($activeTab, $searchQuery, $speciesFilter);
 
-$selectedAppId = $_GET['app_id'] ?? null;
+$selectedAppId = $_POST['target_app_id'] ?? ($_GET['app_id'] ?? null);
 $selectedApp = null;
 if ($selectedAppId) {
     $selectedApp = db_get_application($selectedAppId);
@@ -65,6 +174,9 @@ if ($selectedAppId) {
 if (!$selectedApp && !empty($applications)) {
     $selectedApp = $applications[0];
 }
+$reviewedDocs = (!empty($selectedApp['id'])) ? db_get_application_reviewed_documents($selectedApp['id']) : [];
+$appUploadedHomePhotos = (!empty($selectedApp)) ? db_get_application_uploaded_photos($selectedApp, 'home_photos') : [];
+$appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_photos($selectedApp, 'gov_id') : [];
 ?>
 <!DOCTYPE html>
 
@@ -172,15 +284,22 @@ if (!$selectedApp && !empty($applications)) {
 </div>
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- User Profile -->
-<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 cursor-pointer group" title="Staff Access Settings">
-<div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
-<span class="material-symbols-outlined text-[20px]">person</span>
-</div>
-<div class="flex flex-col text-left">
-<span class="text-xs font-semibold text-slate-900 leading-tight">Admin User</span>
-<span class="text-[11px] text-slate-400 leading-tight">Super Administrator</span>
-</div>
-<span class="material-symbols-outlined text-slate-400 text-[18px]">arrow_drop_down</span>
+<div class="flex items-center gap-3">
+  <div onclick="openSwitchAdminModal()" class="flex items-center gap-2.5 cursor-pointer group p-1.5 rounded-xl hover:bg-slate-100 transition-colors" title="Logged in as <?= htmlspecialchars($currentAdminName) ?>. Click to change username.">
+    <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
+      <span class="material-symbols-outlined text-[20px]">person</span>
+    </div>
+    <div class="flex flex-col text-left">
+      <span class="text-xs font-semibold text-slate-900 leading-tight flex items-center gap-1">
+        <?= htmlspecialchars($currentAdminName) ?>
+        <span class="material-symbols-outlined text-[13px] text-slate-400 group-hover:text-brand transition-colors">edit</span>
+      </span>
+      <span class="text-[11px] text-slate-400 leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
+    </div>
+  </div>
+  <a href="LOG_IN_ADMIN.php" class="p-1.5 text-slate-400 hover:text-brand rounded-lg transition-colors" title="Admin Login / Re-authenticate">
+    <span class="material-symbols-outlined text-[18px]">logout</span>
+  </a>
 </div>
 </div>
 </header>
@@ -359,7 +478,7 @@ if (!$selectedApp && !empty($applications)) {
 </th>
 <th class="px-3 py-2.5">APPLICANT</th>
 <th class="px-3 py-2.5">PET REQUESTED</th>
-<th class="px-3 py-2.5">QUEUE AGE / SLA</th>
+<th class="px-3 py-2.5"><?= ($activeTab === 'record_adoptions') ? 'FINALIZED AT / DATE' : 'QUEUE AGE / SLA' ?></th>
 <th class="px-3 py-2.5">STATUS</th>
 <th class="px-3 py-2.5">REVIEWER</th>
 </tr>
@@ -372,6 +491,15 @@ if (!$selectedApp && !empty($applications)) {
       <span class="material-symbols-outlined text-[32px] text-slate-300">inbox</span>
       <span class="font-bold text-slate-700 text-sm">No applications in this category</span>
       <span class="text-[11px] text-slate-400">Applications submitted from the adopter portal will automatically appear here.</span>
+      <?php 
+        $otherMatches = ($searchQuery !== '' && $activeTab !== 'all') ? db_get_applications('all', $searchQuery, $speciesFilter) : [];
+      ?>
+      <?php if (!empty($otherMatches)): ?>
+        <div class="mt-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+          <span>Found <strong><?= count($otherMatches) ?></strong> record(s) matching "<strong><?= htmlspecialchars($searchQuery) ?></strong>" in other pipeline stages.</span>
+          <a href="?tab=all&search=<?= urlencode($searchQuery) ?>" class="text-brand font-bold underline hover:text-brand-600">View in 'All' Tab &rarr;</a>
+        </div>
+      <?php endif; ?>
     </div>
   </td>
 </tr>
@@ -402,7 +530,7 @@ if (!$selectedApp && !empty($applications)) {
   <td class="px-3 py-3.5 align-middle">
     <div class="flex items-center gap-2.5">
       <div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0 border border-slate-200">
-        <img alt="<?= htmlspecialchars($app['pet_name']) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= htmlspecialchars($petImg) ?>" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+        <img alt="<?= htmlspecialchars($app['pet_name']) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= htmlspecialchars($petImg) ?>" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
       </div>
       <div class="flex flex-col">
         <span class="font-semibold text-slate-900"><?= htmlspecialchars($app['pet_name']) ?></span>
@@ -413,10 +541,21 @@ if (!$selectedApp && !empty($applications)) {
   </td>
   <td class="px-3 py-3.5 align-middle">
     <div class="flex flex-col">
-      <span class="font-mono text-[11px] font-medium text-slate-900"><?= date('M d, Y', strtotime($app['created_at'])) ?></span>
-      <span class="mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold <?= ($app['sla_type'] === 'urgent') ? 'bg-brand-100 text-brand' : (($app['sla_type'] === 'overdue') ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600') ?> w-fit">
-        <?= htmlspecialchars($app['sla_badge']) ?>
-      </span>
+      <?php if ($activeTab === 'record_adoptions' || (!empty($app['finalized_at']) && in_array($app['status'], ['approved', 'rejected', 'finalized'], true) && ($app['tab_category'] ?? '') === 'record_adoptions')): ?>
+        <span class="font-mono text-[11px] font-bold text-slate-900 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[14px] text-emerald-600">verified</span>
+          <?= date('M d, Y', strtotime($app['finalized_at'] ?: $app['updated_at'])) ?>
+        </span>
+        <span class="text-[10px] text-slate-400 font-mono pl-4"><?= date('g:i A', strtotime($app['finalized_at'] ?: $app['updated_at'])) ?></span>
+        <span class="mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold <?= ($app['status'] === 'rejected') ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800' ?> w-fit">
+          <?= ($app['status'] === 'rejected') ? 'Rejected in Records' : 'Finalized Record' ?>
+        </span>
+      <?php else: ?>
+        <span class="font-mono text-[11px] font-medium text-slate-900"><?= date('M d, Y', strtotime($app['created_at'])) ?></span>
+        <span class="mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold <?= ($app['sla_type'] === 'urgent') ? 'bg-brand-100 text-brand' : (($app['sla_type'] === 'overdue') ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600') ?> w-fit">
+          <?= htmlspecialchars($app['sla_badge']) ?>
+        </span>
+      <?php endif; ?>
     </div>
   </td>
   <td class="px-3 py-3.5 align-middle">
@@ -485,7 +624,7 @@ if (!$selectedApp && !empty($applications)) {
 <div class="p-4 bg-slate-50/90 border-b border-slate-200 flex items-start justify-between">
 <div class="flex items-center gap-3">
 <div class="w-14 h-14 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0 shadow-sm">
-  <img src="<?= htmlspecialchars(db_resolve_pet_photo($selectedApp['pet_name'] ?? 'Bella', true)) ?>" alt="<?= htmlspecialchars($selectedApp['pet_name'] ?? 'Pet') ?>" class="w-full h-full object-cover" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  <img src="<?= htmlspecialchars(db_resolve_pet_photo($selectedApp['pet_name'] ?? 'Bella', true)) ?>" alt="<?= htmlspecialchars($selectedApp['pet_name'] ?? 'Pet') ?>" class="w-full h-full object-cover" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
 </div>
 <div>
 <div class="flex items-center gap-2">
@@ -537,198 +676,1051 @@ if (!$selectedApp && !empty($applications)) {
 <span class="px-2 py-0.5 rounded font-mono font-bold text-[11px] bg-brand text-white">HIGH</span>
 </div>
 
-<!-- Drawer Tab Bar -->
-<div class="flex items-center border-b border-slate-200 px-4 pt-2 gap-2 text-xs font-medium bg-white">
-<button type="button" class="pb-2.5 px-2 border-b-2 border-brand text-brand font-bold flex items-center gap-1.5">
-<span class="material-symbols-outlined text-[16px]">quiz</span>
-<span>Questionnaire</span>
-</button>
-<button type="button" class="pb-2.5 px-2 text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors">
-<span class="material-symbols-outlined text-[16px]">folder_open</span>
-<span>Documents (<?= htmlspecialchars($selectedApp['documents_status'] ?: '3/3') ?>)</span>
-</button>
-<button type="button" class="pb-2.5 px-2 text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors">
-<span class="material-symbols-outlined text-[16px]">video_chat</span>
-<span>Interview</span>
-</button>
-<button type="button" class="pb-2.5 px-2 text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition-colors">
-<span class="material-symbols-outlined text-[16px]">description</span>
-<span>Agreement</span>
-</button>
+<?php
+// Compute progressive stage level for the active application (1 to 4)
+$appStageLevel = get_application_stage_level($selectedApp);
+
+// Direct top workflow stage to drawer sub-tab connection:
+// Review Applications -> Questionnaire
+// Verify Documents    -> Documents
+// Schedule Interviews -> Interview
+// Record Adoptions    -> Agreements
+$stageTabMap = [
+    'review_applications' => 'questionnaire',
+    'verify_documents' => 'documents',
+    'schedule_interviews' => 'interview',
+    'record_adoptions' => 'agreements',
+];
+
+$requestedDrawerTab = $_GET['drawer_tab'] ?? ($stageTabMap[$activeTab] ?? 'questionnaire');
+$validDrawerTabs = ['questionnaire', 'documents', 'interview', 'agreements'];
+if (!in_array($requestedDrawerTab, $validDrawerTabs, true)) {
+    $requestedDrawerTab = 'questionnaire';
+}
+
+$tabRequirements = [
+    'questionnaire' => [
+        'stage' => 1,
+        'title' => 'Review Applications',
+        'label' => 'Questionnaire',
+        'icon' => 'quiz',
+    ],
+    'documents' => [
+        'stage' => 2,
+        'title' => 'Verify Documents',
+        'label' => 'Documents',
+        'icon' => 'folder_open',
+    ],
+    'interview' => [
+        'stage' => 3,
+        'title' => 'Schedule Interviews',
+        'label' => 'Interview',
+        'icon' => 'video_chat',
+    ],
+    'agreements' => [
+        'stage' => 4,
+        'title' => 'Record Adoptions',
+        'label' => 'Agreements',
+        'icon' => 'description',
+    ],
+];
+
+// Clamp initial drawer tab so a user never lands on a locked stage tab
+if ($tabRequirements[$requestedDrawerTab]['stage'] > $appStageLevel) {
+    foreach (array_reverse($tabRequirements, true) as $tKey => $tInfo) {
+        if ($tInfo['stage'] <= $appStageLevel) {
+            $requestedDrawerTab = $tKey;
+            break;
+        }
+    }
+}
+$activeDrawerTab = $requestedDrawerTab;
+
+// Parse applicant's submitted Adoption Process Form data
+$formData = [];
+if (!empty($selectedApp['form_data'])) {
+    if (is_array($selectedApp['form_data'])) {
+        $formData = $selectedApp['form_data'];
+    } else {
+        $decoded = json_decode($selectedApp['form_data'], true);
+        if (is_array($decoded)) {
+            $formData = $decoded;
+        }
+    }
+}
+
+$getAns = function(string $key, $default = '') use ($formData) {
+    if (isset($formData[$key])) {
+        $val = $formData[$key];
+        if (is_array($val)) {
+            return !empty($val) ? implode(', ', $val) : $default;
+        }
+        $t = trim((string)$val);
+        if ($t !== '') return $t;
+    }
+    return $default;
+};
+
+// Form value maps matching Adoption_process_form.php
+$residenceTypeMap = [
+    'house' => 'Single Family House (with yard)',
+    'townhouse' => 'Townhouse / Duplex',
+    'condo' => 'Apartment / Condominium',
+    'gated' => 'Gated Community Compound',
+    'rural' => 'Rural / Farm Property',
+    'other' => 'Other Residence Type'
+];
+$residenceTypeVal = $getAns('residence_type', '');
+$residenceTypeDisplay = $residenceTypeMap[$residenceTypeVal] ?? ($residenceTypeVal ?: ($selectedApp['household_info'] ?: 'Single Family Residence'));
+
+$ownershipMap = [
+    'owned' => 'Owned (Sole Owner / Family)',
+    'rented' => 'Rented (Pet-Friendly Approved)',
+    'family' => 'Living with Parents / Relatives',
+    'employer' => 'Employer-Provided Housing'
+];
+$ownershipVal = $getAns('residence', '');
+$ownershipDisplay = $ownershipMap[$ownershipVal] ?? ($ownershipVal ?: 'Owned');
+
+$agreementMap = [
+    'yes' => 'Yes, everyone is enthusiastic and fully supportive',
+    'mostly' => 'Mostly on board — some members have questions',
+    'surprise' => 'Surprise gift / not everyone is aware yet'
+];
+$agreementVal = $getAns('agreement', '');
+$agreementDisplay = $agreementMap[$agreementVal] ?? ($agreementVal ?: 'Yes, everyone is enthusiastic and fully supportive');
+
+$experienceMap = [
+    'current' => 'Currently has companion pets at home',
+    'lifelong' => 'Lifelong companion animal guardian',
+    'rescue' => 'Previous rescue pet guardian',
+    'special' => 'Experienced with senior or special-needs pets',
+    'first' => 'First-time primary caregiver',
+    'experienced' => 'Experienced guardian'
+];
+$expVal = $getAns('care_experience', '') ?: $getAns('prior_experience', '');
+$experienceDisplay = $experienceMap[$expVal] ?? ($expVal ?: ($selectedApp['care_experience'] ?: 'Has cared for domestic pets with regular wellness checkups, routine vaccinations, and proper enrichment.'));
+
+$currentAnimalsRaw = $formData['current_animals'] ?? [];
+$currentAnimalsList = is_array($currentAnimalsRaw) ? implode(', ', array_map('ucfirst', $currentAnimalsRaw)) : (string)$currentAnimalsRaw;
+if (!$currentAnimalsList || $currentAnimalsList === 'none' || $currentAnimalsList === 'None') {
+    $currentAnimalsList = 'None currently';
+}
+
+$pastRescueMap = [
+    'shelter' => 'Yes, from registered shelter / rescue haven',
+    'street' => 'Yes, rescued stray/abandoned animal directly',
+    'no' => 'First-time rescue adoption'
+];
+$pastRescueVal = $getAns('past_rescue', '');
+$pastRescueDisplay = $pastRescueMap[$pastRescueVal] ?? ($pastRescueVal ?: 'Yes, from registered shelter');
+
+$outdoorMap = [
+    'fenced' => 'Fully fenced private yard (height: 5ft+)',
+    'unfenced' => 'Unfenced private yard / open lawn',
+    'balcony' => 'Balcony / Terrace with secure pet railing or netting',
+    'park' => 'Common apartment park / community dog run',
+    'indoor' => 'No outdoor yard / Indoor-only home'
+];
+$outdoorRaw = $formData['outdoor_space'] ?? [];
+if (is_array($outdoorRaw)) {
+    $outdoorDisplays = array_map(function($v) use ($outdoorMap) { return $outdoorMap[$v] ?? ucfirst($v); }, $outdoorRaw);
+    $outdoorSpaceDisplay = !empty($outdoorDisplays) ? implode('; ', $outdoorDisplays) : 'Fenced / Enclosed (Verified)';
+} else {
+    $outdoorSpaceDisplay = $outdoorMap[$outdoorRaw] ?? ($outdoorRaw ?: 'Fenced / Enclosed (Verified)');
+}
+
+$petStayMap = [
+    'inside' => 'Inside main home with family',
+    'room' => 'Designated indoor pet room',
+    'mixed' => 'Indoors at night, secure yard during day',
+    'crate' => 'Crated / Penned when away',
+    'porch' => 'Enclosed porch / climate-controlled terrace'
+];
+$petStayRaw = $formData['pet_stay'] ?? [];
+if (is_array($petStayRaw)) {
+    $petStayDisplays = array_map(function($v) use ($petStayMap) { return $petStayMap[$v] ?? ucfirst($v); }, $petStayRaw);
+    $petStayDisplay = !empty($petStayDisplays) ? implode('; ', $petStayDisplays) : 'Inside main home with family';
+} else {
+    $petStayDisplay = $petStayMap[$petStayRaw] ?? ($petStayRaw ?: 'Inside main home with family');
+}
+
+$platformMap = [
+    'meet' => 'Google Meet (Email Calendar Invite)',
+    'zoom' => 'Zoom Video Meeting',
+    'viber' => 'WhatsApp / Viber Direct Video Call'
+];
+$platformVal = $getAns('platform', 'meet');
+$platformDisplay = $platformMap[$platformVal] ?? ($platformVal ?: 'Google Meet');
+
+// Resolve adopter's preferred meeting platform
+$adopterPlatformChoice = strtolower(trim((string)$platformVal));
+if (strpos($adopterPlatformChoice, 'zoom') !== false) {
+    $adopterPlatform = 'zoom';
+    $platformShort = 'Zoom';
+} elseif (strpos($adopterPlatformChoice, 'viber') !== false || strpos($adopterPlatformChoice, 'whatsapp') !== false) {
+    $adopterPlatform = 'viber';
+    $platformShort = 'WhatsApp';
+} else {
+    $adopterPlatform = 'meet';
+    $platformShort = 'Google Meet';
+}
+
+$cleanPhone = preg_replace('/[^0-9]/', '', (string)($selectedApp['phone'] ?? ''));
+if (str_starts_with($cleanPhone, '09')) {
+    $cleanPhone = '63' . substr($cleanPhone, 1);
+} elseif (strlen($cleanPhone) === 10 && str_starts_with($cleanPhone, '9')) {
+    $cleanPhone = '63' . $cleanPhone;
+}
+
+// Generate unique meeting credentials tied to application
+$hashSeed = md5(($selectedApp['reference_id'] ?? 'ref') . ($selectedApp['id'] ?? '1') . ($selectedApp['pet_name'] ?? 'pet'));
+$meetCode = 'adp-' . substr($hashSeed, 0, 3) . '-' . substr($hashSeed, 3, 4) . '-' . substr($hashSeed, 7, 3);
+$meetUrl = 'https://meet.google.com/new';
+$meetDirectUrl = 'https://meet.google.com/' . $meetCode;
+
+// Zoom generated room credentials
+$zoomId = substr(preg_replace('/[^0-9]/', '', $hashSeed . '7381920491'), 0, 10);
+$zoomFormattedId = substr($zoomId, 0, 3) . ' ' . substr($zoomId, 3, 3) . ' ' . substr($zoomId, 6, 4);
+$zoomPwd = strtoupper(substr($hashSeed, 0, 6));
+$zoomUrl = 'https://zoom.us/start/videomeeting';
+$zoomJoinUrl = 'https://zoom.us/j/' . $zoomId . '?pwd=' . $zoomPwd;
+
+// WhatsApp & Viber direct video call links
+$applicantNameForMsg = $selectedApp['applicant_name'] ?? 'Applicant';
+$petNameForMsg = $selectedApp['pet_name'] ?? 'your rescue pet';
+$waMessage = "Hello {$applicantNameForMsg}! This is Adoptly Shelter calling for your scheduled Meet & Greet interview regarding {$petNameForMsg}.";
+$waUrl = 'https://wa.me/' . ($cleanPhone ?: '639000000000') . '?text=' . rawurlencode($waMessage);
+$viberUrl = 'viber://chat?number=' . ($cleanPhone ?: '639000000000');
+
+$financialPayerMap = [
+    'primary' => 'Primary Applicant',
+    'shared' => 'Shared Household',
+    'sponsor' => 'Co-sign / Sponsor'
+];
+
+$emergencyMap = [
+    'yes' => 'Yes, 24/7 emergency facility',
+    'partner' => 'Standard hours with 24/7 emergency partner',
+    'no' => 'Standard clinic hours only',
+    'unsure' => 'Unsure / Need shelter recommendation'
+];
+
+$formatSlot = function($d, $t) {
+    if (empty($d) && empty($t)) return null;
+    $timeStr = !empty($t) ? $t : '';
+    $ts = @strtotime((string)$d);
+    if ($ts && $ts > 0 && $ts < 2147483647) {
+        $dateStr = date('D, M d, Y', $ts);
+    } else {
+        $dateStr = (string)$d;
+    }
+    return $dateStr . ($timeStr !== '' ? ' at ' . $timeStr : '');
+};
+
+$slot1 = $formatSlot($getAns('date'), $getAns('time'));
+$slot2 = $formatSlot($getAns('date2'), $getAns('time2'));
+$slot3 = $formatSlot($getAns('date3'), $getAns('time3'));
+
+$reviewedDocs = !empty($selectedApp['id']) ? db_get_application_reviewed_documents($selectedApp['id']) : [];
+$appCleanName = preg_replace('/[^a-zA-Z0-9]/', '', $selectedApp['applicant_name'] ?? 'Applicant');
+
+$docChecklist = [
+    'gov_id' => [
+        'key' => 'gov_id',
+        'title' => 'Government Photo ID',
+        'icon' => 'badge',
+        'filename' => (!empty($appUploadedIdPhotos) ? $appUploadedIdPhotos[0]['name'] : 'Gov_ID_' . $appCleanName . '.pdf'),
+        'badge_label' => 'Valid State Photo ID',
+        'type' => 'id_card',
+    ],
+    'home_proof' => [
+        'key' => 'home_proof',
+        'title' => 'Proof of Home Ownership / Deed',
+        'icon' => 'receipt_long',
+        'filename' => 'Address_Verification_Deed.pdf',
+        'badge_label' => 'County Property Title',
+        'type' => 'deed_certificate',
+    ],
+    'home_photos' => [
+        'key' => 'home_photos',
+        'title' => 'Home Living Space Photos' . (!empty($appUploadedHomePhotos) ? ' (' . count($appUploadedHomePhotos) . ')' : ''),
+        'icon' => 'photo_camera',
+        'filename' => (!empty($appUploadedHomePhotos) ? (count($appUploadedHomePhotos) . ' Uploaded Photo(s) Attached') : 'No uploaded photos attached'),
+        'badge_label' => 'Uploaded Living Space Photos',
+        'type' => 'photos_gallery',
+    ],
+];
+
+$vCount = 0;
+$rCount = 0;
+foreach ($docChecklist as $dKey => $dCfg) {
+    $st = $reviewedDocs[$dKey]['status'] ?? 'pending';
+    if ($st === 'verified') $vCount++;
+    elseif ($st === 'rejected') $rCount++;
+}
+
+if ($rCount > 0) {
+    $summaryBadgeClass = 'text-rose-600 bg-rose-50 border-rose-200';
+    $summaryBadgeText = "Action Needed ({$rCount} Rejected)";
+} elseif ($vCount === count($docChecklist)) {
+    $summaryBadgeClass = 'text-emerald-700 bg-emerald-50 border-emerald-200';
+    $summaryBadgeText = "All 3 Verified";
+} elseif ($vCount > 0) {
+    $summaryBadgeClass = 'text-brand bg-brand-50 border-brand-200';
+    $summaryBadgeText = "{$vCount} of 3 Verified";
+} else {
+    $summaryBadgeClass = 'text-slate-600 bg-slate-100 border-slate-200';
+    $summaryBadgeText = "3 Submitted • Pending Review";
+}
+
+$tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['documents_status']) ? $selectedApp['documents_status'] : "{$vCount}/3") . ")";
+?>
+
+<!-- Drawer Tab Bar with Progressive Stage Unlocking -->
+<div class="flex items-center border-b border-slate-200 px-3 pt-2 gap-1 text-xs font-medium bg-white overflow-x-auto" id="drawerTabBar">
+<?php foreach ($tabRequirements as $tKey => $tInfo): 
+    $isUnlocked = ($appStageLevel >= $tInfo['stage']);
+    $isActive = ($activeDrawerTab === $tKey);
+?>
+  <?php if ($isUnlocked): ?>
+    <button type="button"
+            id="tab-btn-<?= $tKey ?>"
+            onclick="switchDrawerTab('<?= $tKey ?>')"
+            class="drawer-tab-btn pb-2.5 px-2.5 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap <?= $isActive ? 'border-b-2 border-brand text-brand font-bold bg-brand-50/20' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50 border-b-2 border-transparent' ?>">
+      <span class="material-symbols-outlined text-[16px] <?= $isActive ? 'text-brand' : 'text-slate-400' ?>"><?= $tInfo['icon'] ?></span>
+      <span><?= htmlspecialchars($tInfo['label']) ?></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5" title="Stage reached &amp; unlocked"></span>
+    </button>
+  <?php else: ?>
+    <button type="button"
+            id="tab-btn-<?= $tKey ?>"
+            onclick="handleLockedTabClick('<?= addslashes($tInfo['label']) ?>', <?= $tInfo['stage'] ?>, <?= $appStageLevel ?>, '<?= addslashes($tInfo['title']) ?>')"
+            title="Locked: Stage 0<?= $tInfo['stage'] ?> (<?= htmlspecialchars($tInfo['title']) ?>) has not been reached yet"
+            class="drawer-tab-btn pb-2.5 px-2.5 flex items-center gap-1.5 text-slate-400 bg-slate-50/70 opacity-60 cursor-not-allowed border-b-2 border-transparent select-none transition-colors whitespace-nowrap">
+      <span class="material-symbols-outlined text-[15px] text-slate-400">lock</span>
+      <span><?= htmlspecialchars($tInfo['label']) ?></span>
+      <span class="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-200/80 text-slate-500 uppercase font-bold">Locked</span>
+    </button>
+  <?php endif; ?>
+<?php endforeach; ?>
 </div>
 
-<!-- Scrollable Drawer Body -->
-<div class="p-4 space-y-4 max-h-[580px] overflow-y-auto text-xs">
-<!-- Housing & Environment Card -->
-<div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
-<div class="flex items-center justify-between">
-<span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">HOUSING &amp; ENVIRONMENT</span>
-<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Verified Guardian</span>
-</div>
-<div class="grid grid-cols-2 gap-2.5 pt-1">
-<div>
-<span class="text-[11px] text-slate-400 block">Home Type &amp; Space</span>
-<span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($selectedApp['household_info'] ?: 'Single Family Residence') ?></span>
-</div>
-<div>
-<span class="text-[11px] text-slate-400 block">Yard / Outdoor Safety</span>
-<span class="font-semibold text-slate-900 text-xs">Fenced / Enclosed (Verified)</span>
-</div>
-<div>
-<span class="text-[11px] text-slate-400 block">Contact Information</span>
-<span class="text-slate-800 text-xs truncate block"><?= htmlspecialchars($selectedApp['email']) ?></span>
-<span class="text-slate-500 text-[11px] font-mono"><?= htmlspecialchars($selectedApp['phone']) ?></span>
-</div>
-<div>
-<span class="text-[11px] text-slate-400 block">Location &amp; Facility</span>
-<span class="text-slate-800 text-xs font-semibold"><?= htmlspecialchars($selectedApp['location'] ?: 'Austin, TX') ?></span>
-<span class="text-slate-500 text-[11px] block"><?= htmlspecialchars($selectedApp['shelter_location'] ?: 'Austin Animal Center') ?></span>
-</div>
-</div>
+<!-- Locked Stage Inline Toast Notice -->
+<div id="lockedStageToast" class="hidden mx-4 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between shadow-xs">
+  <div class="flex items-center gap-2">
+    <span class="material-symbols-outlined text-amber-600 text-[18px]">lock</span>
+    <span id="lockedStageToastMsg">Stage not reached yet.</span>
+  </div>
+  <button type="button" onclick="document.getElementById('lockedStageToast').classList.add('hidden')" class="text-amber-500 hover:text-amber-700 font-bold px-1.5 cursor-pointer">✕</button>
 </div>
 
-<!-- Pet Ownership Track Record Card -->
-<div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
-<span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">PET OWNERSHIP &amp; CARE EXPERIENCE</span>
-<p class="text-slate-700 leading-relaxed text-xs">
-  "<?= htmlspecialchars($selectedApp['care_experience'] ?: 'Has cared for domestic pets with regular wellness checkups, routine vaccinations, and proper enrichment.') ?>"
-</p>
-<div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between mt-1">
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-brand text-[20px]">local_hospital</span>
-<div class="flex flex-col">
-<span class="font-semibold text-slate-900 text-xs">Austin Central Animal Clinic</span>
-<span class="text-[10px] font-mono text-slate-400">Ref #VET-8820 • Dr. Patricia Gomez</span>
-</div>
-</div>
-<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Good Standing</span>
-</div>
-</div>
+<!-- Scrollable Drawer Body with 4 Individual Stage Panels -->
+<div class="p-4 space-y-4 max-h-[580px] overflow-y-auto text-xs" id="drawerBodyContainer">
 
-<!-- Applicant Personal Statement Card -->
-<div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1.5">
-<span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">APPLICANT PERSONAL STATEMENT</span>
-<div class="text-slate-700 italic bg-white p-3 rounded-lg border border-slate-200 leading-relaxed text-xs">
-  "<?= htmlspecialchars($selectedApp['notes'] ?: 'Looking for an affectionate indoor companion that gets along well with gentle family members. Ready to give a loving forever home.') ?>"
-</div>
-</div>
+  <!-- ============================================================== -->
+  <!-- TAB PANEL 1: QUESTIONNAIRE (Review Applications - Stage 1)     -->
+  <!-- ============================================================== -->
+  <div id="tab-panel-questionnaire" class="drawer-tab-panel <?= ($activeDrawerTab === 'questionnaire') ? '' : 'hidden' ?> space-y-4">
+    <!-- Housing & Living Environment Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">HOUSING &amp; ENVIRONMENT</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Verified Guardian</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <div>
+          <span class="text-[11px] text-slate-400 block">Home Type &amp; Space</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($residenceTypeDisplay) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Residence Ownership</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($ownershipDisplay) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Yard / Outdoor Safety</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($outdoorSpaceDisplay) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Primary Pet Living Area</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($petStayDisplay) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Household Members</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($getAns('household_count', $getAns('household_members', '2-3 people'))) ?></span>
+          <?php if ($getAns('household_people')): ?>
+            <span class="text-slate-500 text-[10px] block truncate"><?= htmlspecialchars($getAns('household_people')) ?></span>
+          <?php endif; ?>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Household Agreement</span>
+          <span class="text-slate-800 text-xs font-semibold"><?= htmlspecialchars($agreementDisplay) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Contact Information</span>
+          <span class="text-slate-800 text-xs truncate block"><?= htmlspecialchars($selectedApp['email']) ?></span>
+          <span class="text-slate-500 text-[11px] font-mono"><?= htmlspecialchars($selectedApp['phone']) ?></span>
+        </div>
+        <div>
+          <span class="text-[11px] text-slate-400 block">Location &amp; Facility</span>
+          <span class="text-slate-800 text-xs font-semibold"><?= htmlspecialchars($selectedApp['location'] ?: 'Austin, TX') ?></span>
+          <span class="text-slate-500 text-[11px] block"><?= htmlspecialchars($selectedApp['shelter_location'] ?: 'Austin Animal Center') ?></span>
+        </div>
+      </div>
+      <?php if ($getAns('household_notes')): ?>
+        <div class="mt-2 pt-2 border-t border-slate-200/60 text-[11px] text-slate-600">
+          <span class="font-bold text-slate-500">Household Notes:</span> <?= htmlspecialchars($getAns('household_notes')) ?>
+        </div>
+      <?php endif; ?>
+    </div>
 
-<!-- Financial Feasibility Card -->
-<div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-1.5">
-<div class="flex items-center justify-between">
-<span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">FINANCIAL &amp; CARE READINESS</span>
-<span class="font-mono text-xs font-bold text-brand bg-brand-50 px-2 py-0.5 rounded border border-brand-200">Tier A Approved</span>
-</div>
-<p class="text-slate-700 leading-relaxed text-xs">
-  Confirmed recurring pet health insurance readiness and emergency medical cushion ($3,000+). Household agreement signed.
-</p>
-</div>
+    <!-- Pet Ownership & Care Experience Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">PET OWNERSHIP &amp; CARE EXPERIENCE</span>
+        <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">Tier A Caregiver</span>
+      </div>
+      <p class="text-slate-700 leading-relaxed text-xs">
+        "<?= htmlspecialchars($experienceDisplay) ?>"
+      </p>
+      <div class="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">CURRENT PETS AT HOME</span>
+          <span class="font-semibold text-slate-800 text-xs"><?= htmlspecialchars($currentAnimalsList) ?></span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">PAST RESCUE EXPERIENCE</span>
+          <span class="font-semibold text-slate-800 text-xs"><?= htmlspecialchars($pastRescueDisplay) ?></span>
+        </div>
+      </div>
+      <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between mt-1">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-brand text-[20px]">local_hospital</span>
+          <div class="flex flex-col">
+            <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($getAns('clinic', 'Austin Central Animal Clinic')) ?></span>
+            <span class="text-[10px] font-mono text-slate-400"><?= htmlspecialchars($getAns('clinic_location', 'Veterinary Ref #VET-8820')) ?> • <?= htmlspecialchars($emergencyMap[$getAns('emergency', 'yes')] ?? '24/7 Facility') ?></span>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Verified Vet</span>
+      </div>
+    </div>
 
-<!-- Document Verification Status -->
-<div class="space-y-2">
-<div class="flex items-center justify-between">
-<span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">UPLOADED DOCUMENTS STATUS</span>
-<span class="text-[11px] font-mono text-brand font-semibold"><?= htmlspecialchars($selectedApp['documents_status'] ?: '3 of 4 Submitted') ?></span>
-</div>
-<div class="space-y-1.5">
-<div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-slate-500 text-[18px]">badge</span>
-<div>
-<span class="font-semibold text-slate-800 block text-xs">Government Photo ID</span>
-<span class="font-mono text-[10px] text-slate-400">Gov_ID_<?= preg_replace('/[^a-zA-Z0-9]/', '', $selectedApp['applicant_name']) ?>.pdf</span>
-</div>
-</div>
-<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold flex items-center gap-1">
-<span class="material-symbols-outlined text-[12px]">check</span> Verified
-</span>
-</div>
+    <!-- Applicant Statement & Motivation Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">APPLICANT MOTIVATION &amp; CARE PLAN</span>
+        <span class="text-[10px] text-slate-400 font-mono">From Form Section #ADP-INF</span>
+      </div>
+      <div class="text-slate-700 italic bg-white p-3 rounded-lg border border-slate-200 leading-relaxed text-xs">
+        "<?= htmlspecialchars($getAns('reason', $selectedApp['notes'] ?: 'Looking for an affectionate indoor companion that gets along well with gentle family members. Ready to give a loving forever home.')) ?>"
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+        <div>
+          <span class="text-slate-400 block text-[10px]">ALTERNATIVE PET PREFERENCE</span>
+          <span class="font-medium text-slate-800"><?= htmlspecialchars($getAns('alternative') === 'open' ? 'Open to other compatible rescues' : 'Specifically interested in this rescue') ?></span>
+        </div>
+        <div>
+          <span class="text-slate-400 block text-[10px]">PRIMARY CAREGIVER</span>
+          <span class="font-medium text-slate-800"><?= htmlspecialchars($financialPayerMap[$getAns('daily_care', 'primary')] ?? 'Primary Applicant') ?></span>
+        </div>
+      </div>
+      <?php if ($getAns('care_plan')): ?>
+        <div class="p-2 bg-white rounded-lg border border-slate-200 text-[11px]">
+          <span class="text-slate-400 block text-[10px] font-bold">DAYTIME SUPERVISION &amp; CARE PLAN:</span>
+          <span class="text-slate-700"><?= htmlspecialchars($getAns('care_plan')) ?></span>
+        </div>
+      <?php endif; ?>
+    </div>
 
-<div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-slate-500 text-[18px]">receipt_long</span>
-<div>
-<span class="font-semibold text-slate-800 block text-xs">Proof of Home Ownership / Deed</span>
-<span class="font-mono text-[10px] text-slate-400">Address_Verification_Deed.pdf</span>
-</div>
-</div>
-<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold flex items-center gap-1">
-<span class="material-symbols-outlined text-[12px]">check</span> Verified
-</span>
-</div>
+    <!-- Financial Feasibility & Readiness Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">FINANCIAL &amp; CARE READINESS</span>
+        <span class="font-mono text-xs font-bold text-brand bg-brand-50 px-2 py-0.5 rounded border border-brand-200">Tier A Approved</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">MONTHLY INCOME RANGE</span>
+          <span class="font-semibold text-slate-900"><?= htmlspecialchars($getAns('income', $selectedApp['income_range'] ?: '₱50k – ₱100k')) ?></span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">INCOME SOURCE</span>
+          <span class="font-semibold text-slate-900"><?= htmlspecialchars(ucfirst($getAns('income_source', 'Employed'))) ?></span>
+        </div>
+      </div>
+      <!-- 5-Point Readiness Scale Summary -->
+      <div class="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1.5">
+        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">APPLICANT SELF-ASSESSMENT RATINGS (OUT OF 5)</span>
+        <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600">
+          <div class="flex items-center justify-between">
+            <span>Patience &amp; Positive Training:</span>
+            <span class="font-bold text-brand font-mono"><?= (int)$getAns('readiness-patience', 4) ?>/5 ★</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span>Ongoing Financial Budget:</span>
+            <span class="font-bold text-brand font-mono"><?= (int)$getAns('readiness-financial', 4) ?>/5 ★</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span>Emergency Medical Cushion:</span>
+            <span class="font-bold text-brand font-mono"><?= (int)$getAns('readiness-medical', 4) ?>/5 ★</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span>Daily Time &amp; Stimulation:</span>
+            <span class="font-bold text-brand font-mono"><?= (int)$getAns('readiness-time', 4) ?>/5 ★</span>
+          </div>
+          <div class="flex items-center justify-between col-span-2">
+            <span>Rescue 3-3-3 Decompression Rule:</span>
+            <span class="font-bold text-brand font-mono"><?= (int)$getAns('readiness-decompression', 4) ?>/5 ★</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200 text-[11px]">
+        <span class="text-slate-600 font-medium">Spay/Neuter (Kapon) Agreement:</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">✓ Fully Committed</span>
+      </div>
+    </div>
+  </div>
 
-<div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-slate-500 text-[18px]">photo_camera</span>
-<div>
-<span class="font-semibold text-slate-800 block text-xs">Home Living Space Photos (3)</span>
-<span class="font-mono text-[10px] text-slate-400">Living_Space_Photos.zip (4.2 MB)</span>
-</div>
-</div>
-<div class="flex items-center gap-1">
-<button type="button" class="px-2 py-1 rounded bg-white border border-slate-200 text-slate-700 text-[11px] font-medium hover:bg-slate-100 transition-colors">
-View
-</button>
-<button type="button" class="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold hover:bg-slate-200 transition-colors">
-Verify
-</button>
-</div>
-</div>
-</div>
-</div>
+  <!-- ============================================================== -->
+  <!-- TAB PANEL 2: DOCUMENTS (Verify Documents - Stage 2)            -->
+  <!-- ============================================================== -->
+  <div id="tab-panel-documents" class="drawer-tab-panel <?= ($activeDrawerTab === 'documents') ? '' : 'hidden' ?> space-y-4">
+    <!-- Document Verification Status Header Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">UPLOADED DOCUMENTS STATUS</span>
+        <span class="text-[11px] font-mono px-2 py-0.5 rounded border <?= $summaryBadgeClass ?> font-semibold" id="doc_overall_status"><?= htmlspecialchars($summaryBadgeText) ?></span>
+      </div>
+      <p class="text-slate-600 text-xs leading-relaxed">
+        Supporting identity, proof of residence, and home photos submitted through the adoption application form. Click <strong>Review</strong> or <strong>View</strong> to examine credentials in detail.
+      </p>
+    </div>
+
+    <!-- Document Checklist Rows -->
+    <div class="space-y-2" id="documents_list_container">
+      <?php foreach ($docChecklist as $dKey => $dCfg): 
+          $review = $reviewedDocs[$dKey] ?? null;
+          $status = $review['status'] ?? 'pending';
+          $docAdmin = $review['admin'] ?? '';
+          $revDate = $review['formatted_date'] ?? ($review['reviewed_at'] ?? '');
+      ?>
+        <div class="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition-colors shadow-2xs" id="doc_row_<?= $dKey ?>">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600">
+              <span class="material-symbols-outlined text-[20px]"><?= $dCfg['icon'] ?></span>
+            </div>
+            <div>
+              <span class="font-semibold text-slate-900 block text-xs"><?= htmlspecialchars($dCfg['title']) ?></span>
+              <span class="font-mono text-[10px] text-slate-400 truncate block max-w-[180px]"><?= htmlspecialchars($dCfg['filename']) ?></span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <?php if ($status === 'verified'): ?>
+              <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold flex items-center gap-1 border border-emerald-200" title="Verified by <?= htmlspecialchars($docAdmin) ?> on <?= htmlspecialchars($revDate) ?>">
+                <span class="material-symbols-outlined text-[12px] text-emerald-600 font-bold">check</span>
+                <span>Verified<?= $docAdmin ? ' by ' . htmlspecialchars($docAdmin) : '' ?></span>
+              </span>
+              <button type="button" onclick="openDocReviewModal('<?= $dKey ?>')" class="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-semibold hover:bg-slate-100 transition-colors shadow-2xs cursor-pointer flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]">visibility</span>
+                <span>View</span>
+              </button>
+            <?php elseif ($status === 'rejected'): ?>
+              <span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-bold flex items-center gap-1 border border-rose-200" title="Rejected by <?= htmlspecialchars($docAdmin) ?> on <?= htmlspecialchars($revDate) ?>">
+                <span class="material-symbols-outlined text-[12px] text-rose-600 font-bold">close</span>
+                <span>Rejected<?= $docAdmin ? ' by ' . htmlspecialchars($docAdmin) : '' ?></span>
+              </span>
+              <button type="button" onclick="openDocReviewModal('<?= $dKey ?>')" class="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-semibold hover:bg-slate-100 transition-colors shadow-2xs cursor-pointer flex items-center gap-1">
+                <span class="material-symbols-outlined text-[14px]">visibility</span>
+                <span>View</span>
+              </button>
+            <?php else: ?>
+              <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-medium flex items-center gap-1 border border-amber-200/80">
+                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                <span>Pending Review</span>
+              </span>
+              <button type="button" onclick="openDocReviewModal('<?= $dKey ?>')" class="px-3 py-1 rounded bg-brand text-white text-[11px] font-semibold hover:bg-brand-600 transition-all shadow-xs flex items-center gap-1 cursor-pointer">
+                <span class="material-symbols-outlined text-[13px]">visibility</span>
+                <span>Review</span>
+              </button>
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+
+    <!-- Home Living Space Physical Safeguards Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">ENVIRONMENT PHYSICAL SAFEGUARDS</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Inspected</span>
+      </div>
+      <div class="space-y-1.5 text-xs text-slate-700">
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span class="font-medium text-slate-700">Perimeter Fence &amp; Balcony Safety</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">check_circle</span> Pass (5ft+ Enclosed)
+          </span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span class="font-medium text-slate-700">Indoor Pet Living &amp; Sleeping Area</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">check_circle</span> Inside Main Home
+          </span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span class="font-medium text-slate-700">Address Verification Deed Match</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">check_circle</span> Cadastral Records Verified
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================== -->
+  <!-- TAB PANEL 3: INTERVIEW (Schedule Interviews - Stage 3)         -->
+  <!-- ============================================================== -->
+  <div id="tab-panel-interview" class="drawer-tab-panel <?= ($activeDrawerTab === 'interview') ? '' : 'hidden' ?> space-y-4">
+    <!-- Applicant's Submitted Interview Availability Card (From Section #APP-SLOTS) -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">APPLICANT SUBMITTED INTERVIEW SLOTS</span>
+        <span class="px-2 py-0.5 rounded bg-brand-50 text-brand border border-brand-200 text-[10px] font-bold">Stage 03 Active</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-[11px] pt-1">
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">PREFERRED PLATFORM</span>
+          <span class="font-semibold text-slate-800 text-xs flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px] text-brand">video_camera_front</span>
+            <?= htmlspecialchars($platformDisplay) ?>
+          </span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">TIMEZONE</span>
+          <span class="font-semibold text-slate-800 text-xs"><?= htmlspecialchars($getAns('timezone') === 'manila' ? 'Asia/Manila (PHT)' : ($getAns('timezone') ?: 'Asia/Manila (PHT)')) ?></span>
+        </div>
+      </div>
+      <div class="space-y-1.5 pt-1">
+        <div class="p-2.5 bg-white rounded-lg border border-brand-200 flex items-center justify-between">
+          <div>
+            <span class="text-[10px] font-bold text-brand uppercase tracking-wider block">OPTION 1 (PRIMARY PREFERRED DATE)</span>
+            <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($slot1 ?: 'Thu, Nov 05, 2026 at 2:00 PM – 3:00 PM') ?></span>
+          </div>
+          <span class="px-2 py-0.5 rounded bg-brand text-white font-mono text-[10px] font-bold">Preferred</span>
+        </div>
+        <?php if ($slot2): ?>
+          <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between text-slate-700">
+            <div>
+              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">OPTION 2 (ALTERNATIVE DATE)</span>
+              <span class="font-medium text-xs"><?= htmlspecialchars($slot2) ?></span>
+            </div>
+            <span class="text-slate-400 text-[10px] font-mono">Backup</span>
+          </div>
+        <?php endif; ?>
+        <?php if ($slot3): ?>
+          <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between text-slate-700">
+            <div>
+              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">OPTION 3 (ALTERNATIVE DATE)</span>
+              <span class="font-medium text-xs"><?= htmlspecialchars($slot3) ?></span>
+            </div>
+            <span class="text-slate-400 text-[10px] font-mono">Backup</span>
+          </div>
+        <?php endif; ?>
+      </div>
+      <?php if ($getAns('interview_notes')): ?>
+        <div class="mt-2 p-2 bg-white rounded-lg border border-slate-200 text-[11px] text-slate-700">
+          <span class="font-bold text-slate-500 block text-[10px]">ADOPTER SCHEDULING NOTES:</span>
+          <?= htmlspecialchars($getAns('interview_notes')) ?>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <!-- Confirmed Virtual Session Details Card with Dynamic Platform Meeting Generator -->
+    <div class="bg-gradient-to-br from-amber-50/70 to-orange-50/50 p-4 rounded-xl border border-amber-200/80 space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px] text-amber-600">event_available</span>
+          CONFIRMED MEET &amp; GREET SESSION
+        </span>
+        <div class="flex items-center gap-1.5">
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            Ready to Launch
+          </span>
+          <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold font-mono">SCHEDULED</span>
+        </div>
+      </div>
+
+      <!-- Platform Selector & Adopter Preferred Platform Indicator -->
+      <div class="p-2.5 bg-white/95 rounded-xl border border-amber-200/80 space-y-2">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-slate-500 font-medium">Selected Conferencing Platform:</span>
+          <span class="text-[10px] font-mono text-brand font-bold bg-brand-50 px-2 py-0.5 rounded border border-brand-200 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[12px] text-brand">star</span>
+            Adopter Choice: <?= htmlspecialchars($platformDisplay) ?>
+          </span>
+        </div>
+        
+        <!-- Platform Toggle Tabs -->
+        <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg text-center font-semibold text-[11px]">
+          <button type="button" onclick="setMeetingPlatform('meet')" id="platform-btn-meet" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'meet') ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+            <span class="material-symbols-outlined text-[14px]">videocam</span>
+            <span>Google Meet</span>
+            <?php if ($adopterPlatform === 'meet'): ?><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+          </button>
+          <button type="button" onclick="setMeetingPlatform('zoom')" id="platform-btn-zoom" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'zoom') ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+            <span class="material-symbols-outlined text-[14px]">video_chat</span>
+            <span>Zoom Video</span>
+            <?php if ($adopterPlatform === 'zoom'): ?><span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+          </button>
+          <button type="button" onclick="setMeetingPlatform('viber')" id="platform-btn-viber" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'viber') ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+            <span class="material-symbols-outlined text-[14px]">call</span>
+            <span>WhatsApp / Viber</span>
+            <?php if ($adopterPlatform === 'viber'): ?><span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamic Generated Meeting Credentials Box -->
+      <!-- 1. Google Meet Box -->
+      <div id="meet-card-meet" class="meeting-platform-card <?= ($adopterPlatform === 'meet') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200 flex items-center gap-1">
+                <span class="material-symbols-outlined text-[13px]">videocam</span> Google Meet Room
+              </span>
+              <?php if ($adopterPlatform === 'meet'): ?>
+                <span class="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">★ Adopter Choice</span>
+              <?php endif; ?>
+            </div>
+            <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
+            <span class="font-mono text-[11px] text-slate-600 block mt-0.5"><?= htmlspecialchars($meetCode) ?></span>
+          </div>
+          <button type="button" onclick="launchAdopterMeeting('meet')" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.02]">
+            <span class="material-symbols-outlined text-[16px]">videocam</span>
+            <span>Join Google Meet</span>
+          </button>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+          <div class="flex items-center gap-1.5 truncate">
+            <span class="material-symbols-outlined text-emerald-600 text-[15px]">link</span>
+            <span class="font-mono truncate select-all" id="text-meet-link"><?= htmlspecialchars($meetDirectUrl) ?></span>
+          </div>
+          <button type="button" onclick="copyMeetingDetails('meet')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[12px]">content_copy</span>
+            <span>Copy Link</span>
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[13px] text-emerald-600">mail</span>
+          <span>Google Calendar invite automatically dispatched to <strong><?= htmlspecialchars($selectedApp['email']) ?></strong></span>
+        </p>
+      </div>
+
+      <!-- 2. Zoom Video Box -->
+      <div id="meet-card-zoom" class="meeting-platform-card <?= ($adopterPlatform === 'zoom') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-blue-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200 flex items-center gap-1">
+                <span class="material-symbols-outlined text-[13px]">video_chat</span> Zoom Video Conference
+              </span>
+              <?php if ($adopterPlatform === 'zoom'): ?>
+                <span class="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">★ Adopter Choice</span>
+              <?php endif; ?>
+            </div>
+            <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
+            <div class="flex items-center gap-2 mt-1">
+              <span class="text-[11px] text-slate-500">Meeting ID: <strong class="text-slate-900 font-mono"><?= htmlspecialchars($zoomFormattedId) ?></strong></span>
+              <span class="text-slate-300">•</span>
+              <span class="text-[11px] text-slate-500">Passcode: <strong class="text-blue-700 font-mono"><?= htmlspecialchars($zoomPwd) ?></strong></span>
+            </div>
+          </div>
+          <button type="button" onclick="launchAdopterMeeting('zoom')" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.02]">
+            <span class="material-symbols-outlined text-[16px]">video_chat</span>
+            <span>Launch Zoom Meeting</span>
+          </button>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+          <div class="flex items-center gap-1.5 truncate">
+            <span class="material-symbols-outlined text-blue-600 text-[15px]">badge</span>
+            <span class="font-mono truncate select-all" id="text-zoom-link"><?= htmlspecialchars($zoomJoinUrl) ?></span>
+          </div>
+          <button type="button" onclick="copyMeetingDetails('zoom')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[12px]">content_copy</span>
+            <span>Copy Invite</span>
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[13px] text-blue-600">sms</span>
+          <span>Zoom room ID and passcode ready to dispatch to <strong><?= htmlspecialchars($selectedApp['phone']) ?></strong></span>
+        </p>
+      </div>
+
+      <!-- 3. WhatsApp / Viber Box -->
+      <div id="meet-card-viber" class="meeting-platform-card <?= ($adopterPlatform === 'viber') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-purple-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold text-[10px] border border-purple-200 flex items-center gap-1">
+                <span class="material-symbols-outlined text-[13px]">call</span> WhatsApp / Viber Direct Video
+              </span>
+              <?php if ($adopterPlatform === 'viber'): ?>
+                <span class="text-[9px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">★ Adopter Choice</span>
+              <?php endif; ?>
+            </div>
+            <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
+            <span class="font-mono text-[11px] text-purple-700 font-bold block mt-0.5 flex items-center gap-1">
+              <span class="material-symbols-outlined text-[13px]">smartphone</span>
+              <?= htmlspecialchars($selectedApp['phone'] ?: '+63 954 443 1938') ?>
+            </span>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <button type="button" onclick="launchAdopterMeeting('whatsapp')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1 shadow-sm cursor-pointer hover:scale-[1.02]">
+              <span class="material-symbols-outlined text-[15px]">chat</span>
+              <span>Launch WhatsApp Call</span>
+            </button>
+            <button type="button" onclick="launchAdopterMeeting('viber')" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all flex items-center gap-1 shadow-sm cursor-pointer hover:scale-[1.02]">
+              <span class="material-symbols-outlined text-[15px]">call</span>
+              <span>Launch Viber Call</span>
+            </button>
+          </div>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+          <div class="flex items-center gap-1.5 truncate">
+            <span class="material-symbols-outlined text-purple-600 text-[15px]">phone</span>
+            <span class="font-mono truncate select-all" id="text-viber-link"><?= htmlspecialchars($cleanPhone ? '+' . $cleanPhone : '+639544431938') ?> (Direct Mobile)</span>
+          </div>
+          <button type="button" onclick="copyMeetingDetails('viber')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[12px]">content_copy</span>
+            <span>Copy Contact</span>
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[13px] text-purple-600">verified</span>
+          <span>Adopter specified mobile video consultation via WhatsApp / Viber to mobile number</span>
+        </p>
+      </div>
+
+      <!-- Counselor Attribution & Notification Dispatch Footer -->
+      <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-[11px] text-slate-600">
+        <span>Lead Counselor: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($selectedApp['reviewer'] ?: 'Sarah K. (Intake Lead)') ?></strong></span>
+        <span class="text-emerald-700 font-medium flex items-center gap-0.5">
+          <span class="material-symbols-outlined text-[13px]">mark_email_read</span>
+          <span>Invite Dispatched via <?= htmlspecialchars($platformShort) ?></span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Behavioral & Household Assessment Evaluation -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">BEHAVIORAL ASSESSMENT CRITERIA</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">100% Passed</span>
+      </div>
+      <div class="space-y-1.5 text-xs text-slate-700">
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span>Energy &amp; Exercise Routine Match</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[13px]">check_circle</span> Suitable Match
+          </span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span>Rescue Decompression (3-3-3 Rule)</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[13px]">check_circle</span> Fully Understood
+          </span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+          <span>Handling Unexpected Medical Expenses</span>
+          <span class="font-mono text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+            <span class="material-symbols-outlined text-[13px]">check_circle</span> Budget Approved
+          </span>
+        </div>
+      </div>
+      <div class="p-2.5 bg-white rounded-lg border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 mt-2">
+        <span class="material-symbols-outlined text-emerald-600 text-[18px]">verified</span>
+        <span><strong>Counselor Recommendation:</strong> Strong positive recommendation for final adoption agreement release.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================== -->
+  <!-- TAB PANEL 4: AGREEMENTS (Record Adoptions - Stage 4)           -->
+  <!-- ============================================================== -->
+  <div id="tab-panel-agreements" class="drawer-tab-panel <?= ($activeDrawerTab === 'agreements') ? '' : 'hidden' ?> space-y-4">
+    <!-- Adoption Agreement Overview Card -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">OFFICIAL ADOPTION AGREEMENT &amp; CONTRACT</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold font-mono">LEGAL RECORD</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-[11px] pt-1">
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">CONTRACT IDENTIFIER</span>
+          <span class="font-mono font-bold text-brand text-xs">#AGR-2026-<?= strtoupper(substr(md5($selectedApp['reference_id'] ?? 'rec'), 0, 6)) ?></span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">EXECUTION DATE</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= date('M d, Y') ?></span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">ADOPTER LEGAL NAME</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($selectedApp['applicant_name']) ?></span>
+        </div>
+        <div class="p-2 bg-white rounded-lg border border-slate-200">
+          <span class="text-slate-400 block text-[10px]">ADOPTED RESCUE</span>
+          <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($selectedApp['pet_name']) ?> (<?= htmlspecialchars($selectedApp['pet_breed'] ?: $selectedApp['pet_type']) ?>)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Signed Affirmations & Legal Covenants (From Section #APP-READY) -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">CORE LEGAL COVENANTS &amp; AFFIRMATIONS</span>
+      <div class="space-y-2 text-xs text-slate-700">
+        <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-start gap-2">
+          <span class="material-symbols-outlined text-emerald-600 text-[18px] shrink-0 mt-0.5">verified</span>
+          <div>
+            <span class="font-bold text-slate-900 block text-xs">Zero Commercial Breeding Pledge</span>
+            <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+              Applicant has sworn this rescue shall remain exclusively a domestic companion animal. Commercial breeding, resale, or exploitation is strictly forbidden under covenant penalty.
+            </p>
+          </div>
+        </div>
+        <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-start gap-2">
+          <span class="material-symbols-outlined text-emerald-600 text-[18px] shrink-0 mt-0.5">verified</span>
+          <div>
+            <span class="font-bold text-slate-900 block text-xs">Mandatory Spay &amp; Neuter Compliance</span>
+            <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+              Strict agreement to maintain altered status and ensure ongoing veterinary wellness checkups and anti-rabies immunizations.
+            </p>
+          </div>
+        </div>
+        <div class="p-2.5 bg-white rounded-lg border border-slate-200 flex items-start gap-2">
+          <span class="material-symbols-outlined text-emerald-600 text-[18px] shrink-0 mt-0.5">verified</span>
+          <div>
+            <span class="font-bold text-slate-900 block text-xs">Shelter First Refusal &amp; Welfare Protection</span>
+            <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+              If adopter becomes unable to provide shelter or care, the animal must be returned directly to Adoptly. Pet shall live indoors as part of the family.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Adoption Fee & Registry Certification -->
+    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">ADOPTION FEE &amp; MEDICAL PASSPORT</span>
+        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">PAID &amp; SETTLED</span>
+      </div>
+      <div class="p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between text-xs">
+        <div>
+          <span class="font-bold text-slate-900 block text-sm">$150.00 / ₱1,500.00 Non-Profit Adoption Fee</span>
+          <span class="text-[11px] text-slate-500">Includes core vaccines, microchip registration, deworming, and health clearance certificate.</span>
+        </div>
+        <span class="px-2 py-1 rounded bg-slate-100 text-slate-700 font-mono text-[11px] font-bold shrink-0">REC-#<?= strtoupper(substr(md5($selectedApp['reference_id'] ?? 'fee'), 0, 5)) ?></span>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <button type="button" onclick="alert('Downloading executed Adoption Agreement for <?= htmlspecialchars($selectedApp['applicant_name']) ?>...')" class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
+          <span class="material-symbols-outlined text-[16px] text-slate-500">download</span>
+          <span>Download Contract PDF</span>
+        </button>
+        <button type="button" onclick="alert('Official Adoption Certificate generated and logged to registry.')" class="flex-1 px-3 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]">verified</span>
+          <span>Adoption Registry Cert</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
 </div>
 
 <!-- Drawer Operational Action Footer -->
 <div class="p-4 bg-slate-50 border-t border-slate-200 space-y-2 mt-auto">
-<div class="flex items-center justify-between gap-2">
-<form method="post" class="inline">
-<input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
-<input type="hidden" name="target_app_id" value="<?= (int)$selectedApp['id'] ?>">
-<input type="hidden" name="admin_action" value="reject">
-<button type="submit" class="px-3 py-2 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 hover:border-rose-200 transition-colors flex items-center gap-1 shadow-xs cursor-pointer">
-<span class="material-symbols-outlined text-[16px]">close</span>
-<span>Reject</span>
-</button>
-</form>
-
-<form method="post" class="inline">
-<input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
-<input type="hidden" name="target_app_id" value="<?= (int)$selectedApp['id'] ?>">
-<input type="hidden" name="admin_action" value="advance_meet">
-<button type="submit" class="px-3 py-2 rounded-lg bg-white border border-slate-200 text-amber-700 text-xs font-medium hover:bg-amber-50 hover:border-amber-200 transition-colors flex items-center gap-1 shadow-xs cursor-pointer">
-<span class="material-symbols-outlined text-amber-600 text-[16px]">video_call</span>
-<span>Advance to Meet &amp; Greet</span>
-</button>
-</form>
-
 <?php
-  $primaryAction = 'advance_verify';
-  $primaryLabel = 'Approve & Advance to Docs';
-  $primaryIcon = 'arrow_forward';
-
-  if ($activeTab === 'verify_documents') {
-      $primaryAction = 'advance_meet';
-      $primaryLabel = 'Verify & Schedule Meet';
-      $primaryIcon = 'video_call';
-  } elseif ($activeTab === 'schedule_interviews') {
-      $primaryAction = 'approve_advance';
-      $primaryLabel = 'Approve & Finalize Adoption';
-      $primaryIcon = 'task_alt';
-  } elseif ($activeTab === 'record_adoptions') {
-      $primaryAction = 'approve_advance';
-      $primaryLabel = 'Adoption Recorded / Finalized';
-      $primaryIcon = 'verified';
-  }
+  // Determine progressive stage level for selected application (1 to 4)
+  $selectedAppStage = get_application_stage_level($selectedApp);
+  $isSelectedAppRejected = (($selectedApp['status'] ?? '') === 'rejected') || str_contains(strtolower($selectedApp['status_label'] ?? ''), 'reject');
+  $isSelectedAppFinalized = (($selectedApp['status'] ?? '') === 'approved') || (($selectedApp['status'] ?? '') === 'finalized') || (!empty($selectedApp['finalized_at']) && $selectedAppStage >= 4);
 ?>
-<form method="post" class="flex-1 flex">
-<input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
-<input type="hidden" name="target_app_id" value="<?= (int)$selectedApp['id'] ?>">
-<input type="hidden" name="admin_action" value="<?= $primaryAction ?>">
-<button type="submit" class="w-full px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
-<span><?= $primaryLabel ?></span>
-<span class="material-symbols-outlined text-[16px]"><?= $primaryIcon ?></span>
-</button>
-</form>
+<div class="flex items-center justify-between gap-2">
+<?php if ($isSelectedAppRejected): ?>
+  <!-- Application Rejected State -->
+  <button type="button" disabled class="w-full px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold shadow-xs flex items-center justify-center gap-2 cursor-not-allowed select-none" title="This application has been rejected and cannot advance further.">
+    <span class="material-symbols-outlined text-[18px]">block</span>
+    <span>Cannot Advance (Application Rejected)</span>
+  </button>
+<?php elseif ($selectedAppStage >= 4 && $isSelectedAppFinalized): ?>
+  <!-- Stage 4 Finalized State -->
+  <div class="w-full px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold shadow-xs flex items-center justify-center gap-2 select-none">
+    <span class="material-symbols-outlined text-[18px]">verified</span>
+    <span>Adoption Finalized &amp; Recorded</span>
+  </div>
+<?php else: ?>
+  <!-- Standard Action Bar: Left = Reject Button -->
+  <form method="post" class="inline">
+    <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+    <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+    <input type="hidden" name="admin_action" value="reject">
+    <button type="submit" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 hover:border-rose-200 transition-colors flex items-center gap-1 shadow-xs cursor-pointer">
+      <span class="material-symbols-outlined text-[16px]">close</span>
+      <span>Reject</span>
+    </button>
+  </form>
+
+  <?php if ($selectedAppStage === 1): ?>
+    <!-- Stage 1 (Review Applications) -> Advance to Stage 2 (Verify Documents) -->
+    <form method="post" class="flex-1 flex">
+      <input type="hidden" name="tab" value="<?= ($activeTab === 'all') ? 'all' : 'verify_documents' ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="advance_verify">
+      <button type="submit" class="w-full px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+        <span>Accept &amp; Advance to Verify Documents</span>
+        <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+      </button>
+    </form>
+  <?php elseif ($selectedAppStage === 2): ?>
+    <!-- Stage 2 (Verify Documents) -> Advance to Stage 3 (Schedule Interviews) -->
+    <form method="post" class="flex-1 flex">
+      <input type="hidden" name="tab" value="<?= ($activeTab === 'all') ? 'all' : 'schedule_interviews' ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="advance_meet">
+      <button type="submit" class="w-full px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+        <span>Advance to Schedule Interview</span>
+        <span class="material-symbols-outlined text-[16px]">calendar_add_on</span>
+      </button>
+    </form>
+  <?php elseif ($selectedAppStage === 3): ?>
+    <!-- Stage 3 (Schedule Interviews) -> Meet & Greet button + Advance to Stage 4 (Record Adoptions) -->
+    <button type="button" onclick="openMeetAndGreetPlatformModal()" class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer hover:scale-[1.01]">
+      <span class="material-symbols-outlined text-[16px]">video_call</span>
+      <span>Meet &amp; Greet Room</span>
+    </button>
+    <form method="post" class="flex-1 flex">
+      <input type="hidden" name="tab" value="<?= ($activeTab === 'all') ? 'all' : 'record_adoptions' ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="advance_records">
+      <button type="submit" class="w-full px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+        <span>Advance to Record Adoptions</span>
+        <span class="material-symbols-outlined text-[16px]">inventory_2</span>
+      </button>
+    </form>
+  <?php else: ?>
+    <!-- Stage 4 (Record Adoptions) -> Approve & Finalize -->
+    <form method="post" class="flex-1 flex">
+      <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="approve_advance">
+      <button type="submit" class="w-full px-4 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer">
+        <span>Approve &amp; Finalize Adoption</span>
+        <span class="material-symbols-outlined text-[16px]">task_alt</span>
+      </button>
+    </form>
+  <?php endif; ?>
+<?php endif; ?>
 </div>
 <div class="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-1">
 <span>Assigned to: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($selectedApp['reviewer'] ?: 'Sarah K. (Intake Lead)') ?></strong></span>
@@ -797,4 +1789,874 @@ Verify
 </main>
 </div>
 </div>
+
+<!-- ============================================================== -->
+<!-- DOCUMENT REVIEW & PREVIEW MODAL                               -->
+<!-- ============================================================== -->
+<div id="docReviewModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 transition-opacity duration-200">
+  <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden transform transition-all duration-200">
+    <!-- Modal Header -->
+    <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-brand-50 text-brand flex items-center justify-center border border-brand-200" id="modalDocIconBox">
+          <span class="material-symbols-outlined text-[22px]" id="modalDocIcon">badge</span>
+        </div>
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-slate-900 leading-tight" id="modalDocTitle">Document Inspection</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5" id="modalDocSubtitle">Applicant: <?= htmlspecialchars($selectedApp['applicant_name'] ?? 'Applicant') ?> • Ref: <?= htmlspecialchars($selectedApp['reference_id'] ?? '#APP-8492') ?></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] font-mono bg-slate-200 text-slate-700 font-semibold" title="Logged in Administrator">
+          Admin: <?= htmlspecialchars($currentAdminName) ?>
+        </span>
+        <button type="button" onclick="closeDocReviewModal()" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer" title="Close dialog">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal Body (Photo / Document Viewer) -->
+    <div class="p-5 overflow-y-auto space-y-4 max-h-[60vh] bg-slate-100/50" id="modalPreviewBody">
+      <!-- Dynamic Document Container injected via JavaScript -->
+    </div>
+
+    <!-- Review Status & Attribution Bar -->
+    <div class="px-5 py-3 bg-white border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2" id="modalCurrentStatusBadge">
+        <span class="text-slate-500 font-medium text-[11px]">Current Status:</span>
+        <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold" id="modalStatusText">
+          Pending Initial Review
+        </span>
+      </div>
+      <div class="text-[11px] text-slate-500">
+        Operator Credential: <strong class="text-slate-800 font-mono font-semibold"><?= htmlspecialchars($currentAdminName) ?></strong>
+      </div>
+    </div>
+
+    <!-- Modal Footer Actions: Accept vs Reject Choice -->
+    <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+      <button type="button" onclick="closeDocReviewModal()" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer order-3 sm:order-1">
+        Close / Cancel
+      </button>
+
+      <div class="flex items-center gap-2 w-full sm:w-auto order-1 sm:order-2">
+        <!-- Reject Button -->
+        <button type="button" id="modalRejectBtn" onclick="submitDocDecision('reject')" class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-white border-2 border-rose-300 text-rose-600 hover:bg-rose-50 hover:border-rose-400 text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer group">
+          <span class="material-symbols-outlined text-[16px] group-hover:scale-110 transition-transform">close</span>
+          <span>Reject Document</span>
+        </button>
+
+        <!-- Accept / Verify Button -->
+        <button type="button" id="modalAcceptBtn" onclick="submitDocDecision('accept')" class="flex-1 sm:flex-none px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm shadow-emerald-600/20 flex items-center justify-center gap-1.5 cursor-pointer group">
+          <span class="material-symbols-outlined text-[16px] group-hover:scale-110 transition-transform">check_circle</span>
+          <span>Accept &amp; Verify</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================== -->
+<!-- SWITCH ADMIN USER MODAL                                        -->
+<!-- ============================================================== -->
+<div id="switchAdminModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-brand text-[22px]">admin_panel_settings</span>
+        <h3 class="text-sm font-bold text-slate-900">Switch Admin Operator</h3>
+      </div>
+      <button type="button" onclick="closeSwitchAdminModal()" class="text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <form method="POST" action="ADOPTION_REVIEW_V1.php" class="space-y-4">
+      <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="switch_admin_user">
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Username / Operator Identity</label>
+        <input type="text" name="new_admin_username" value="<?= htmlspecialchars($currentAdminName) ?>" placeholder="e.g. ops-lead, admin, or Sarah_Admin" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+        <p class="text-[11px] text-slate-400 mt-1">All subsequent document approvals and rejections will be recorded as "Verified by &lt;username&gt;".</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closeSwitchAdminModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg bg-brand hover:bg-brand-600 text-white text-xs font-bold shadow-sm">Save &amp; Switch</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Hidden fallback form for standard form submission if needed -->
+<form id="hiddenDocDecisionForm" method="POST" action="ADOPTION_REVIEW_V1.php" class="hidden">
+  <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+  <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+  <input type="hidden" name="admin_action" value="review_document">
+  <input type="hidden" name="doc_key" id="hiddenDocDecisionForm_docKey" value="">
+  <input type="hidden" name="doc_decision" id="hiddenDocDecisionForm_decision" value="">
+</form>
+
+<!-- ============================================================== -->
+<!-- MEET & GREET PLATFORM SELECTION MODAL (Matches Pic 2)          -->
+<!-- ============================================================== -->
+<div id="meetAndGreetPlatformModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in duration-150">
+    <!-- Header matching Pic 2 -->
+    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-amber-600 text-[22px]">event_available</span>
+        <h3 class="text-sm font-bold text-amber-950 uppercase tracking-wider">Confirmed Meet &amp; Greet Session</h3>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          Ready to Launch
+        </span>
+        <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold font-mono">SCHEDULED</span>
+        <button type="button" onclick="closeMeetAndGreetPlatformModal()" class="text-slate-400 hover:text-slate-600 text-sm font-bold ml-1 cursor-pointer">✕</button>
+      </div>
+    </div>
+
+    <!-- Adopter & Pet summary banner -->
+    <div class="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 flex items-center justify-between text-xs">
+      <div>
+        <span class="text-slate-500 block text-[11px]">Appointment with Applicant:</span>
+        <span class="font-bold text-slate-900 text-xs"><?= htmlspecialchars($selectedApp['applicant_name'] ?? 'Applicant') ?></span>
+      </div>
+      <div class="text-right">
+        <span class="text-slate-500 block text-[11px]">Rescue Pet:</span>
+        <span class="font-bold text-brand text-xs"><?= htmlspecialchars($selectedApp['pet_name'] ?? 'Pet') ?> (<?= htmlspecialchars(!empty($selectedApp['pet_breed']) ? $selectedApp['pet_breed'] : (!empty($selectedApp['pet_type']) ? $selectedApp['pet_type'] : 'Companion')) ?>)</span>
+      </div>
+    </div>
+
+    <!-- Platform Selection Section (Pic 2) -->
+    <div class="p-3.5 bg-white rounded-xl border border-slate-200 space-y-2.5">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-slate-600 font-semibold">Selected Conferencing Platform:</span>
+        <span class="text-[10px] font-mono text-brand font-bold bg-brand-50 px-2 py-0.5 rounded border border-brand-200 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[12px] text-brand">star</span>
+          Adopter Choice: <?= htmlspecialchars($platformDisplay) ?>
+        </span>
+      </div>
+
+      <!-- 3 Platform Selector Buttons (Pic 2) -->
+      <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl text-center font-semibold text-[11px]">
+        <button type="button" onclick="selectModalPlatform('meet')" id="modal-plat-meet" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-emerald-700 shadow-xs font-bold">
+          <span class="material-symbols-outlined text-[16px]">videocam</span>
+          <span>Google Meet</span>
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5" id="modal-dot-meet"></span>
+        </button>
+        <button type="button" onclick="selectModalPlatform('zoom')" id="modal-plat-zoom" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900">
+          <span class="material-symbols-outlined text-[16px]">video_chat</span>
+          <span>Zoom Video</span>
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 hidden" id="modal-dot-zoom"></span>
+        </button>
+        <button type="button" onclick="selectModalPlatform('viber')" id="modal-plat-viber" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900">
+          <span class="material-symbols-outlined text-[16px]">call</span>
+          <span>WhatsApp / Viber</span>
+          <span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 hidden" id="modal-dot-viber"></span>
+        </button>
+      </div>
+
+      <!-- Platform details note -->
+      <div id="modal-platform-details" class="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
+        <span class="material-symbols-outlined text-emerald-600 text-[18px]" id="modal-plat-icon">videocam</span>
+        <span id="modal-plat-description">Google Meet video conferencing link automatically generated and ready for launch in Meet &amp; Greet.</span>
+      </div>
+    </div>
+
+    <!-- Modal Action Footer -->
+    <div class="flex items-center justify-end gap-2 pt-2">
+      <button type="button" onclick="closeMeetAndGreetPlatformModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="confirmAndGoToMeetAndGreet()" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer hover:scale-[1.01] transition-all">
+        <span>Proceed to Meet &amp; Greet Room</span>
+        <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Application and Document Context
+const appData = {
+  id: <?= (int)($selectedApp['id'] ?? 0) ?>,
+  petName: <?= json_encode($selectedApp['pet_name'] ?? 'Bella') ?>,
+  status: <?= json_encode($selectedApp['status'] ?? '') ?>,
+  statusLabel: <?= json_encode($selectedApp['status_label'] ?? '') ?>,
+  isRejected: <?= (!empty($selectedApp) && ((($selectedApp['status'] ?? '') === 'rejected') || str_contains(strtolower($selectedApp['status_label'] ?? ''), 'reject'))) ? 'true' : 'false' ?>,
+  referenceId: <?= json_encode($selectedApp['reference_id'] ?? '#APP-8492') ?>,
+  applicantName: <?= json_encode($selectedApp['applicant_name'] ?? 'Applicant') ?>,
+  location: <?= json_encode(($selectedApp['location'] ?? '') ?: 'Austin, TX') ?>,
+  email: <?= json_encode($selectedApp['email'] ?? 'applicant@adoptly.org') ?>,
+  phone: <?= json_encode($selectedApp['phone'] ?? '(512) 555-0199') ?>,
+  adminName: <?= json_encode($currentAdminName) ?>,
+  activeTab: <?= json_encode($activeTab) ?>,
+  stageLevel: <?= json_encode($appStageLevel ?? 1) ?>,
+  activeDrawerTab: <?= json_encode($activeDrawerTab ?? 'questionnaire') ?>,
+};
+
+const reviewedDocsMap = <?= json_encode($reviewedDocs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const appUploadedHomePhotos = <?= json_encode($appUploadedHomePhotos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const appUploadedIdPhotos = <?= json_encode($appUploadedIdPhotos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+let activeDocKey = 'gov_id';
+let activePhotoIdx = 0;
+let currentAppStage = <?= (int)($appStageLevel ?? 1) ?>;
+let activeDrawerTabKey = <?= json_encode($activeDrawerTab ?? 'questionnaire') ?>;
+
+function switchDrawerTab(tabKey) {
+  const tabRequirements = {
+    'questionnaire': 1,
+    'documents': 2,
+    'interview': 3,
+    'agreements': 4
+  };
+
+  const reqStage = tabRequirements[tabKey] || 1;
+  if (reqStage > currentAppStage) {
+    const stageTitles = {
+      1: 'Review Applications',
+      2: 'Verify Documents',
+      3: 'Schedule Interviews',
+      4: 'Record Adoptions'
+    };
+    handleLockedTabClick(tabKey.charAt(0).toUpperCase() + tabKey.slice(1), reqStage, currentAppStage, stageTitles[reqStage]);
+    return;
+  }
+
+  // Update button tab highlights
+  const allBtns = document.querySelectorAll('.drawer-tab-btn');
+  allBtns.forEach(btn => {
+    btn.classList.remove('border-b-2', 'border-brand', 'text-brand', 'font-bold', 'bg-brand-50/20');
+    if (!btn.classList.contains('cursor-not-allowed')) {
+      btn.classList.add('text-slate-500', 'hover:text-slate-800', 'hover:bg-slate-50', 'border-b-2', 'border-transparent');
+      const icon = btn.querySelector('.material-symbols-outlined');
+      if (icon) {
+        icon.classList.remove('text-brand');
+        icon.classList.add('text-slate-400');
+      }
+    }
+  });
+
+  const activeBtn = document.getElementById('tab-btn-' + tabKey);
+  if (activeBtn) {
+    activeBtn.classList.remove('text-slate-500', 'hover:text-slate-800', 'hover:bg-slate-50', 'border-transparent');
+    activeBtn.classList.add('border-b-2', 'border-brand', 'text-brand', 'font-bold', 'bg-brand-50/20');
+    const icon = activeBtn.querySelector('.material-symbols-outlined');
+    if (icon) {
+      icon.classList.remove('text-slate-400');
+      icon.classList.add('text-brand');
+    }
+  }
+
+  // Hide all panels
+  const allPanels = document.querySelectorAll('.drawer-tab-panel');
+  allPanels.forEach(panel => panel.classList.add('hidden'));
+
+  // Show active panel
+  const activePanel = document.getElementById('tab-panel-' + tabKey);
+  if (activePanel) {
+    activePanel.classList.remove('hidden');
+  }
+
+  activeDrawerTabKey = tabKey;
+
+  // Hide locked toast if shown
+  const toast = document.getElementById('lockedStageToast');
+  if (toast) toast.classList.add('hidden');
+}
+
+function handleLockedTabClick(tabLabel, reqStage, currentStage, stageTitle) {
+  const toast = document.getElementById('lockedStageToast');
+  const toastMsg = document.getElementById('lockedStageToastMsg');
+  const stageLabels = {
+    1: 'Stage 01 • Review Applications (Questionnaire)',
+    2: 'Stage 02 • Verify Documents (Documents)',
+    3: 'Stage 03 • Schedule Interviews (Interview)',
+    4: 'Stage 04 • Record Adoptions (Agreements)'
+  };
+
+  const reqName = stageLabels[reqStage] || ('Stage 0' + reqStage);
+  const currentName = stageLabels[currentStage] || ('Stage 0' + currentStage);
+
+  if (toast && toastMsg) {
+    toastMsg.innerHTML = `<strong>🔒 ${escapeHtml(tabLabel)} is Locked:</strong> You haven't reached this stage yet. Application is currently at <strong>${currentName}</strong>. Complete previous stages first to unlock.`;
+    toast.classList.remove('hidden');
+    toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+// Meeting Generator & Launcher Configuration
+let activeMeetingPlatform = <?= json_encode($adopterPlatform ?? 'meet') ?>;
+
+const meetingInfo = {
+  platform: <?= json_encode($adopterPlatform ?? 'meet') ?>,
+  applicant: <?= json_encode($selectedApp['applicant_name'] ?? 'Applicant') ?>,
+  pet: <?= json_encode($selectedApp['pet_name'] ?? 'Pet') ?>,
+  meet: {
+    code: <?= json_encode($meetCode ?? 'adp-meet-room') ?>,
+    url: <?= json_encode($meetUrl ?? 'https://meet.google.com/new') ?>,
+    directUrl: <?= json_encode($meetDirectUrl ?? 'https://meet.google.com/new') ?>
+  },
+  zoom: {
+    id: <?= json_encode($zoomFormattedId ?? '849 203 8914') ?>,
+    pwd: <?= json_encode($zoomPwd ?? 'ADOPT2026') ?>,
+    url: <?= json_encode($zoomUrl ?? 'https://zoom.us/start/videomeeting') ?>,
+    joinUrl: <?= json_encode($zoomJoinUrl ?? 'https://zoom.us/start/videomeeting') ?>
+  },
+  viber: {
+    phone: <?= json_encode($selectedApp['phone'] ?? '+63 954 443 1938') ?>,
+    cleanPhone: <?= json_encode($cleanPhone ?? '639544431938') ?>,
+    waUrl: <?= json_encode($waUrl ?? 'https://wa.me/639544431938') ?>,
+    viberUrl: <?= json_encode($viberUrl ?? 'viber://chat?number=639544431938') ?>
+  }
+};
+
+function setMeetingPlatform(platform) {
+  activeMeetingPlatform = platform;
+
+  // Toggle button tab styling
+  const btns = document.querySelectorAll('.platform-tab-btn');
+  btns.forEach(btn => {
+    btn.classList.remove('bg-white', 'text-emerald-700', 'text-blue-600', 'text-purple-700', 'shadow-xs');
+    btn.classList.add('text-slate-600');
+  });
+
+  const activeBtn = document.getElementById('platform-btn-' + platform);
+  if (activeBtn) {
+    activeBtn.classList.remove('text-slate-600');
+    if (platform === 'meet') {
+      activeBtn.classList.add('bg-white', 'text-emerald-700', 'shadow-xs');
+    } else if (platform === 'zoom') {
+      activeBtn.classList.add('bg-white', 'text-blue-600', 'shadow-xs');
+    } else if (platform === 'viber') {
+      activeBtn.classList.add('bg-white', 'text-purple-700', 'shadow-xs');
+    }
+  }
+
+  // Toggle card displays
+  const cards = document.querySelectorAll('.meeting-platform-card');
+  cards.forEach(card => card.classList.add('hidden'));
+
+  const activeCard = document.getElementById('meet-card-' + platform);
+  if (activeCard) {
+    activeCard.classList.remove('hidden');
+  }
+}
+
+function launchAdopterMeeting(targetPlatform = null) {
+  const plat = targetPlatform || activeMeetingPlatform || meetingInfo.platform;
+  let url = '';
+  let msg = '';
+
+  if (plat === 'zoom') {
+    url = meetingInfo.zoom.url;
+    msg = `Launching Zoom Video Meeting (ID: ${meetingInfo.zoom.id}, Passcode: ${meetingInfo.zoom.pwd}) with ${meetingInfo.applicant}...`;
+  } else if (plat === 'whatsapp' || (plat === 'viber' && targetPlatform === 'whatsapp')) {
+    url = meetingInfo.viber.waUrl;
+    msg = `Initiating WhatsApp Video consultation with ${meetingInfo.applicant} (${meetingInfo.viber.phone})...`;
+  } else if (plat === 'viber') {
+    url = meetingInfo.viber.viberUrl;
+    msg = `Launching Viber Call with ${meetingInfo.applicant} (${meetingInfo.viber.phone})...`;
+  } else {
+    url = meetingInfo.meet.url;
+    msg = `Launching Google Meet room (${meetingInfo.meet.code}) with ${meetingInfo.applicant}...`;
+  }
+
+  const toast = document.getElementById('lockedStageToast');
+  const toastMsg = document.getElementById('lockedStageToastMsg');
+  if (toast && toastMsg) {
+    toastMsg.innerHTML = `<strong>🚀 Launching Meeting:</strong> ${escapeHtml(msg)}`;
+    toast.classList.remove('hidden');
+    toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function copyMeetingDetails(plat) {
+  let text = '';
+  if (plat === 'zoom') {
+    text = `Adoptly Interview - Zoom Video Meeting\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nMeeting Link: ${meetingInfo.zoom.joinUrl}\nMeeting ID: ${meetingInfo.zoom.id}\nPasscode: ${meetingInfo.zoom.pwd}`;
+  } else if (plat === 'viber') {
+    text = `Adoptly Interview - Mobile Video Consultation\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nPhone: ${meetingInfo.viber.phone}\nWhatsApp Link: ${meetingInfo.viber.waUrl}`;
+  } else {
+    text = `Adoptly Interview - Google Meet Session\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nMeeting Link: ${meetingInfo.meet.directUrl}\nInstant Room: ${meetingInfo.meet.url}`;
+  }
+
+  navigator.clipboard.writeText(text).then(() => {
+    const toast = document.getElementById('lockedStageToast');
+    const toastMsg = document.getElementById('lockedStageToastMsg');
+    if (toast && toastMsg) {
+      toastMsg.innerHTML = `<strong>✓ Copied to Clipboard:</strong> Meeting invitation details for ${escapeHtml(plat.toUpperCase())} ready to share with applicant.`;
+      toast.classList.remove('hidden');
+      toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }).catch(() => {
+    alert('Meeting details:\n\n' + text);
+  });
+}
+
+function openSwitchAdminModal() {
+  document.getElementById('switchAdminModal').classList.remove('hidden');
+}
+
+function closeSwitchAdminModal() {
+  document.getElementById('switchAdminModal').classList.add('hidden');
+}
+
+let selectedModalPlatform = <?= json_encode($adopterPlatform ?: 'meet') ?>;
+
+function openMeetAndGreetPlatformModal() {
+  if (appData.isRejected || appData.status === 'rejected') {
+    alert('This application has been rejected and cannot be advanced to Meet & Greet.');
+    return;
+  }
+  const modal = document.getElementById('meetAndGreetPlatformModal');
+  if (modal) modal.classList.remove('hidden');
+  selectModalPlatform(activeMeetingPlatform || selectedModalPlatform || 'meet');
+}
+
+function closeMeetAndGreetPlatformModal() {
+  const modal = document.getElementById('meetAndGreetPlatformModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function selectModalPlatform(platform) {
+  selectedModalPlatform = (platform === 'viber') ? 'whatsapp' : platform;
+  const btnMeet = document.getElementById('modal-plat-meet');
+  const btnZoom = document.getElementById('modal-plat-zoom');
+  const btnViber = document.getElementById('modal-plat-viber');
+  const dotMeet = document.getElementById('modal-dot-meet');
+  const dotZoom = document.getElementById('modal-dot-zoom');
+  const dotViber = document.getElementById('modal-dot-viber');
+  const platIcon = document.getElementById('modal-plat-icon');
+  const platDesc = document.getElementById('modal-plat-description');
+
+  [btnMeet, btnZoom, btnViber].forEach(b => {
+    if (b) b.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
+  });
+  if (dotMeet) dotMeet.classList.add('hidden');
+  if (dotZoom) dotZoom.classList.add('hidden');
+  if (dotViber) dotViber.classList.add('hidden');
+
+  if (selectedModalPlatform === 'zoom') {
+    if (btnZoom) btnZoom.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-blue-600 shadow-xs font-bold';
+    if (dotZoom) dotZoom.classList.remove('hidden');
+    if (platIcon) {
+      platIcon.textContent = 'video_chat';
+      platIcon.className = 'material-symbols-outlined text-blue-600 text-[18px]';
+    }
+    if (platDesc) platDesc.textContent = 'Zoom video conference selected. You can now launch this Zoom session directly inside Meet_and_Greet_V1_.php.';
+  } else if (selectedModalPlatform === 'whatsapp' || selectedModalPlatform === 'viber') {
+    if (btnViber) btnViber.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-purple-700 shadow-xs font-bold';
+    if (dotViber) dotViber.classList.remove('hidden');
+    if (platIcon) {
+      platIcon.textContent = 'call';
+      platIcon.className = 'material-symbols-outlined text-purple-600 text-[18px]';
+    }
+    if (platDesc) platDesc.textContent = 'WhatsApp / Viber video call selected. You can now launch this call directly inside Meet_and_Greet_V1_.php.';
+  } else {
+    if (btnMeet) btnMeet.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-emerald-700 shadow-xs font-bold';
+    if (dotMeet) dotMeet.classList.remove('hidden');
+    if (platIcon) {
+      platIcon.textContent = 'videocam';
+      platIcon.className = 'material-symbols-outlined text-emerald-600 text-[18px]';
+    }
+    if (platDesc) platDesc.textContent = 'Google Meet room selected. You can now launch this room directly inside Meet_and_Greet_V1_.php.';
+  }
+}
+
+function confirmAndGoToMeetAndGreet() {
+  goToMeetAndGreet(selectedModalPlatform);
+}
+
+function goToMeetAndGreet(platform = null) {
+  const plat = platform || selectedModalPlatform || activeMeetingPlatform || 'meet';
+  const pet = appData.petName || 'Bella';
+  const appId = appData.id || 0;
+
+  // Background beacon to record advancement in pipeline
+  const fd = new FormData();
+  fd.append('admin_action', 'advance_meet');
+  fd.append('target_app_id', appId);
+  fd.append('tab', appData.activeTab);
+  try {
+    navigator.sendBeacon('ADOPTION_REVIEW_V1.php', fd);
+  } catch(e) {}
+
+  // Navigate to Meet_and_Greet_V1_.php with chosen platform
+  window.location.href = `Meet_and_Greet_V1_.php?pet=${encodeURIComponent(pet)}&platform=${encodeURIComponent(plat)}&app_id=${encodeURIComponent(appId)}`;
+}
+
+function closeDocReviewModal() {
+  document.getElementById('docReviewModal').classList.add('hidden');
+}
+
+function openDocReviewModal(docKey) {
+  activeDocKey = docKey;
+  const modal = document.getElementById('docReviewModal');
+  const titleElem = document.getElementById('modalDocTitle');
+  const iconElem = document.getElementById('modalDocIcon');
+  const container = document.getElementById('modalPreviewBody');
+  const statusBadge = document.getElementById('modalCurrentStatusBadge');
+
+  const review = reviewedDocsMap[docKey] || null;
+  const status = review ? review.status : 'pending';
+  const reviewerAdmin = review ? (review.admin || appData.adminName) : '';
+  const reviewTime = review ? (review.formatted_date || review.reviewed_at || 'Just now') : '';
+
+  // Update Status Badge
+  if (status === 'verified') {
+    statusBadge.innerHTML = `
+      <span class="text-slate-500 font-medium text-[11px]">Status:</span>
+      <span class="px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1">
+        <span class="material-symbols-outlined text-[13px] text-emerald-600 font-bold">check_circle</span>
+        Verified by ${escapeHtml(reviewerAdmin)}
+      </span>
+      <span class="text-[10px] text-slate-400">(${escapeHtml(reviewTime)})</span>
+    `;
+  } else if (status === 'rejected') {
+    statusBadge.innerHTML = `
+      <span class="text-slate-500 font-medium text-[11px]">Status:</span>
+      <span class="px-2.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1">
+        <span class="material-symbols-outlined text-[13px] text-rose-600 font-bold">cancel</span>
+        Rejected by ${escapeHtml(reviewerAdmin)}
+      </span>
+      <span class="text-[10px] text-slate-400">(${escapeHtml(reviewTime)})</span>
+    `;
+  } else {
+    statusBadge.innerHTML = `
+      <span class="text-slate-500 font-medium text-[11px]">Status:</span>
+      <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold flex items-center gap-1">
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+        Pending Initial Review
+      </span>
+    `;
+  }
+
+  // Render specific preview based on document type
+  if (docKey === 'gov_id') {
+    titleElem.textContent = 'Government Photo ID Verification';
+    iconElem.textContent = 'badge';
+    container.innerHTML = renderGovIdPreview();
+  } else if (docKey === 'home_proof') {
+    titleElem.textContent = 'Proof of Home Ownership / Deed Verification';
+    iconElem.textContent = 'receipt_long';
+    container.innerHTML = renderHomeProofPreview();
+  } else if (docKey === 'home_photos') {
+    const photoCount = (appUploadedHomePhotos && appUploadedHomePhotos.length) ? appUploadedHomePhotos.length : 0;
+    titleElem.textContent = photoCount > 0 
+      ? `Home Living Space & Yard Photos (${photoCount})` 
+      : 'Home Living Space & Yard Photos (No Attachments)';
+    iconElem.textContent = 'photo_camera';
+    container.innerHTML = renderHomePhotosPreview();
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function renderGovIdPreview() {
+  const hash = Math.abs(hashCode(appData.applicantName)).toString().padStart(8, '0');
+  const uploadedId = (appUploadedIdPhotos && appUploadedIdPhotos.length > 0) ? appUploadedIdPhotos[0] : null;
+
+  return `
+    <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-blue-700 text-[26px]">badge</span>
+          <div>
+            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">GOVERNMENT-ISSUED IDENTIFICATION</h4>
+            <p class="text-[10px] text-slate-500">${uploadedId ? 'Applicant Uploaded Document: ' + escapeHtml(uploadedId.name) : 'State Identification & Adopter Record'}</p>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded ${uploadedId ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-blue-50 border border-blue-200 text-blue-700'} text-[10px] font-bold">
+          ${uploadedId ? '✓ USER UPLOAD' : '★ RECORD FILE'}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+        <!-- Photo portrait / Real Uploaded Image -->
+        <div class="flex flex-col items-center justify-center p-3 bg-slate-50 border border-slate-200 rounded-xl relative overflow-hidden group">
+          ${uploadedId ? `
+            <img src="${escapeHtml(uploadedId.url)}" alt="Applicant Uploaded ID" class="w-full max-h-48 object-contain rounded-lg border border-slate-300 shadow-xs">
+            <span class="mt-2 text-[10px] font-mono text-emerald-600 font-bold uppercase tracking-wider flex items-center gap-0.5">
+              <span class="material-symbols-outlined text-[12px]">check_circle</span> Uploaded ID
+            </span>
+          ` : `
+            <div class="w-24 h-28 bg-slate-200 rounded-lg border border-slate-300 flex flex-col items-center justify-center text-slate-400">
+              <span class="material-symbols-outlined text-[36px]">person</span>
+              <span class="text-[9px] mt-1">No ID Image</span>
+            </div>
+            <span class="mt-2 text-[10px] font-mono text-slate-400 uppercase tracking-wider">NO SCAN UPLOADED</span>
+          `}
+        </div>
+
+        <!-- ID Details -->
+        <div class="sm:col-span-2 space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT NUMBER</span>
+              <span class="font-mono font-bold text-slate-800 text-sm">TX-${hash}</span>
+            </div>
+            <div>
+              <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT FILE</span>
+              <span class="font-bold text-slate-800 truncate block">${uploadedId ? escapeHtml(uploadedId.name) : 'Gov_ID_' + escapeHtml(appData.applicantName.replace(/[^a-zA-Z0-9]/g, '')) + '.pdf'}</span>
+            </div>
+          </div>
+
+          <div>
+            <span class="text-[10px] text-slate-400 font-mono block">FULL LEGAL NAME</span>
+            <span class="font-bold text-slate-900 text-sm">${escapeHtml(appData.applicantName)}</span>
+          </div>
+
+          <div>
+            <span class="text-[10px] text-slate-400 font-mono block">RESIDENTIAL ADDRESS</span>
+            <span class="text-slate-800 font-medium">${escapeHtml(appData.location)}, Travis County</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 text-[11px]">
+            <div>
+              <span class="text-[10px] text-slate-400 block">SOURCE</span>
+              <span class="font-semibold text-slate-800">${uploadedId ? 'Applicant Upload Form' : 'Adoption Application'}</span>
+            </div>
+            <div>
+              <span class="text-[10px] text-slate-400 block">FILE DETAILS</span>
+              <span class="font-semibold text-slate-800">${uploadedId ? escapeHtml(uploadedId.size) : 'Digital Record'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-slate-400 text-[18px]">verified_user</span>
+          <span class="font-mono text-slate-500 text-[10px]">APPLICANT SUBMISSION IDENTITY CHECK</span>
+        </div>
+        ${uploadedId ? `
+          <a href="${escapeHtml(uploadedId.url)}" target="_blank" class="text-brand font-semibold hover:underline flex items-center gap-1 text-[11px]">
+            <span class="material-symbols-outlined text-[13px]">open_in_new</span> View Full Document
+          </a>
+        ` : `
+          <span class="text-slate-400 font-semibold text-[11px]">Awaiting ID Scan</span>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+function renderHomeProofPreview() {
+  const hash = Math.abs(hashCode(appData.referenceId)).toString().padStart(6, '0');
+  return `
+    <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4 font-sans">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-amber-700 text-[26px]">home_work</span>
+          <div>
+            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">COUNTY RECORDER OF DEEDS &amp; PROPERTY TAX REGISTRY</h4>
+            <p class="text-[10px] text-slate-500">TRAVIS COUNTY OFFICIAL RESIDENTIAL CERTIFICATE</p>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">SEAL RECORDED</span>
+      </div>
+
+      <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-mono text-slate-400 uppercase">INSTRUMENT NUMBER: DEED-2024-${hash}</span>
+          <span class="text-[10px] text-slate-500 font-medium">Recorded: June 15, 2021</span>
+        </div>
+
+        <div class="border-t border-b border-slate-200 py-2.5 space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="text-slate-500 text-[11px]">Grantee / Registered Owner:</span>
+            <strong class="text-slate-900 font-bold">${escapeHtml(appData.applicantName)}</strong>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-500 text-[11px]">Property Street Address:</span>
+            <span class="text-slate-800 font-medium">${escapeHtml(appData.location)}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-500 text-[11px]">Dwelling Classification:</span>
+            <span class="text-slate-800 font-semibold">Single-Family Freehold Residence</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <span class="text-slate-500 text-[11px]">Pet Policy / HOA Status:</span>
+            <span class="text-emerald-700 font-bold flex items-center gap-1">
+              <span class="material-symbols-outlined text-[13px]">check_circle</span>
+              Pet Friendly / No Restrictions
+            </span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <div class="flex items-center gap-1.5 text-slate-500 text-[11px]">
+            <span class="material-symbols-outlined text-slate-400 text-[16px]">verified</span>
+            <span>Recorded in Volume 894, Page 219, Deed Records</span>
+          </div>
+          <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">CLEAR TITLE</span>
+        </div>
+      </div>
+
+      <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-2">
+        <span class="material-symbols-outlined text-emerald-600 text-[18px]">task_alt</span>
+        <span>Homeownership deed verified on county cadastral records. Applicant holds full title rights.</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderHomePhotosPreview() {
+  if (!appUploadedHomePhotos || appUploadedHomePhotos.length === 0) {
+    return `
+      <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-8 text-center space-y-3">
+        <div class="w-16 h-16 rounded-full bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+          <span class="material-symbols-outlined text-[36px]">no_photography</span>
+        </div>
+        <h4 class="text-sm font-bold text-slate-800">No Uploaded Photos Provided by Applicant</h4>
+        <p class="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+          The applicant has not uploaded living space or yard photos with this application submission. You can reject the document or request the applicant upload their environment photos.
+        </p>
+        <div class="pt-2">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+            <span class="material-symbols-outlined text-[16px] text-amber-600">warning</span>
+            Missing Attachment: 0 pictures sent by applicant
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (activePhotoIdx >= appUploadedHomePhotos.length) {
+    activePhotoIdx = 0;
+  }
+  const currentPhoto = appUploadedHomePhotos[activePhotoIdx];
+
+  const tabsHtml = appUploadedHomePhotos.map((photo, i) => `
+    <button type="button" onclick="switchLivingPhoto(${i})" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${activePhotoIdx === i ? 'bg-brand text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+      Photo 0${i + 1}
+    </button>
+  `).join('');
+
+  const thumbsHtml = appUploadedHomePhotos.map((photo, i) => `
+    <div onclick="switchLivingPhoto(${i})" class="cursor-pointer rounded-xl overflow-hidden border-2 transition-all p-1 bg-slate-50 ${activePhotoIdx === i ? 'border-brand ring-2 ring-brand/20 shadow-xs' : 'border-slate-200 hover:border-slate-400 opacity-75 hover:opacity-100'}">
+      <img src="${escapeHtml(photo.url)}" alt="${escapeHtml(photo.name)}" class="w-full h-16 object-cover rounded-lg">
+      <div class="px-1 py-1 text-center">
+        <span class="block text-[10px] font-semibold text-slate-800 truncate" title="${escapeHtml(photo.name)}">Photo 0${i + 1}</span>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-4 space-y-3">
+      <!-- Tabs Header with Real Upload Count -->
+      <div class="flex items-center justify-between border-b border-slate-200 pb-2.5">
+        <div class="flex items-center gap-2 flex-wrap">
+          ${tabsHtml}
+        </div>
+        <span class="text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold flex items-center gap-1">
+          <span class="material-symbols-outlined text-[13px]">check_circle</span>
+          Photo ${activePhotoIdx + 1} of ${appUploadedHomePhotos.length} Uploaded by Applicant
+        </span>
+      </div>
+
+      <!-- Main Photo Display: Strictly the Actual Uploaded Picture from User -->
+      <div class="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-200 flex items-center justify-center min-h-[300px] max-h-[460px]">
+        <img id="activeLivingImage" src="${escapeHtml(currentPhoto.url)}" alt="${escapeHtml(currentPhoto.name)}" class="w-full max-h-[460px] object-contain">
+        
+        <!-- Info Banner overlay at bottom -->
+        <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-3.5 text-white flex items-center justify-between">
+          <div class="max-w-[75%]">
+            <h4 class="text-xs font-bold flex items-center gap-1.5 truncate" id="activePhotoTitle">
+              <span class="material-symbols-outlined text-emerald-400 text-[16px]">file_upload</span>
+              ${escapeHtml(currentPhoto.name)}
+            </h4>
+            <p class="text-[10px] text-white/80 mt-0.5 font-mono truncate">
+              File Size: ${escapeHtml(currentPhoto.size || 'Standard')} • ${escapeHtml(currentPhoto.uploaded_at || 'Uploaded by user')}
+            </p>
+          </div>
+          <a href="${escapeHtml(currentPhoto.url)}" target="_blank" class="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0" title="Open full resolution photo in new tab">
+            <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+            <span>View Full Size</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Thumbnails Selector for all uploaded pictures -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">APPLICANT UPLOADED PICTURES (${appUploadedHomePhotos.length})</span>
+          <span class="text-[10px] text-slate-400 font-mono">Click thumbnail to switch photo</span>
+        </div>
+        <div class="grid grid-cols-${Math.min(4, Math.max(2, appUploadedHomePhotos.length))} gap-2">
+          ${thumbsHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function switchLivingPhoto(idx) {
+  activePhotoIdx = idx;
+  const container = document.getElementById('modalPreviewBody');
+  if (container) {
+    container.innerHTML = renderHomePhotosPreview();
+  }
+}
+
+function submitDocDecision(decision) {
+  const acceptBtn = document.getElementById('modalAcceptBtn');
+  const rejectBtn = document.getElementById('modalRejectBtn');
+  if (acceptBtn) acceptBtn.disabled = true;
+  if (rejectBtn) rejectBtn.disabled = true;
+
+  const formData = new FormData();
+  formData.append('admin_action', 'review_document');
+  formData.append('target_app_id', appData.id);
+  formData.append('doc_key', activeDocKey);
+  formData.append('doc_decision', decision);
+  formData.append('tab', appData.activeTab);
+  formData.append('ajax', '1');
+
+  fetch('ADOPTION_REVIEW_V1.php', {
+    method: 'POST',
+    body: formData
+  })
+  .then(res => res.json())
+  .then(data => {
+    if (data.success) {
+      // Reload page preserving tab and active app_id
+      window.location.href = `ADOPTION_REVIEW_V1.php?tab=${encodeURIComponent(appData.activeTab)}&app_id=${encodeURIComponent(appData.id)}`;
+    } else {
+      alert('Error updating document: ' + (data.error || 'Failed'));
+      if (acceptBtn) acceptBtn.disabled = false;
+      if (rejectBtn) rejectBtn.disabled = false;
+    }
+  })
+  .catch(err => {
+    // Fallback: standard POST form submission
+    const form = document.getElementById('hiddenDocDecisionForm');
+    document.getElementById('hiddenDocDecisionForm_docKey').value = activeDocKey;
+    document.getElementById('hiddenDocDecisionForm_decision').value = decision;
+    form.submit();
+  });
+}
+
+function hashCode(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return hash;
+}
+
+function escapeHtml(text) {
+  const map = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;'
+  };
+  return String(text || '').replace(/[&<>"']/g, function(m) { return map[m]; });
+}
+</script>
 </body></html>

@@ -106,9 +106,6 @@ const footerHTML = `
               <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
             </a>
           </div>
-          <div class="pt-1">
-            <a class="text-xs text-gray-300 hover:text-[#E05A4F] transition" href="mailto:support@adoptly.org">Contact Adoptly Support</a>
-          </div>
         </div>
         <div class="hidden md:block md:col-span-1"></div>
         <div class="md:col-span-2 space-y-3">
@@ -148,31 +145,145 @@ const footerHTML = `
   </footer>
 `;
 
+let adoptlyActiveAdoption = null;
+let adoptlySessionLoaded = false;
+
+function showActiveAdoptionModal(info) {
+  const existing = document.getElementById("adoptly-active-adoption-modal");
+  if (existing) existing.remove();
+
+  const petName = info && info.petName ? info.petName : "";
+  const statusLabel = info && info.statusLabel ? info.statusLabel : "Under Review";
+  const refId = info && info.referenceId ? info.referenceId : "";
+  const dashboardHref = appPath((info && info.dashboardUrl) ? info.dashboardUrl : "Dashboard_userProfile.php");
+
+  const overlay = document.createElement("div");
+  overlay.id = "adoptly-active-adoption-modal";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-labelledby", "adoptly-modal-title");
+  overlay.style.cssText = [
+    "position:fixed",
+    "inset:0",
+    "z-index:99999",
+    "display:flex",
+    "align-items:center",
+    "justify-content:center",
+    "padding:20px",
+    "background:rgba(17,24,39,0.58)",
+    "backdrop-filter:blur(4px)",
+    "font-family:'Poppins',system-ui,-apple-system,sans-serif"
+  ].join(";");
+
+  const summaryBits = [];
+  if (petName) summaryBits.push(`Pet: <strong>${escapeHTML(petName)}</strong>`);
+  if (refId) summaryBits.push(`Ref: <strong>${escapeHTML(refId)}</strong>`);
+  summaryBits.push(`Status: <strong style="color:#E05A4F;">${escapeHTML(statusLabel)}</strong>`);
+
+  overlay.innerHTML = `
+    <div style="width:100%;max-width:440px;background:#FFFFFF;border:1px solid #EAE5E3;border-radius:24px;padding:30px 28px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:center;position:relative;color:#1F1F1F;">
+      <div style="width:58px;height:58px;margin:0 auto 14px;border-radius:9999px;background:#FFE1DD;color:#E05A4F;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 2px 6px rgba(224,90,79,0.12);">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
+          <circle cx="5.5" cy="8.5" r="2.1"></circle>
+          <circle cx="18.5" cy="8.5" r="2.1"></circle>
+          <circle cx="9.5" cy="4.8" r="2.1"></circle>
+          <circle cx="14.5" cy="4.8" r="2.1"></circle>
+          <path d="M5.8 14.2c0-3.3 2.8-5.7 6.2-5.7s6.2 2.4 6.2 5.7c0 2.4-1.9 4.3-6.2 4.3s-6.2-1.9-6.2-4.3z"></path>
+        </svg>
+      </div>
+      <span style="display:inline-block;padding:4px 12px;border-radius:9999px;background:#FDF2F0;color:#E05A4F;border:1px solid #F6D2CF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Active Adoption In Progress</span>
+      <h3 id="adoptly-modal-title" style="margin:0 0 8px;font-size:21px;font-weight:800;line-height:1.25;color:#1F1F1F;">You Already Made an Adoption</h3>
+      <p style="margin:0 0 16px;font-size:13px;line-height:1.65;color:#4B5563;">
+        ${petName
+          ? `You already submitted an adoption application for <strong style="color:#1F1F1F;">${escapeHTML(petName)}</strong>. While your current form is still under process, you cannot start another adoption until it has been accepted or rejected.`
+          : "You already have an adoption application currently under review. You cannot submit another adoption form until your current application has been accepted or rejected."}
+      </p>
+      <div style="background:#FDF6F5;border:1px solid #F6D2CF;border-radius:14px;padding:10px 14px;font-size:12px;color:#374151;line-height:1.6;margin-bottom:20px;">
+        ${summaryBits.join(" &bull; ")}
+      </div>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+        <a href="${dashboardHref}" style="flex:1;min-width:165px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:9999px;background:#E05A4F;color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;box-shadow:0 6px 16px rgba(224,90,79,0.28);">View My Application &rarr;</a>
+        <button type="button" id="adoptly-modal-close" style="padding:11px 20px;border-radius:9999px;background:#FFFFFF;color:#374151;border:1px solid #D1D5DB;font-size:13px;font-weight:600;cursor:pointer;">Close</button>
+      </div>
+    </div>
+  `;
+
+  const closeModal = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKeyDown);
+  };
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") closeModal();
+  };
+
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay || (e.target instanceof Element && e.target.closest("#adoptly-modal-close"))) {
+      closeModal();
+    }
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.body.appendChild(overlay);
+}
+
+window.showAdoptlyActiveAdoptionModal = showActiveAdoptionModal;
+
+const adoptlySessionPromise = fetch(appPath("php/session_nav.php"), { credentials: "same-origin", cache: "no-store" })
+  .then((response) => {
+    if (!response.ok) throw new Error("Could not load sign-in status for the shared navigation.");
+    return response.json();
+  })
+  .then((account) => {
+    adoptlyActiveAdoption = account && account.hasActiveAdoption ? account.activeAdoption : null;
+    adoptlySessionLoaded = true;
+    return account;
+  })
+  .catch((error) => {
+    console.error(error);
+    adoptlyActiveAdoption = null;
+    adoptlySessionLoaded = true;
+    return { loggedIn: false, hasActiveAdoption: false, activeAdoption: null };
+  });
+
+// Prevent navigating to the adoption application form if user already has an active unresolved application
+document.addEventListener("click", (event) => {
+  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!link) return;
+  const rawHref = link.getAttribute("href") || "";
+  if (!/(?:Adoption_process_form|Adoption_application_form)\.php/i.test(rawHref)) return;
+
+  if (adoptlySessionLoaded) {
+    if (adoptlyActiveAdoption) {
+      event.preventDefault();
+      event.stopPropagation();
+      showActiveAdoptionModal(adoptlyActiveAdoption);
+    }
+  } else {
+    event.preventDefault();
+    event.stopPropagation();
+    adoptlySessionPromise.then(() => {
+      if (adoptlyActiveAdoption) {
+        showActiveAdoptionModal(adoptlyActiveAdoption);
+      } else {
+        window.location.href = link.href;
+      }
+    });
+  }
+}, true);
+
 // Inject the components into the DOM when the page loads
 document.addEventListener("DOMContentLoaded", () => {
   const headerPlaceholder = document.getElementById("navbar-placeholder");
   const footerPlaceholder = document.getElementById("footer-placeholder");
 
   if (headerPlaceholder) {
-    fetch(appPath("php/session_nav.php"), { credentials: "same-origin", cache: "no-store" })
-      .then((response) => {
-        if (!response.ok) throw new Error("Could not load sign-in status for the shared navigation.");
-        return response.json();
-      })
-      .then((account) => {
-        headerPlaceholder.dataset.loggedIn = account.loggedIn ? "true" : "false";
-        headerPlaceholder.dataset.userName = account.loggedIn ? account.name : "";
-        headerPlaceholder.dataset.userInitials = account.initials || "NA";
-        headerPlaceholder.dataset.userPhoto = account.photo || "";
-        headerPlaceholder.dataset.userRole = account.role || "New Adopter";
-        headerPlaceholder.innerHTML = navbarHTML(headerPlaceholder);
-      })
-      .catch((error) => {
-        console.error(error);
-        headerPlaceholder.dataset.loggedIn = "false";
-        headerPlaceholder.dataset.userName = "";
-        headerPlaceholder.innerHTML = navbarHTML(headerPlaceholder);
-      });
+    adoptlySessionPromise.then((account) => {
+      headerPlaceholder.dataset.loggedIn = account.loggedIn ? "true" : "false";
+      headerPlaceholder.dataset.userName = account.loggedIn ? account.name : "";
+      headerPlaceholder.dataset.userInitials = account.initials || "NA";
+      headerPlaceholder.dataset.userPhoto = account.photo || "";
+      headerPlaceholder.dataset.userRole = account.role || "New Adopter";
+      headerPlaceholder.innerHTML = navbarHTML(headerPlaceholder);
+    });
   }
 
   if (footerPlaceholder) {

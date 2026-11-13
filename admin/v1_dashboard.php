@@ -110,8 +110,8 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-[20px]">person</span>
 </div>
 <div class="flex flex-col text-left">
-<span class="text-xs font-semibold text-slate-900 leading-tight">Admin User</span>
-<span class="text-[11px] text-slate-400 leading-tight">Super Administrator</span>
+<span class="text-xs font-semibold text-slate-900 leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span>
+<span class="text-[11px] text-slate-400 leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
 </div>
 <span class="material-symbols-outlined text-slate-400 text-[18px]">arrow_drop_down</span>
 </div>
@@ -207,7 +207,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col">
 <span class="font-bold text-slate-900 text-[13px]">Marcus Vance</span>
 <span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
-  <img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/BROWSE%20PAGE/BELLA.jpg'"/>
+  <img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
   Target: <span class="font-medium text-slate-600">Bella (Cat #A8921)</span>
 </span>
 </div>
@@ -301,7 +301,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col">
 <span class="font-bold text-slate-900 text-[13px]">David &amp; Clara Lin</span>
 <span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
-  <img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/BROWSE%20PAGE/POLLY.jpg'"/>
+  <img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg'"/>
   Target: <span class="font-medium text-slate-600">Polly (Cat #A9011)</span>
 </span>
 </div>

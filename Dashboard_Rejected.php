@@ -7,9 +7,12 @@ require_once __DIR__ . '/database/db.php';
 
 // Restore user data from database if logged in
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+if ($loggedInUser === '') {
+    $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your application status.';
+    header('Location: php/log_in.php?msg=login_required');
+    exit;
 }
+db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
 $appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
@@ -433,7 +436,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <!-- Pet Info Row with Wireframe/Photo Placeholder -->
 <div class="flex items-center space-x-4">
 <div class="w-20 h-20 bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<img src="photos/images/pet/bella (3).jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/BELLA.jpg'"/>
+<img src="photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async"/>
 </div>
 <div class="space-y-1">
 <div class="flex items-center space-x-2">
@@ -502,7 +505,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3 hover:border-slate-300 transition">
 <div class="flex items-center space-x-3">
 <div class="w-12 h-12 bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<img src="photos/images/polly (2).jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/POLLY.jpg'"/>
+<img src="photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg" alt="Polly" class="w-full h-full object-cover" loading="lazy" decoding="async"/>
 </div>
 <div class="space-y-1">
 <div class="text-xs font-bold text-slate-900">Polly</div>
@@ -520,7 +523,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3 hover:border-slate-300 transition">
 <div class="flex items-center space-x-3">
 <div class="w-12 h-12 bg-slate-100 border border-slate-200 rounded-lg flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<img src="photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/BROWSE%20PAGE/BELLA.jpg'"/>
+<img src="photos/BROWSE PAGE/BAILEY.jpg" alt="Bailey" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
 </div>
 <div class="space-y-1">
 <div class="text-xs font-bold text-slate-900">Bailey</div>
