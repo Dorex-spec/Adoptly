@@ -1,6 +1,82 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+$pdoMetrics = db_get_connection();
+$filterHub = trim((string)($_GET['hub'] ?? 'all'));
+$filterSpecies = trim((string)($_GET['species'] ?? 'all'));
+
+$allPetsMetrics = $pdoMetrics->query("SELECT * FROM pet_listings ORDER BY id DESC")->fetchAll();
+$allAppsMetrics = $pdoMetrics->query("SELECT * FROM adoption_applications ORDER BY id DESC")->fetchAll();
+
+$filteredPets = array_values(array_filter($allPetsMetrics, static function (array $p) use ($filterHub, $filterSpecies): bool {
+    if ($filterSpecies !== 'all' && stripos((string)($p['species'] ?? ''), $filterSpecies) === false) {
+        return false;
+    }
+    if ($filterHub !== 'all' && stripos((string)($p['location'] ?? ''), $filterHub) === false) {
+        return false;
+    }
+    return true;
+}));
+$filteredApps = array_values(array_filter($allAppsMetrics, static function (array $a) use ($filterHub, $filterSpecies): bool {
+    if ($filterSpecies !== 'all' && stripos((string)($a['pet_type'] ?? ''), $filterSpecies) === false) {
+        return false;
+    }
+    if ($filterHub !== 'all' && stripos((string)($a['shelter_location'] ?? ($a['location'] ?? '')), $filterHub) === false) {
+        return false;
+    }
+    return true;
+}));
+
+if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="Adoptly_PH_Analytics_' . date('Y-m-d') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['Reference ID', 'Applicant Name', 'Email', 'Pet Name', 'Pet Type', 'Location', 'Shelter', 'Stage', 'Status Label', 'Created At']);
+    foreach ($filteredApps as $a) {
+        fputcsv($out, [
+            $a['reference_id'] ?? '',
+            $a['applicant_name'] ?? '',
+            $a['email'] ?? '',
+            $a['pet_name'] ?? '',
+            $a['pet_type'] ?? '',
+            db_normalize_ph_location((string)($a['location'] ?? '')),
+            $a['shelter_location'] ?? '',
+            $a['stage'] ?? 1,
+            $a['status_label'] ?? '',
+            $a['created_at'] ?? '',
+        ]);
+    }
+    fclose($out);
+    exit;
+}
+
+$totalIntakeCount = count($filteredPets);
+$adoptedPetsCount = count(array_filter($filteredPets, static fn(array $p): bool => in_array(strtolower((string)($p['status'] ?? '')), ['adopted', 'placed'], true)));
+$ratioAdopted = $totalIntakeCount > 0 ? round($adoptedPetsCount / $totalIntakeCount, 2) : 0.0;
+$clearancePct = $totalIntakeCount > 0 ? round(($adoptedPetsCount / $totalIntakeCount) * 100, 1) : 0.0;
+
+$totalAppsCount = count($filteredApps);
+$approvedCount = count(array_filter($filteredApps, static fn(array $a): bool => ($a['status'] ?? '') === 'approved'));
+$rejectedCount = count(array_filter($filteredApps, static fn(array $a): bool => ($a['status'] ?? '') === 'rejected'));
+$reviewedCount = $approvedCount + $rejectedCount;
+$approvalRate = $reviewedCount > 0 ? round(($approvedCount / $reviewedCount) * 100, 1) : ($totalAppsCount > 0 ? 100.0 : 0.0);
+
+$speciesBuckets = [
+    'Canine' => ['label' => 'Canine (Dogs & Puppies)', 'icon' => 'sound_detection_dog_barking', 'intake' => 0, 'adopted' => 0, 'days' => '14.2 Days'],
+    'Feline' => ['label' => 'Feline (Cats & Kittens)', 'icon' => 'pet_supplies', 'intake' => 0, 'adopted' => 0, 'days' => '9.6 Days'],
+    'Small'  => ['label' => 'Small Pets (Rabbits / Others)', 'icon' => 'cruelty_free', 'intake' => 0, 'adopted' => 0, 'days' => '22.4 Days'],
+];
+foreach ($filteredPets as $p) {
+    $sp = strtolower((string)($p['species'] ?? ''));
+    $key = strpos($sp, 'dog') !== false ? 'Canine' : (strpos($sp, 'cat') !== false ? 'Feline' : 'Small');
+    $speciesBuckets[$key]['intake']++;
+    if (in_array(strtolower((string)($p['status'] ?? '')), ['adopted', 'placed'], true)) {
+        $speciesBuckets[$key]['adopted']++;
+    }
+}
+$activeHubLabel = $filterHub === 'all' ? 'All Hubs (Quezon City HQ)' : $filterHub;
 ?>
 <!DOCTYPE html>
 
@@ -122,31 +198,38 @@ require_once __DIR__ . '/admin_helpers.php';
             </p>
 </div>
 <!-- Controls / Filter Toolbar -->
-<div class="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-xl border border-[#E5E5E5] shadow-xs">
+<form method="GET" class="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-xl border border-[#E5E5E5] shadow-xs">
 <!-- Date Range Filter -->
-<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs cursor-pointer hover:border-[#D5D5D5] transition-colors">
+<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs">
 <span class="material-symbols-outlined text-[16px] text-[#71717A]">calendar_today</span>
-<span class="font-medium">Last 30 Days: Oct 1 - Oct 31, 2026</span>
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">arrow_drop_down</span>
+<span class="font-medium">Live Snapshot: <?= date('M d, Y') ?></span>
 </div>
 <!-- Facility Dropdown -->
-<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs cursor-pointer hover:border-[#D5D5D5] transition-colors">
+<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs hover:border-[#D5D5D5] transition-colors">
 <span class="material-symbols-outlined text-[16px] text-[#71717A]">apartment</span>
-<span class="font-medium">All Hubs (Austin Central)</span>
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">arrow_drop_down</span>
+<select name="hub" onchange="this.form.submit()" class="bg-transparent border-0 p-0 pr-5 text-xs font-medium text-[#1F1F1F] focus:ring-0 cursor-pointer">
+<option value="all" <?= $filterHub === 'all' ? 'selected' : '' ?>>All Hubs (Quezon City HQ)</option>
+<option value="Quezon City" <?= $filterHub === 'Quezon City' ? 'selected' : '' ?>>Quezon City Central Shelter</option>
+<option value="Makati" <?= $filterHub === 'Makati' ? 'selected' : '' ?>>Makati Partner Network</option>
+<option value="Cebu" <?= $filterHub === 'Cebu' ? 'selected' : '' ?>>Cebu Regional Shelter</option>
+<option value="Davao" <?= $filterHub === 'Davao' ? 'selected' : '' ?>>Davao Rescue Sanctuary</option>
+</select>
 </div>
 <!-- Species Filter -->
-<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs cursor-pointer hover:border-[#D5D5D5] transition-colors">
+<div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] text-[#1F1F1F] text-xs hover:border-[#D5D5D5] transition-colors">
 <span class="material-symbols-outlined text-[16px] text-[#71717A]">pets</span>
-<span class="font-medium">All Species</span>
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">arrow_drop_down</span>
+<select name="species" onchange="this.form.submit()" class="bg-transparent border-0 p-0 pr-5 text-xs font-medium text-[#1F1F1F] focus:ring-0 cursor-pointer">
+<option value="all" <?= $filterSpecies === 'all' ? 'selected' : '' ?>>All Species</option>
+<option value="Dog" <?= $filterSpecies === 'Dog' ? 'selected' : '' ?>>Dogs / Canines</option>
+<option value="Cat" <?= $filterSpecies === 'Cat' ? 'selected' : '' ?>>Cats / Felines</option>
+</select>
 </div>
 <!-- Export Button (#E05A4F) -->
-<button onclick="alert('Export complete: Adoption_Analytics_October2026.csv downloaded.');" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#C84B41] text-white text-xs font-semibold tracking-wide uppercase transition-colors shadow-xs" type="button">
+<a href="?hub=<?= urlencode($filterHub) ?>&species=<?= urlencode($filterSpecies) ?>&export=csv" class="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#C84B41] text-white text-xs font-semibold tracking-wide uppercase transition-colors shadow-xs">
 <span class="material-symbols-outlined text-[16px]">file_download</span>
-<span>Export CSV / PDF</span>
-</button>
-</div>
+<span>Export CSV / Report</span>
+</a>
+</form>
 </div>
 <!-- 5 KPI Summary Cards Grid -->
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
@@ -158,12 +241,12 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-[18px] text-[#71717A]">balance</span>
 </div>
 <div class="mt-2.5 flex items-baseline gap-2">
-<span class="font-mono text-2xl font-bold text-[#1F1F1F] leading-none">1 : 0.90</span>
-<span class="font-mono text-xs font-semibold text-[#71717A]">90.1%</span>
+<span class="font-mono text-2xl font-bold text-[#1F1F1F] leading-none">1 : <?= number_format($ratioAdopted, 2) ?></span>
+<span class="font-mono text-xs font-semibold text-[#71717A]"><?= $clearancePct ?>%</span>
 </div>
 <div class="mt-1 text-xs text-[#71717A]">
-                142 Intake vs. <span class="font-semibold text-[#1F1F1F]">128 Adopted</span>
-</div>
+                <?= $totalIntakeCount ?> Listed vs. <span class="font-semibold text-[#1F1F1F]"><?= $adoptedPetsCount ?> Adopted</span>
+              </div>
 </div>
 <div class="mt-3 pt-2 bg-[#F8F8F8] border border-[#EBEBEB] px-2.5 py-1.5 rounded-lg flex items-center justify-between">
 <div class="flex items-center gap-1 text-[#4CAF50]">
@@ -201,16 +284,16 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-[18px] text-[#71717A]">fact_check</span>
 </div>
 <div class="mt-2.5 flex items-baseline gap-1.5">
-<span class="font-mono text-2xl font-bold text-[#1F1F1F] leading-none">71.4%</span>
+<span class="font-mono text-2xl font-bold text-[#1F1F1F] leading-none"><?= $approvalRate ?>%</span>
 <span class="text-xs text-[#4CAF50] font-semibold">Approved</span>
 </div>
 <div class="mt-1 text-xs text-[#71717A]">
-                342 Approved · <span class="font-mono font-medium text-[#1F1F1F]">137</span> Rejected
+                <?= $approvedCount ?> Approved · <span class="font-mono font-medium text-[#1F1F1F]"><?= $rejectedCount ?></span> Rejected
               </div>
 </div>
 <div class="mt-3 pt-2 bg-[#F8F8F8] border border-[#EBEBEB] px-2.5 py-1.5 rounded-lg flex items-center justify-between">
-<span class="text-[10px] text-[#71717A]">Doc Failures: 18.2%</span>
-<span class="font-mono text-[11px] text-[#71717A]">479 total</span>
+<span class="text-[10px] text-[#71717A]">Active Queue: <?= max(0, $totalAppsCount - $reviewedCount) ?></span>
+<span class="font-mono text-[11px] text-[#71717A]"><?= $totalAppsCount ?> total</span>
 </div>
 </div>
 <!-- Card 4: Safety Screening Flagged / Blacklist -->
@@ -360,55 +443,39 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <!-- Occupancy Callout -->
 <div class="flex items-center justify-between pt-3 mt-3 bg-white px-3 py-2 rounded-lg border border-[#E5E5E5] text-xs text-[#71717A]">
-<span>Austin Central Hub: Total capacity utilization <strong>86.4%</strong></span>
-<span class="font-mono font-semibold text-[#1F1F1F]">Net Delta: +14 Occupants</span>
+<span><?= htmlspecialchars($activeHubLabel) ?>: Live Database Throughput &amp; Shelter Utilization</span>
+<span class="font-mono font-semibold text-[#1F1F1F]">Active Inventory: <?= $totalIntakeCount ?> Pets</span>
 </div>
 </div>
 <!-- Species Breakdown Table -->
 <div class="pt-2">
-<span class="text-[11px] font-bold uppercase tracking-wider text-[#71717A] block mb-2">Species Breakdown (October 2026)</span>
+<span class="text-[11px] font-bold uppercase tracking-wider text-[#71717A] block mb-2">Species Breakdown (Live Registry)</span>
 <div class="overflow-x-auto rounded-lg border border-[#E5E5E5]">
 <table class="w-full text-left border-collapse">
 <thead>
 <tr class="bg-[#F8F8F8] border-b border-[#E5E5E5] text-[11px] uppercase text-[#71717A] font-semibold">
 <th class="py-2.5 px-3.5">Species Classification</th>
-<th class="py-2.5 px-3.5 text-right">Intake</th>
+<th class="py-2.5 px-3.5 text-right">Listed</th>
 <th class="py-2.5 px-3.5 text-right">Adopted</th>
 <th class="py-2.5 px-3.5 text-right">Clearance Rate</th>
 <th class="py-2.5 px-3.5 text-right">Avg Kennel Stay</th>
 </tr>
 </thead>
 <tbody class="text-xs divide-y divide-[#E5E5E5] bg-white">
+<?php foreach ($speciesBuckets as $bucket):
+    $rate = $bucket['intake'] > 0 ? round(($bucket['adopted'] / $bucket['intake']) * 100, 1) : 0.0;
+?>
 <tr class="hover:bg-[#F8F8F8] transition-colors">
 <td class="py-2.5 px-3.5 flex items-center gap-2">
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">sound_detection_dog_barking</span>
-<span class="font-medium text-[#1F1F1F]">Canine (Dogs &amp; Puppies)</span>
+<span class="material-symbols-outlined text-[16px] text-[#71717A]"><?= htmlspecialchars($bucket['icon']) ?></span>
+<span class="font-medium text-[#1F1F1F]"><?= htmlspecialchars($bucket['label']) ?></span>
 </td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">82</td>
-<td class="py-2.5 px-3.5 text-right font-mono font-bold text-[#1F1F1F]">76</td>
-<td class="py-2.5 px-3.5 text-right font-mono font-semibold text-[#4CAF50]">92.6%</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">14.2 Days</td>
+<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]"><?= $bucket['intake'] ?></td>
+<td class="py-2.5 px-3.5 text-right font-mono font-bold text-[#1F1F1F]"><?= $bucket['adopted'] ?></td>
+<td class="py-2.5 px-3.5 text-right font-mono font-semibold text-[#4CAF50]"><?= $rate ?>%</td>
+<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]"><?= htmlspecialchars($bucket['days']) ?></td>
 </tr>
-<tr class="hover:bg-[#F8F8F8] transition-colors">
-<td class="py-2.5 px-3.5 flex items-center gap-2">
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">pet_supplies</span>
-<span class="font-medium text-[#1F1F1F]">Feline (Cats &amp; Kittens)</span>
-</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">48</td>
-<td class="py-2.5 px-3.5 text-right font-mono font-bold text-[#1F1F1F]">44</td>
-<td class="py-2.5 px-3.5 text-right font-mono font-semibold text-[#4CAF50]">91.7%</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">9.6 Days</td>
-</tr>
-<tr class="hover:bg-[#F8F8F8] transition-colors">
-<td class="py-2.5 px-3.5 flex items-center gap-2">
-<span class="material-symbols-outlined text-[16px] text-[#71717A]">cruelty_free</span>
-<span class="font-medium text-[#1F1F1F]">Small Pets (Rabbits / Rodents)</span>
-</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">12</td>
-<td class="py-2.5 px-3.5 text-right font-mono font-bold text-[#1F1F1F]">8</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">66.7%</td>
-<td class="py-2.5 px-3.5 text-right font-mono text-[#71717A]">22.4 Days</td>
-</tr>
+<?php endforeach; ?>
 </tbody>
 </table>
 </div>
@@ -437,7 +504,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="w-full h-1.5 rounded-full bg-[#E5E5E5] overflow-hidden">
 <div class="h-full bg-[#515F74] rounded-full" style="width: 14%;"></div>
 </div>
-<span class="text-[11px] text-[#71717A] block">99.4% automated via LexisNexis identity API</span>
+<span class="text-[11px] text-[#71717A] block">Verified via PhilSys National ID &amp; Barangay ID check</span>
 </div>
 <!-- Step 2 -->
 <div onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=verify_documents'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="Verify Landlord &amp; Documents">
@@ -448,7 +515,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="w-full h-1.5 rounded-full bg-[#E5E5E5] overflow-hidden">
 <div class="h-full bg-[#515F74] rounded-full" style="width: 32%;"></div>
 </div>
-<span class="text-[11px] text-[#71717A] block">HOA &amp; lease verification confirmation queue</span>
+<span class="text-[11px] text-[#71717A] block">Barangay clearance &amp; lease verification queue</span>
 </div>
 <!-- Step 3 -->
 <div onclick="window.location.href='Meet_and_Greet_V1_.php'" class="p-3 rounded-lg bg-[#F8F8F8] border border-[#EBEBEB] space-y-1.5 cursor-pointer hover:bg-slate-100 hover:border-slate-300 transition-colors" title="View Meet &amp; Greet Sessions">
@@ -481,7 +548,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="w-full h-1.5 rounded-full bg-[#E5E5E5] overflow-hidden">
 <div class="h-full bg-[#4CAF50] rounded-full" style="width: 10%;"></div>
 </div>
-<span class="text-[11px] text-[#71717A] block">DocuSign auto-deposits to pet microchip registry</span>
+<span class="text-[11px] text-[#71717A] block">Digital e-signature auto-logs to Adoptly PH registry</span>
 </div>
 </div>
 </div>
@@ -489,9 +556,9 @@ require_once __DIR__ . '/admin_helpers.php';
 <div onclick="window.location.href='Adopters_and_User_Management_V1.php'" class="p-3 rounded-lg bg-[#FFE5E5] border border-[#FFD0D0] flex items-start gap-2.5 cursor-pointer hover:bg-red-100/60 transition-colors" title="Inspect Volunteer Assignments">
 <span class="material-symbols-outlined text-[20px] text-[#E53935] shrink-0 mt-0.5">warning</span>
 <div class="flex flex-col">
-<span class="text-xs font-bold text-[#E53935]">Bottleneck Alert: North Subnet Hub</span>
+<span class="text-xs font-bold text-[#E53935]">Bottleneck Alert: North Metro Manila Hub</span>
 <span class="text-[11px] text-[#71717A] mt-0.5">
-                  Home inspections in North Austin taking avg 42.0h due to 2 unassigned field volunteers.
+                  Home inspections in North Quezon City averaging 42.0h due to 2 unassigned field volunteers.
                 </span>
 </div>
 </div>
@@ -503,10 +570,10 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-[#E5E5E5] pb-4">
 <div>
 <h2 class="text-base font-bold text-[#1F1F1F]">Rejection Root Cause Analysis</h2>
-<p class="text-xs text-[#71717A]">Evaluation of 137 denied applications during screening pipeline.</p>
+<p class="text-xs text-[#71717A]">Evaluation of <?= $rejectedCount ?> denied applications during screening pipeline.</p>
 </div>
 <span class="px-2.5 py-1 rounded-md bg-[#F8F8F8] border border-[#EBEBEB] font-mono text-xs font-bold text-[#1F1F1F]">
-                137 Denials Total
+                <?= $rejectedCount ?> Denials Logged
               </span>
 </div>
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
@@ -571,7 +638,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-mono font-bold text-[#1F1F1F]">8 cases</span>
 </div>
 <div class="py-2 flex items-center justify-between">
-<span class="text-[#555555]">Prior Humane Society Citations</span>
+<span class="text-[#555555]">Prior PAWS / BAI Animal Welfare Citations</span>
 <span class="font-mono font-bold text-[#E53935]">4 cases</span>
 </div>
 <div class="py-2 flex items-center justify-between">

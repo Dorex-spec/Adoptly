@@ -1,8 +1,12 @@
 <?php
 require_once __DIR__ . '/admin_helpers.php';
-$alertBadgeNum = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 5;
+if (function_exists('admin_require_login')) {
+    admin_require_login();
+}
+$alertBadgeNum = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
 $alertBadge = $alertBadgeNum > 0 ? (string)$alertBadgeNum : null;
 $currentAdminPage = basename($_SERVER['PHP_SELF'] ?? '');
+$currentAdminTab = (string)($_GET['tab'] ?? '');
 $adminNavigation = [
     'Main' => [
         ['v1_dashboard.php', 'Dashboard / Overview', 'grid_view', null],
@@ -61,7 +65,15 @@ $adminNavigation = [
         <div>
           <div class="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400"><?= htmlspecialchars($section, ENT_QUOTES, 'UTF-8') ?></div>
           <div class="space-y-0.5">
-            <?php foreach ($items as [$href, $label, $icon, $badge]): $active = $currentAdminPage === $href; ?>
+            <?php foreach ($items as [$href, $label, $icon, $badge]):
+              if ($href === 'ADOPTION_METRICS_V1_.php?tab=export') {
+                $active = ($currentAdminPage === 'ADOPTION_METRICS_V1_.php' && $currentAdminTab === 'export');
+              } elseif ($href === 'ADOPTION_METRICS_V1_.php') {
+                $active = ($currentAdminPage === 'ADOPTION_METRICS_V1_.php' && $currentAdminTab !== 'export');
+              } else {
+                $active = ($currentAdminPage === $href);
+              }
+            ?>
               <a
                 href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>"
                 class="<?= $active ? 'flex items-center gap-3 rounded-lg bg-[#E05A4F] px-3 py-2 font-medium text-white shadow-sm transition-all' : 'flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900' ?>"
@@ -88,7 +100,7 @@ $adminNavigation = [
       </div>
       <span class="font-mono font-semibold text-slate-400">99.98%</span>
     </div>
-    <a class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-[#E05A4F]" href="LOG_IN_ADMIN.php">
+    <a class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-[#E05A4F]" href="LOG_IN_ADMIN.php?logout=1">
       <span class="material-symbols-outlined text-[18px] text-[#E05A4F]">logout</span>
       <span>Admin Sign Out</span>
     </a>

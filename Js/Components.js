@@ -86,7 +86,7 @@ const footerHTML = `
             <a href="${appPath("Html/index.html")}"><img src="${appPath("photos/adoptly logo.png")}" alt="Adoptly Logo" class="h-9 w-auto object-contain" loading="lazy" decoding="async"></a>
           </div>
           <p class="text-xs text-gray-400 max-w-xs leading-relaxed">
-            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified no-kill shelters nationwide.
+            Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified animal shelters across the Philippines.
           </p>
           <!-- Social Media Links -->
           <div class="flex items-center gap-2.5 pt-2">
@@ -126,10 +126,10 @@ const footerHTML = `
         <div class="md:col-span-3 space-y-3">
           <h4 class="text-sm font-bold text-white tracking-wide uppercase">Contact</h4>
           <ul class="space-y-2 text-xs text-gray-400">
-            <li><a class="hover:text-[#E05A4F] transition-colors" href="mailto:support@adoptly.org">support@adoptly.org</a></li>
-            <li><a class="hover:text-[#E05A4F] transition-colors" href="tel:+15550192834">(555) 019-2834</a></li>
-            <li>Hours: 9am - 6pm EST</li>
-            <li>New York, USA</li>
+            <li><a class="hover:text-[#E05A4F] transition-colors" href="mailto:support@adoptly.ph">support@adoptly.ph</a></li>
+            <li><a class="hover:text-[#E05A4F] transition-colors" href="tel:+639175550199">+63 917 555 0199</a></li>
+            <li>Hours: 9am - 6pm PHT</li>
+            <li>Quezon City, Metro Manila, Philippines</li>
           </ul>
         </div>
       </div>

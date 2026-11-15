@@ -53,6 +53,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
             exit;
         }
 
+        $loggedEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
+        if ($loggedEmail !== '' && function_exists('db_update_user_password')) {
+            db_update_user_password($loggedEmail, $newPassword);
+        }
         $_SESSION['account_password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
         $_SESSION['account_password_strength'] = $passwordStrength;
     }
@@ -63,6 +67,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
         'updated_at' => date('c'),
     ];
     header('Content-Type: application/json; charset=utf-8');
+    $loggedEmailSec = trim((string)($_SESSION['loggedInUser'] ?? ''));
+    if ($loggedEmailSec !== '' && function_exists('db_save_user_profile_section')) {
+        db_save_user_profile_section($loggedEmailSec, 'security_settings', $_SESSION['security_settings']);
+    }
     echo json_encode(['saved' => true]);
     exit;
 }
@@ -70,6 +78,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
 $securityPercent = adoption_flow_percent('security');
 $securityPasswordKnown = isset($_SESSION['account_password_strength']);
 $securitySettings = is_array($_SESSION['security_settings'] ?? null) ? $_SESSION['security_settings'] : [];
+$loggedEmailInit = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($securitySettings === [] && $loggedEmailInit !== '' && function_exists('db_get_user_profile_data')) {
+    $dbProfileInit = db_get_user_profile_data($loggedEmailInit);
+    if (!empty($dbProfileInit['security_settings']) && is_array($dbProfileInit['security_settings'])) {
+        $securitySettings = $dbProfileInit['security_settings'];
+        $_SESSION['security_settings'] = $securitySettings;
+    }
+}
 $fullName = trim($user['first'] . ' ' . $user['last']);
 ?>
 <!DOCTYPE html>
@@ -982,7 +998,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                     SMS & Authenticator App verification
                                     active for
                                     <span class="font-semibold text-gray-800">
-                                        +1 (512) 894-2019
+                                        <?= htmlspecialchars($user['phone'] !== '' ? $user['phone'] : '+63 917 555 0199', ENT_QUOTES, 'UTF-8') ?>
                                     </span>
                                 </p>
 
@@ -1465,7 +1481,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                 }
 
                 // Simple demo action – replace with real navigation or dropdown later
-                alert('Profile menu opened for Sarah Jenkins.\n\n(You can link this to Account Settings, Profile, or a dropdown menu.)');
+                alert('Profile menu opened for ' + <?= json_encode($fullName !== '' ? $fullName : 'Adopter', JSON_UNESCAPED_UNICODE) ?> + '.');
             });
         }
 

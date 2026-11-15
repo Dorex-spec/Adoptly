@@ -25,10 +25,10 @@ $escapedProfilePhoto = htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8');
 
 // 🖼️ ILAGAY DITO ANG IMAGE URL NG BAWAT PET
 $petImages = [
-  'bella'  => '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',  // 🖼️ IMAGE URL HERE: Bella
-  'polly'  => '../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg',  // 🖼️ IMAGE URL HERE: Polly
-  'marley' => '../photos/BROWSE PAGE/MARLEY.jpg',  // 🖼️ IMAGE URL HERE: Marley
-  'bailey' => '../photos/BROWSE PAGE/BAILEY.jpg',  // 🖼️ IMAGE URL HERE: Bailey
+  'bella'  => 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
+  'polly'  => 'photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg',
+  'marley' => 'photos/BROWSE PAGE/MARLEY.jpg',
+  'bailey' => 'photos/BROWSE PAGE/BAILEY.jpg',
 ];
 
 // Footer columns (same content as the Adoption Process page)
@@ -160,7 +160,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 </div>
 <h3 class="text-lg font-bold text-gray-900 mb-1">Your Saved Wishlist</h3>
 <p class="text-xs text-gray-500 mb-4 leading-relaxed">Bookmark pets you love to receive real-time application queues and availability alerts.</p>
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600 mb-6"><span>0 animals saved yet</span></div>
+<div id="welcomeSavedWishlistBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 text-[11px] font-medium text-gray-600 mb-6"><span>0 animals saved yet</span></div>
 </div>
 <a class="w-full py-2.5 px-4 bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-center font-medium rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5" href="Html/heart.html"><span>View Saved Pets</span><span>→</span></a>
 </article>
@@ -186,7 +186,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex flex-col sm:flex-row sm:items-end justify-between border-b border-gray-200/80 pb-4">
 <div>
 <h2 class="text-2xl font-bold text-gray-900">Pets Looking for a Loving Home</h2>
-<p class="text-sm text-gray-500 mt-1">Handpicked companions from verified shelters near Austin, TX</p>
+<p class="text-sm text-gray-500 mt-1">Handpicked companions from verified shelters across Metro Manila</p>
 </div>
 <a class="text-sm font-semibold text-brand-coral hover:underline flex items-center gap-1 mt-2 sm:mt-0" href="Html/Browse_page.html"><span>View All 14,200+ Pets</span><span>→</span></a>
 </div>
@@ -209,7 +209,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <?php endif; ?>
 
   <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
+  <button aria-label="Add to favorites" data-welcome-fav="Bella" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
     <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
   </button>
 </div>
@@ -223,13 +223,13 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Kitten (6 mos)</span><span class="flex items-center gap-1">♀ Female</span></div>
 <div class="text-[11px] text-gray-500 flex items-center gap-1.5">
 <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Austin Animal Center • Approx. 4.2 miles</span>
+<span>Quezon City Shelter • Approx. 6.8 km</span>
 </div>
 </div>
 </div>
 <div class="p-5 pt-0 space-y-2">
-<button class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></button>
-<button class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors">More About Me</button>
+<a href="Adoption_process_form.php?pet=Bella" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
+<a href="Pet_details.php?pet=Bella" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
 </div>
 </article>
 
@@ -250,7 +250,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <?php endif; ?>
 
   <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
+  <button aria-label="Add to favorites" data-welcome-fav="Polly" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
     <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
   </button>
 </div>
@@ -263,13 +263,13 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Young Kitten</span><span class="flex items-center gap-1">♀ Female</span></div>
 <div class="text-[11px] text-gray-500 flex items-center gap-1.5">
 <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Sedalia Animal Haven • Transport Avail.</span>
+<span>Makati Pet Haven • Transport Avail.</span>
 </div>
 </div>
 </div>
 <div class="p-5 pt-0 space-y-2">
-<button class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></button>
-<button class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors">More About Me</button>
+<a href="Adoption_process_form.php?pet=Polly" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
+<a href="Pet_details.php?pet=Polly" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
 </div>
 </article>
 
@@ -290,7 +290,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <?php endif; ?>
 
   <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
+  <button aria-label="Add to favorites" data-welcome-fav="Marley" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
     <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
   </button>
 </div>
@@ -303,13 +303,13 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 3-8 years</span><span class="flex items-center gap-1">♀ Female</span></div>
 <div class="text-[11px] text-gray-500 flex items-center gap-1.5">
 <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Green Ridge Rescue • 1 ahead in queue</span>
+<span>Pasig Animal Rescue • 1 ahead in queue</span>
 </div>
 </div>
 </div>
 <div class="p-5 pt-0 space-y-2">
-<button class="w-full py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>+</span><span>Join Backup Waitlist</span></button>
-<button class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors">More About Me</button>
+<a href="Adoption_process_form.php?pet=Marley" class="w-full py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>+</span><span>Join Backup Waitlist</span></a>
+<a href="Pet_details.php?pet=Marley" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
 </div>
 </article>
 
@@ -330,7 +330,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
   <?php endif; ?>
 
   <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
+  <button aria-label="Add to favorites" data-welcome-fav="Bailey" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
     <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
   </button>
 </div>
@@ -343,13 +343,13 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Adult (3 yrs)</span><span class="flex items-center gap-1">♀ Female</span></div>
 <div class="text-[11px] text-gray-500 flex items-center gap-1.5">
 <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Warrensburg Care • Spayed &amp; Microchipped</span>
+<span>Alabang Shelter Care • Spayed &amp; Microchipped</span>
 </div>
 </div>
 </div>
 <div class="p-5 pt-0 space-y-2">
-<button class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></button>
-<button class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors">More About Me</button>
+<a href="Adoption_process_form.php?pet=Bailey" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
+<a href="Pet_details.php?pet=Bailey" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
 </div>
 </article>
 
@@ -361,7 +361,62 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 
 <!-- BEGIN: GlobalFooter -->
 <div id="footer-placeholder"></div>
+<script src="Js/favorites.js"></script>
 <script src="Js/Components.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var badge = document.getElementById('welcomeSavedWishlistBadge');
+  function refreshWishlistUI() {
+    if (!window.AdoptlyFavorites) return;
+    var list = window.AdoptlyFavorites.getAll();
+    if (badge) {
+      var span = badge.querySelector('span');
+      if (span) {
+        span.textContent = list.length === 0
+          ? '0 animals saved yet'
+          : list.length + (list.length === 1 ? ' animal saved' : ' animals saved');
+      }
+    }
+    document.querySelectorAll('article button[aria-label="Add to favorites"]').forEach(function (btn) {
+      var card = btn.closest('article');
+      var h3 = card ? card.querySelector('h3') : null;
+      var petName = (btn.dataset.welcomeFav || (h3 ? h3.textContent : '')).trim();
+      var svg = btn.querySelector('svg');
+      if (!svg || !petName) return;
+      var fav = window.AdoptlyFavorites.has(petName);
+      svg.classList.toggle('fill-current', fav);
+      svg.classList.toggle('fill-none', !fav);
+      btn.classList.toggle('text-brand-coral', fav);
+      btn.classList.toggle('text-gray-400', !fav);
+      btn.setAttribute('aria-pressed', String(fav));
+    });
+  }
+  document.querySelectorAll('article button[aria-label="Add to favorites"]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!window.AdoptlyFavorites) return;
+      var card = btn.closest('article');
+      var h3 = card ? card.querySelector('h3') : null;
+      var img = card ? card.querySelector('img') : null;
+      var breedP = card ? card.querySelector('p.text-xs.text-gray-500') : null;
+      var name = (btn.dataset.welcomeFav || (h3 ? h3.textContent : '')).trim();
+      if (!name) return;
+      var type = (name === 'Bella' || name === 'Polly' || name === 'Bailey') ? 'Cat' : 'Dog';
+      window.AdoptlyFavorites.toggle({
+        name: name,
+        type: type,
+        img: img ? img.getAttribute('src') : '',
+        breed: breedP ? breedP.textContent.trim() : '',
+        status: name === 'Marley' ? 'pending' : 'available'
+      });
+      refreshWishlistUI();
+    });
+  });
+  refreshWishlistUI();
+  if (window.AdoptlyFavorites) {
+    window.AdoptlyFavorites.onChange(refreshWishlistUI);
+  }
+});
+</script>
 <!-- END: GlobalFooter -->
 </body>
 </html>

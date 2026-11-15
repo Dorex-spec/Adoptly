@@ -22,14 +22,14 @@ $statPills = [
 
 $stories = [
     [
-        'number' => '01', 'photo' => "Bella's Photo", 'badge' => '$85 Medical Care Funded',
+        'number' => '01', 'photo' => "Bella's Photo", 'badge' => '₱4,500 Medical Care Funded',
         'image' => 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
         'title' => "Bella's Recovery Journey",
         'text'  => 'Rescued from severe malnutrition, Bella received emergency surgery, vaccinations, and nutritious meals funded entirely by community donations. Today she is healthy, thriving, and ready for adoption.',
         'meta'  => 'Puspin • 2 yrs', 'status' => 'Fully Recovered ✓',
     ],
     [
-        'number' => '02', 'photo' => "Marley's Photo", 'badge' => '$50 Shelter & Nutrition Kit',
+        'number' => '02', 'photo' => "Marley's Photo", 'badge' => '₱2,500 Shelter & Nutrition Kit',
         'image' => 'photos/images/Dogs/Pug - French Bulldog/Marley/frenchies-are-worth-the-hype-v0-9k6pc37bhu9e1.jpg',
         'title' => "Marley's Second Chance",
         'text'  => 'Rescued from neglect, Marley received vital veterinary care, specialized nutrition, and warm shelter thanks to donor support. Today, this playful and affectionate pup is thriving and ready for a loving forever home.',

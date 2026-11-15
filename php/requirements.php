@@ -37,9 +37,18 @@ function adoption_requirement_save_file(array $file, string $folder, int $maxByt
     ];
 }
 
+$loggedInEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
 $documents = is_array($_SESSION['adoption_documents'] ?? null) ? $_SESSION['adoption_documents'] : [];
+if ($documents === [] && $loggedInEmail !== '' && function_exists('db_get_user_profile_data')) {
+    $dbProfile = db_get_user_profile_data($loggedInEmail);
+    if (!empty($dbProfile['adoption_documents']) && is_array($dbProfile['adoption_documents'])) {
+        $documents = $dbProfile['adoption_documents'];
+        $_SESSION['adoption_documents'] = $documents;
+    }
+}
 $documentErrors = [];
-$documentFolder = dirname(__DIR__) . '/uploads/adoption-documents/' . hash('sha256', session_id());
+$ownerHash = hash('sha256', strtolower($loggedInEmail !== '' ? $loggedInEmail : session_id()));
+$documentFolder = dirname(__DIR__) . '/uploads/adoption-documents/' . $ownerHash;
 $documentTypes = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png'];
 $photoTypes = ['image/jpeg' => 'jpg', 'image/png' => 'png'];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -54,6 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($savedFile['error'])) {
             $documentErrors[] = $savedFile['error'];
         } else {
+            $savedFile['relative_path'] = 'uploads/adoption-documents/' . $ownerHash . '/' . $savedFile['stored_name'];
             $documents[$key] = $savedFile;
         }
     }
@@ -75,11 +85,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($savedPhoto['error'])) {
             $documentErrors[] = $savedPhoto['error'];
         } else {
+            $savedPhoto['relative_path'] = 'uploads/adoption-documents/' . $ownerHash . '/' . $savedPhoto['stored_name'];
             $documents['home_photos'][] = $savedPhoto;
         }
     }
 
     $_SESSION['adoption_documents'] = $documents;
+    if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
+        db_save_user_profile_section($loggedInEmail, 'adoption_documents', $documents);
+    }
     if ($documentErrors === [] && adoption_flow_is_complete('requirements')) {
         header('Location: requirements.php?saved=1');
         exit;
@@ -375,7 +389,7 @@ unset($link);
 </span>
 </div>
 <p class="text-xs text-[#71717A] mb-4">
-              Driver's license, state ID card, or passport. Must show full name, photo, and expiration date.
+              PhilSys National ID, Driver's License, UMID, or Passport. Must show full name, photo, and validity details.
             </p>
 <div class="bg-white border border-[#EAE5E3] rounded-xl p-3.5">
 <input class="block w-full text-xs text-[#4A5568]" type="file" name="government_id" accept=".pdf,.jpg,.jpeg,.png">
@@ -395,7 +409,7 @@ unset($link);
 </span>
 </div>
 <p class="text-xs text-[#71717A] mb-4">
-              Recent paystub (within 60 days), W-2, employer letter, or bank summary verifying steady household support.
+              Recent payslip (within 60 days), BIR Form 2316 / ITR, Certificate of Employment (COE), or bank summary verifying steady household support.
             </p>
 <!-- Dropzone Area -->
 <div class="dashed-dropzone rounded-xl p-7 text-center flex flex-col items-center justify-center cursor-pointer group">

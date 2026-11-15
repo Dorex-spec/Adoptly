@@ -70,6 +70,7 @@ tailwind.config = {
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Rabbit"> Rabbits</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Bird"> Birds</label>
             <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Hamster"> Hamsters</label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Other"> Other Pets</label>
             </div>
             <!-- Hidden native select for backwards compatibility / URL query handling -->
             <select id="filterType" class="hidden">
@@ -79,6 +80,7 @@ tailwind.config = {
               <option value="Rabbit">Rabbits</option>
               <option value="Bird">Birds</option>
               <option value="Hamster">Hamsters</option>
+              <option value="Other">Other Pets</option>
             </select>
           </div>
 
@@ -110,7 +112,7 @@ tailwind.config = {
               <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
             </div>
             <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
-              <input id="filterLocation" class="w-full rounded-xl border border-gray-200 text-xs py-2.5 px-3 focus:ring-1 focus:ring-brand focus:border-brand placeholder-gray-400 bg-white shadow-sm" placeholder="Enter City (e.g. Austin, Sedalia)" type="text">
+              <input id="filterLocation" class="w-full rounded-xl border border-gray-200 text-xs py-2.5 px-3 focus:ring-1 focus:ring-brand focus:border-brand placeholder-gray-400 bg-white shadow-sm" placeholder="Enter City (e.g. Quezon City, Manila)" type="text">
             </div>
           </div>
 
@@ -234,7 +236,8 @@ tailwind.config = {
             <i id="sortChevron" class="fa-solid fa-chevron-down text-brand text-[10px] transition-transform"></i>
           </div>
           <div id="sortDropdown" class="hidden absolute right-0 mt-2 w-44 bg-white border border-gray-200 rounded-xl shadow-lg py-2 z-20 text-xs">
-            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="newest">Newest</button>
+            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="default">Default</button>
+            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="newest">Original order</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="oldest">Oldest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="youngest">Youngest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="name-asc">Name A-Z</button>
@@ -430,7 +433,7 @@ tailwind.config = {
   </script>
 
 <script>
-window.FALLBACK_PETS = [{"name": "Bella", "type": "Cat", "img": "../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg", "location": "Manila", "breed": "Puspin (Pusang Pinoy)", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Polly", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg", "location": "Quezon City", "breed": "Calico / Tortoiseshell", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Marley", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Marley/frenchies-are-worth-the-hype-v0-9k6pc37bhu9e1.jpg", "location": "Cebu City", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Casper", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Casper/i-just-found-this-group-here-is-my-new-zealand-white-rabbit-v0-566qyn8vjm0c1.jpg", "location": "Davao City", "breed": "New Zealand White Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Maleficent", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Maleficent/shih-tzu-mix-v0-1ovdk24io0gg1.jpg", "location": "Baguio", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Pearl", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Pearl/domestic-longhair-v0-1bm0lsouyg9g1.jpg", "location": "Iloilo City", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Male", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Danny", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Danny/IMG_5545.jpeg", "location": "Cagayan de Oro", "breed": "Dutch Rabbit", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Ellie", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Ellie/aspin-breed-v0-bgr9yitmad1d1.jpg", "location": "Austin, TX", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Kitty", "type": "Cat", "img": "../photos/images/Cats/Puspin/Kitty/2ed5a3da-39ea-4575-bd74-2943d4910b76.jpg", "location": "Sedalia, MO", "breed": "Puspin (Pusang Pinoy)", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Des", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Des/calico-pattern-example.jpg", "location": "Green Ridge, MO", "breed": "Calico / Tortoiseshell", "age": "Old", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Luna", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Luna/first-frenchie-pug-mix-v0-c0ha6cjuzlce1.jpg", "location": "Warrensburg, MO", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Sophie", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Sophie/mixed-breed-or-full-shih-tzu-v0-dzftnvhm1mpd1.jpg", "location": "Lee’s Summit, MO", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Shadow", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Shadow/images (1).jpg", "location": "Manila", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Nala", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Nala/ipagmayabang-ko-lang-ang-magkapatid-na-aspin-ko-ampopogi-eh-v0-1887fi15g7jf1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Lily", "type": "Cat", "img": "../photos/images/Cats/Puspin/Lily/81d80577-a8ef-43c9-8a11-627c5b08b2ba.jpg", "location": "Cebu City", "breed": "Puspin (Pusang Pinoy)", "age": "(2-4 Years Old)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Cookie", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Cookie/Screen-Shot-2019-05-12-at-11.10.28-PM.png", "location": "Davao City", "breed": "Calico / Tortoiseshell", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Misty", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Misty/what-color-is-my-frenchie-technically-considered-to-be-v0-bzb2zdcz81wh1.jpg", "location": "Baguio", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Fluffy", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Fluffy/what-do-you-think-he-might-be-mixed-with-v0-8fk53k9cnnoc1.jpg", "location": "Iloilo City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Cinnamon", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Cinnamon/80bcc2074967c77551143d1189c4aafd.jpg", "location": "Cagayan de Oro", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Mary", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Mary/103118815_3251143828270612_7380936319192119132_n.jpg", "location": "Austin, TX", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Snow", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Snow/0jkuy2asmb6b1.jpg", "location": "Sedalia, MO", "breed": "Siamese Mix", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Kiki", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Kiki/is-she-siamese-or-mixed-breed-v0-0k10xmuzu8id1.jpg", "location": "Green Ridge, MO", "breed": "Siamese Mix", "age": "(2-3 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Lucy", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Lucy/just-wanted-to-show-off-our-new-family-addition-reddit-i-v0-48hnpdqlkzvh1.jpg", "location": "Warrensburg, MO", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Zoey", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Zoey/our-newly-adopted-pup-v0-j4a9rh7jftyh1.jpeg", "location": "Lee’s Summit, MO", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Minnie", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Minnie/cr00ofwxfjv91.jpg", "location": "Manila", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Pixie", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Pixie/he-knows-hes-handsome-v0-aigbh09b2hph1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Sam", "type": "Cat", "img": "../photos/images/Cats/Puspin/Sam/help-wanted-missing-black-puspin-cat-in-pasig-city-v0-a79de5gy12wh1.jpg", "location": "Cebu City", "breed": "Puspin (Pusang Pinoy)", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Yenyen", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Yinyin/hi-im-almost-a-new-persian-owner-were-on-a-trial-run-to-see-v0-1pr0of7widw81.jpg", "location": "Davao City", "breed": "Persian / Persian Mix", "age": "Old", "lifeStage": "Senior", "gender": "Male", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Toffee", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Toffee/i-never-thought-i-would-have-gotten-a-pug-but-here-we-are-v0-4t4tq1lnt3xc1.jpg", "location": "Baguio", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Molly", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Molly/do-you-think-my-shih-tzu-is-a-mix-of-any-other-breeds-v0-ga7ld0x0bqgf1.jpg", "location": "Iloilo City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Cleo", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Cleo/e94cf64426658de2e5ccf3642f9bd0f8.jpg", "location": "Cagayan de Oro", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Chase", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Chase/ang-hirap-nila-kuhanan-ng-picture-v0-bg3yxzly2ulh1.jpg", "location": "Austin, TX", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Stefan", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Stefan/can-cats-look-like-this-without-having-siamese-in-their-v0-ajdau9jhtjbd1.jpg", "location": "Sedalia, MO", "breed": "Siamese Mix", "age": "4 Years Old", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Zyn", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Zyn/is-my-kitten-siamese-mixed-v0-9iqgk7di3wle1.jpeg", "location": "Green Ridge, MO", "breed": "Siamese Mix", "age": "3 Years Old", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Ginger", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Ginger/remembering-bella-my-forever-best-friend-9-11-2011-3-20-2026-v0-a0sgrho9k4yh1.jpeg", "location": "Warrensburg, MO", "breed": "Chihuahua / Chihuahua Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Ferscia", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Ferscia/buhlkg923wyh1.jpeg", "location": "Lee’s Summit, MO", "breed": "Chihuahua / Chihuahua Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Mimi", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Mimi/f17ibfdalvf41.jpg", "location": "Manila", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Winter", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Winter/next-week-i-get-this-little-angel-and-i-can-hardly-wait-he-v0-dq4c4xokvnia1.jpg", "location": "Quezon City", "breed": "Chihuahua / Chihuahua Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Fery", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Fery/just-wanted-to-share-our-persian-xs-v0-ra1tc3s637rd1.jpg", "location": "Cebu City", "breed": "Persian / Persian Mix", "age": "2 Years Old", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Vinz", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Vinz/can-my-cat-be-a-half-siamese-she-looks-like-a-full-siamese-v0-2rznundapd1d1.jpg", "location": "Davao City", "breed": "Siamese Mix", "age": "(1-4 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Solar", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Solar/ju7t3fboq43f1.jpg", "location": "Baguio", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Owi", "type": "Cat", "img": "../photos/images/Cats/Puspin/Owi/lost-my-first-puspin-cat-today-v0-5ky958mha7og1.jpg", "location": "Iloilo City", "breed": "Puspin (Pusang Pinoy)", "age": "1 Year Old", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Jen", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Jen/CalicoCat.jpg", "location": "Cagayan de Oro", "breed": "Calico / Tortoiseshell", "age": "(4-7 Years Old)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Nightmare", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Nightmare/found-black-chihuahua-v0-5jhtpyi36uz51.jpg", "location": "Austin, TX", "breed": "Chihuahua / Chihuahua Mix", "age": "(3-8 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "black", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Orange", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Orange/is-this-beautiful-boy-a-persian-v0-503ne22skq1c1.jpg", "location": "Sedalia, MO", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Stella", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Stella/Closeup-portrait-of-old-calico-cat-lying-down-by-kitchen-on-tiled-floor-in-home-Kristi-Blokhin-Shutterstock.jpg", "location": "Green Ridge, MO", "breed": "Calico / Tortoiseshell", "age": "5 Years Old", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Coco", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Coco/beagle-pups-are-the-cutest-v0-1kxwyuem6pie1.jpg", "location": "Warrensburg, MO", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Daisy", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Daisy/happy-16th-birthday-v0-jg0e0itorvyh1.png", "location": "Lee’s Summit, MO", "breed": "Beagle / Beagle Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Oreo", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Oreo/beagle-puppy-advice-v0-52p0ywgqrvzf1.jpg", "location": "Manila", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Willow", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Willow/one-month-today-with-bandit-v0-5c384k98ysxh1.jpeg", "location": "Quezon City", "breed": "Beagle / Beagle Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Bambi", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Bambi/meet-banshee-v0-5an48purhtvh1.jpg", "location": "Cebu City", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Bobs", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Bobs/what-breed-is-she-v0-1hboly50y28h1.jpg", "location": "Davao City", "breed": "Californian Rabbit Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Pennu", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Pennu/IMG_1566.jpg", "location": "Baguio", "breed": "Dutch Rabbit", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Nakba", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Nakba/just-adopted-a-holland-lop-his-name-is-honey-v0-4uhwd2o5ftjd1.jpg", "location": "Iloilo City", "breed": "Holland Lop / Lop Mix", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Jasper", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Jasper/breed-id-ive-been-assuming-new-zealand-v0-1jfkg9aao1og1.png", "location": "Cagayan de Oro", "breed": "New Zealand White Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Mango", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Mango/how-do-you-groom-your-lionhead-v0-4gkc61uo68nc1.jpg", "location": "Austin, TX", "breed": "Lionhead / Lionhead Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Ruby", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Ruby/himalayan-or-californian-rabbit-v0-75mu7v14amzg1.jpg", "location": "Sedalia, MO", "breed": "Californian Rabbit Mix", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Pipe", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Pipe/Picture/1000099812.jpg", "location": "Green Ridge, MO", "breed": "Dutch Rabbit", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Cinna", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Cinna/holland-lop-or-mini-lop-v0-0jk2dsa6677f1.jpg", "location": "Warrensburg, MO", "breed": "Holland Lop / Lop Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Louie", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Louie/are-these-bunnies-new-zealand-whites-help-with-rescued-v0-mc19w579znk91.jpg", "location": "Lee’s Summit, MO", "breed": "New Zealand White Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Olive", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Olive/etvjfs7uu1ee1.jpg", "location": "Manila", "breed": "Lionhead / Lionhead Mix", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Polca", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Polca/himalayan-or-californian-or-something-else-v0-4vtop43299591.jpg", "location": "Quezon City", "breed": "Californian Rabbit Mix", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Bubble", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Bubble/lionheads-are-the-best-v0-7q75evg84edg1.jpg", "location": "Cebu City", "breed": "Lionhead / Lionhead Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Marshal", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Marshal/my-holland-lop-is-so-small-v0-25sakzbd41je1.jpg", "location": "Davao City", "breed": "Holland Lop / Lop Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Latte", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Latte/1y0xdf1bt6zh1.jpeg", "location": "Baguio", "breed": "Cockatiel", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Chai", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Chai/dont-trust-this-cuteness-shes-pure-evil-im-a-new-lovebird-v0-0v8qst5892m81.jpg", "location": "Iloilo City", "breed": "African Lovebird", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Merry", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Merry/some-juvenile-eurasian-tree-sparrows-some-others-i-saw-today-v0-cf40by35g4ye1.jpg", "location": "Cagayan de Oro", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Ducky", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Ducky/looking-to-rehome-my-precious-green-cheek-conure-details-in-v0-ck2gb22m81ba1.jpg", "location": "Austin, TX", "breed": "Green-cheeked Conure", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Abby", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Abby/unexpectedly-adopted-my-first-budgie-looking-for-advice-v0-gfcakpd2ywn91.jpg", "location": "Sedalia, MO", "breed": "Budgerigar (Budgie)", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Mebo", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Mebo/are-my-cockatiels-male-or-female-v0-b1x8zdcmr7zh1.jpeg", "location": "Green Ridge, MO", "breed": "Cockatiel", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Nolla", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Nolla/my-beautiful-lovebird-v0-3wereoeb6qog1.jpg", "location": "Warrensburg, MO", "breed": "African Lovebird", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Oliver", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Oliver/eurasian-tree-sparrow-v0-435siu8fusnc1.jpg", "location": "Lee’s Summit, MO", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Nona", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Nona/lost-my-10-year-old-green-cheek-conure-v0-bzhv3ah6bdse1.jpg", "location": "Manila", "breed": "Green-cheeked Conure", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Matcha", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Matcha/i-just-got-this-new-budgie-and-was-told-it-was-a-female-but-v0-fy4gu8uq2a281.jpg", "location": "Quezon City", "breed": "Budgerigar (Budgie)", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Sonny", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Sonny/here-to-demand-attention-again-v0-6wh8cjj8o7zh1.jpeg", "location": "Cebu City", "breed": "Cockatiel", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Dada", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Dada/new-love-bird-anyone-can-tell-me-which-species-would-love-v0-0i3kf338vnse1.jpg", "location": "Davao City", "breed": "African Lovebird", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Nana", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Nana/rehoming-my-green-cheeked-conure-v0-2kjnraboy9eh1.jpg", "location": "Baguio", "breed": "Green-cheeked Conure", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Water", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Water/goodbye-nimbus-v0-0elkewdxb3zh1.jpeg", "location": "Iloilo City", "breed": "Budgerigar (Budgie)", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Shine", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Shine/eurasian-tree-sparrow-v0-4d8bpuqlmwlc1.jpg", "location": "Cagayan de Oro", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Peanut", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Peanut/which-type-of-syrian-hamster-v0-h7t1cd2i85ag1.jpg", "location": "Austin, TX", "breed": "Syrian Hamster", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Mochi", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Mochi/is-she-a-winter-white-or-a-campbell-v0-61btcmdarrzb1.jpg", "location": "Sedalia, MO", "breed": "Winter White Dwarf Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Biscuit", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Biscuit/what-type-of-dwarf-hamster-is-this-v0-7zrovh3cupzf1.jpg", "location": "Green Ridge, MO", "breed": "Campbell's Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Hazel", "type": "Hamster", "img": "../photos/images/Hamster/Roborovski Dwarf Hamster/Hazel/ancient-2-5-year-old-robo-with-tumor-v0-is2e5v2xm92d1.jpg", "location": "Warrensburg, MO", "breed": "Roborovski Dwarf Hamster", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Pebble", "type": "Hamster", "img": "../photos/images/Hamster/Chinese Hamster/Pebble/chinese-dwarf-appreciation-post-v0-2h8qhi73xufe1.jpg", "location": "Lee’s Summit, MO", "breed": "Chinese Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Tater", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Tater/syrians-or-dwarfs-v0-bl15uvr0sdgd1.jpg", "location": "Manila", "breed": "Syrian Hamster", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Nutmeg", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Nutmeg/new-to-hamsters-need-help-i-got-a-winter-white-dwarf-v0-3e18v2rli6891.jpg", "location": "Quezon City", "breed": "Winter White Dwarf Hamster", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Sesame", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Sesame/does-anyone-know-what-kind-of-my-dwarf-my-ham-is-v0-aw2s6fyce48f1.jpg", "location": "Cebu City", "breed": "Campbell's Dwarf Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Churro", "type": "Hamster", "img": "../photos/images/Hamster/Roborovski Dwarf Hamster/Churro/the-tiniest-of-babies-is-she-a-russian-dwarf-like-i-was-told-v0-bf08oxe3ajt81.jpg", "location": "Davao City", "breed": "Roborovski Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Kiwi", "type": "Hamster", "img": "../photos/images/Hamster/Chinese Hamster/Kiwi/never-seen-a-white-chinese-dwarf-hamster-until-today-she-is-v0-1gmrodlu6on91.jpg", "location": "Baguio", "breed": "Chinese Hamster", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Gizmo", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Gizmo/my-big-fat-syrian-hamster-v0-23wlps2tmd8b1.jpg", "location": "Iloilo City", "breed": "Syrian Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Dumpling", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Dumpling/is-my-russian-dwarf-hybrid-hamster-more-winter-white-v0-2d3srl8rcnzc1.jpg", "location": "Cagayan de Oro", "breed": "Winter White Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Acorn", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Acorn/would-anyone-be-able-to-tell-me-what-kind-of-hamster-my-v0-197rfvjg5qkb1.jpg", "location": "Austin, TX", "breed": "Campbell's Dwarf Hamster", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}];
+window.FALLBACK_PETS = [{"name": "Bella", "type": "Cat", "img": "../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg", "location": "Manila", "breed": "Puspin (Pusang Pinoy)", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Polly", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg", "location": "Quezon City", "breed": "Calico / Tortoiseshell", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Marley", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Marley/frenchies-are-worth-the-hype-v0-9k6pc37bhu9e1.jpg", "location": "Cebu City", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Casper", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Casper/i-just-found-this-group-here-is-my-new-zealand-white-rabbit-v0-566qyn8vjm0c1.jpg", "location": "Davao City", "breed": "New Zealand White Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Maleficent", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Maleficent/shih-tzu-mix-v0-1ovdk24io0gg1.jpg", "location": "Baguio", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Pearl", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Pearl/domestic-longhair-v0-1bm0lsouyg9g1.jpg", "location": "Iloilo City", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Male", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Danny", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Danny/IMG_5545.jpeg", "location": "Cagayan de Oro", "breed": "Dutch Rabbit", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Ellie", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Ellie/aspin-breed-v0-bgr9yitmad1d1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Kitty", "type": "Cat", "img": "../photos/images/Cats/Puspin/Kitty/2ed5a3da-39ea-4575-bd74-2943d4910b76.jpg", "location": "Manila", "breed": "Puspin (Pusang Pinoy)", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Des", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Des/calico-pattern-example.jpg", "location": "Makati", "breed": "Calico / Tortoiseshell", "age": "Old", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Luna", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Luna/first-frenchie-pug-mix-v0-c0ha6cjuzlce1.jpg", "location": "Cebu City", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Sophie", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Sophie/mixed-breed-or-full-shih-tzu-v0-dzftnvhm1mpd1.jpg", "location": "Davao City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Shadow", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Shadow/images (1).jpg", "location": "Manila", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Nala", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Nala/ipagmayabang-ko-lang-ang-magkapatid-na-aspin-ko-ampopogi-eh-v0-1887fi15g7jf1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Lily", "type": "Cat", "img": "../photos/images/Cats/Puspin/Lily/81d80577-a8ef-43c9-8a11-627c5b08b2ba.jpg", "location": "Cebu City", "breed": "Puspin (Pusang Pinoy)", "age": "(2-4 Years Old)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Cookie", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Cookie/Screen-Shot-2019-05-12-at-11.10.28-PM.png", "location": "Davao City", "breed": "Calico / Tortoiseshell", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Misty", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Misty/what-color-is-my-frenchie-technically-considered-to-be-v0-bzb2zdcz81wh1.jpg", "location": "Baguio", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Fluffy", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Fluffy/what-do-you-think-he-might-be-mixed-with-v0-8fk53k9cnnoc1.jpg", "location": "Iloilo City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Cinnamon", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Cinnamon/80bcc2074967c77551143d1189c4aafd.jpg", "location": "Cagayan de Oro", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Mary", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Mary/103118815_3251143828270612_7380936319192119132_n.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Snow", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Snow/0jkuy2asmb6b1.jpg", "location": "Manila", "breed": "Siamese Mix", "age": "Kitten", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Kiki", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Kiki/is-she-siamese-or-mixed-breed-v0-0k10xmuzu8id1.jpg", "location": "Makati", "breed": "Siamese Mix", "age": "(2-3 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Lucy", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Lucy/just-wanted-to-show-off-our-new-family-addition-reddit-i-v0-48hnpdqlkzvh1.jpg", "location": "Cebu City", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Zoey", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Zoey/our-newly-adopted-pup-v0-j4a9rh7jftyh1.jpeg", "location": "Davao City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Minnie", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Minnie/cr00ofwxfjv91.jpg", "location": "Manila", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Pixie", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Pixie/he-knows-hes-handsome-v0-aigbh09b2hph1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Sam", "type": "Cat", "img": "../photos/images/Cats/Puspin/Sam/help-wanted-missing-black-puspin-cat-in-pasig-city-v0-a79de5gy12wh1.jpg", "location": "Cebu City", "breed": "Puspin (Pusang Pinoy)", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Yenyen", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Yinyin/hi-im-almost-a-new-persian-owner-were-on-a-trial-run-to-see-v0-1pr0of7widw81.jpg", "location": "Davao City", "breed": "Persian / Persian Mix", "age": "Old", "lifeStage": "Senior", "gender": "Male", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Toffee", "type": "Dog", "img": "../photos/images/Dogs/Pug - French Bulldog/Toffee/i-never-thought-i-would-have-gotten-a-pug-but-here-we-are-v0-4t4tq1lnt3xc1.jpg", "location": "Baguio", "breed": "Pug / French Bulldog", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Molly", "type": "Dog", "img": "../photos/images/Dogs/Shih Tzu - Shih Tzu Mix/Molly/do-you-think-my-shih-tzu-is-a-mix-of-any-other-breeds-v0-ga7ld0x0bqgf1.jpg", "location": "Iloilo City", "breed": "Shih Tzu / Shih Tzu Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Cleo", "type": "Cat", "img": "../photos/images/Cats/Domestic Long Hair/Cleo/e94cf64426658de2e5ccf3642f9bd0f8.jpg", "location": "Cagayan de Oro", "breed": "Domestic Long Hair", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "black", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Chase", "type": "Dog", "img": "../photos/images/Dogs/Aspin/Chase/ang-hirap-nila-kuhanan-ng-picture-v0-bg3yxzly2ulh1.jpg", "location": "Quezon City", "breed": "Aspin (Asong Pinoy)", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Stefan", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Stefan/can-cats-look-like-this-without-having-siamese-in-their-v0-ajdau9jhtjbd1.jpg", "location": "Manila", "breed": "Siamese Mix", "age": "4 Years Old", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Zyn", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Zyn/is-my-kitten-siamese-mixed-v0-9iqgk7di3wle1.jpeg", "location": "Makati", "breed": "Siamese Mix", "age": "3 Years Old", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Ginger", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Ginger/remembering-bella-my-forever-best-friend-9-11-2011-3-20-2026-v0-a0sgrho9k4yh1.jpeg", "location": "Cebu City", "breed": "Chihuahua / Chihuahua Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Ferscia", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Ferscia/buhlkg923wyh1.jpeg", "location": "Davao City", "breed": "Chihuahua / Chihuahua Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Mimi", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Mimi/f17ibfdalvf41.jpg", "location": "Manila", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Winter", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Winter/next-week-i-get-this-little-angel-and-i-can-hardly-wait-he-v0-dq4c4xokvnia1.jpg", "location": "Quezon City", "breed": "Chihuahua / Chihuahua Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Fery", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Fery/just-wanted-to-share-our-persian-xs-v0-ra1tc3s637rd1.jpg", "location": "Cebu City", "breed": "Persian / Persian Mix", "age": "2 Years Old", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Vinz", "type": "Cat", "img": "../photos/images/Cats/Siamese Mix/Vinz/can-my-cat-be-a-half-siamese-she-looks-like-a-full-siamese-v0-2rznundapd1d1.jpg", "location": "Davao City", "breed": "Siamese Mix", "age": "(1-4 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Solar", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Solar/ju7t3fboq43f1.jpg", "location": "Baguio", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Owi", "type": "Cat", "img": "../photos/images/Cats/Puspin/Owi/lost-my-first-puspin-cat-today-v0-5ky958mha7og1.jpg", "location": "Iloilo City", "breed": "Puspin (Pusang Pinoy)", "age": "1 Year Old", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Jen", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Jen/CalicoCat.jpg", "location": "Cagayan de Oro", "breed": "Calico / Tortoiseshell", "age": "(4-7 Years Old)", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Nightmare", "type": "Dog", "img": "../photos/images/Dogs/Chihuahua - Chihuahua Mix/Nightmare/found-black-chihuahua-v0-5jhtpyi36uz51.jpg", "location": "Quezon City", "breed": "Chihuahua / Chihuahua Mix", "age": "(3-8 Years Old)", "lifeStage": "Adult", "gender": "Male", "color": "black", "size": "small", "goodWith": ["dog", "cat", "children"]}, {"name": "Orange", "type": "Cat", "img": "../photos/images/Cats/Persian - Persian Mix/Orange/is-this-beautiful-boy-a-persian-v0-503ne22skq1c1.jpg", "location": "Manila", "breed": "Persian / Persian Mix", "age": "(3-8 years)", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Stella", "type": "Cat", "img": "../photos/images/Cats/Calico - Tortoiseshell/Stella/Closeup-portrait-of-old-calico-cat-lying-down-by-kitchen-on-tiled-floor-in-home-Kristi-Blokhin-Shutterstock.jpg", "location": "Makati", "breed": "Calico / Tortoiseshell", "age": "5 Years Old", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["cat", "dog"]}, {"name": "Coco", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Coco/beagle-pups-are-the-cutest-v0-1kxwyuem6pie1.jpg", "location": "Cebu City", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Daisy", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Daisy/happy-16th-birthday-v0-jg0e0itorvyh1.png", "location": "Davao City", "breed": "Beagle / Beagle Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Oreo", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Oreo/beagle-puppy-advice-v0-52p0ywgqrvzf1.jpg", "location": "Manila", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Willow", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Willow/one-month-today-with-bandit-v0-5c384k98ysxh1.jpeg", "location": "Quezon City", "breed": "Beagle / Beagle Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Bambi", "type": "Dog", "img": "../photos/images/Dogs/Beagle - Beagle Mix/Bambi/meet-banshee-v0-5an48purhtvh1.jpg", "location": "Cebu City", "breed": "Beagle / Beagle Mix", "age": "Puppy", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["dog", "cat", "children"]}, {"name": "Bobs", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Bobs/what-breed-is-she-v0-1hboly50y28h1.jpg", "location": "Davao City", "breed": "Californian Rabbit Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Pennu", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Pennu/IMG_1566.jpg", "location": "Baguio", "breed": "Dutch Rabbit", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Nakba", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Nakba/just-adopted-a-holland-lop-his-name-is-honey-v0-4uhwd2o5ftjd1.jpg", "location": "Iloilo City", "breed": "Holland Lop / Lop Mix", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Jasper", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Jasper/breed-id-ive-been-assuming-new-zealand-v0-1jfkg9aao1og1.png", "location": "Cagayan de Oro", "breed": "New Zealand White Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Mango", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Mango/how-do-you-groom-your-lionhead-v0-4gkc61uo68nc1.jpg", "location": "Quezon City", "breed": "Lionhead / Lionhead Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Ruby", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Ruby/himalayan-or-californian-rabbit-v0-75mu7v14amzg1.jpg", "location": "Manila", "breed": "Californian Rabbit Mix", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Pipe", "type": "Rabbit", "img": "../photos/images/Rabbits/Dutch Rabbit/Pipe/Picture/1000099812.jpg", "location": "Makati", "breed": "Dutch Rabbit", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "medium", "goodWith": ["rabbit", "children"]}, {"name": "Cinna", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Cinna/holland-lop-or-mini-lop-v0-0jk2dsa6677f1.jpg", "location": "Cebu City", "breed": "Holland Lop / Lop Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Louie", "type": "Rabbit", "img": "../photos/images/Rabbits/New Zealand White/Louie/are-these-bunnies-new-zealand-whites-help-with-rescued-v0-mc19w579znk91.jpg", "location": "Davao City", "breed": "New Zealand White Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "white", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Olive", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Olive/etvjfs7uu1ee1.jpg", "location": "Manila", "breed": "Lionhead / Lionhead Mix", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Polca", "type": "Rabbit", "img": "../photos/images/Rabbits/Californian Rabbit Mix/Polca/himalayan-or-californian-or-something-else-v0-4vtop43299591.jpg", "location": "Quezon City", "breed": "Californian Rabbit Mix", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "large", "goodWith": ["rabbit", "children"]}, {"name": "Bubble", "type": "Rabbit", "img": "../photos/images/Rabbits/Lionhead - Lionhead Mix/Bubble/lionheads-are-the-best-v0-7q75evg84edg1.jpg", "location": "Cebu City", "breed": "Lionhead / Lionhead Mix", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Marshal", "type": "Rabbit", "img": "../photos/images/Rabbits/Holland Lop - Lop Mix/Marshal/my-holland-lop-is-so-small-v0-25sakzbd41je1.jpg", "location": "Davao City", "breed": "Holland Lop / Lop Mix", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["rabbit", "children"]}, {"name": "Latte", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Latte/1y0xdf1bt6zh1.jpeg", "location": "Baguio", "breed": "Cockatiel", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Chai", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Chai/dont-trust-this-cuteness-shes-pure-evil-im-a-new-lovebird-v0-0v8qst5892m81.jpg", "location": "Iloilo City", "breed": "African Lovebird", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Merry", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Merry/some-juvenile-eurasian-tree-sparrows-some-others-i-saw-today-v0-cf40by35g4ye1.jpg", "location": "Cagayan de Oro", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Ducky", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Ducky/looking-to-rehome-my-precious-green-cheek-conure-details-in-v0-ck2gb22m81ba1.jpg", "location": "Quezon City", "breed": "Green-cheeked Conure", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Abby", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Abby/unexpectedly-adopted-my-first-budgie-looking-for-advice-v0-gfcakpd2ywn91.jpg", "location": "Manila", "breed": "Budgerigar (Budgie)", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Mebo", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Mebo/are-my-cockatiels-male-or-female-v0-b1x8zdcmr7zh1.jpeg", "location": "Makati", "breed": "Cockatiel", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Nolla", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Nolla/my-beautiful-lovebird-v0-3wereoeb6qog1.jpg", "location": "Cebu City", "breed": "African Lovebird", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Oliver", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Oliver/eurasian-tree-sparrow-v0-435siu8fusnc1.jpg", "location": "Davao City", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Nona", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Nona/lost-my-10-year-old-green-cheek-conure-v0-bzhv3ah6bdse1.jpg", "location": "Manila", "breed": "Green-cheeked Conure", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Matcha", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Matcha/i-just-got-this-new-budgie-and-was-told-it-was-a-female-but-v0-fy4gu8uq2a281.jpg", "location": "Quezon City", "breed": "Budgerigar (Budgie)", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Sonny", "type": "Bird", "img": "../photos/images/Birds/Cockatiel/Sonny/here-to-demand-attention-again-v0-6wh8cjj8o7zh1.jpeg", "location": "Cebu City", "breed": "Cockatiel", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Dada", "type": "Bird", "img": "../photos/images/Birds/African Lovebird/Dada/new-love-bird-anyone-can-tell-me-which-species-would-love-v0-0i3kf338vnse1.jpg", "location": "Davao City", "breed": "African Lovebird", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Nana", "type": "Bird", "img": "../photos/images/Birds/Green-cheeked Conure/Nana/rehoming-my-green-cheeked-conure-v0-2kjnraboy9eh1.jpg", "location": "Baguio", "breed": "Green-cheeked Conure", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Water", "type": "Bird", "img": "../photos/images/Birds/Budgerigar (Budgie)/Water/goodbye-nimbus-v0-0elkewdxb3zh1.jpeg", "location": "Iloilo City", "breed": "Budgerigar (Budgie)", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "mixed", "size": "small", "goodWith": ["bird"]}, {"name": "Shine", "type": "Bird", "img": "../photos/images/Birds/Eurasian Tree Sparrow/Shine/eurasian-tree-sparrow-v0-4d8bpuqlmwlc1.jpg", "location": "Cagayan de Oro", "breed": "Eurasian Tree Sparrow (Maya)", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["bird"]}, {"name": "Peanut", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Peanut/which-type-of-syrian-hamster-v0-h7t1cd2i85ag1.jpg", "location": "Quezon City", "breed": "Syrian Hamster", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Mochi", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Mochi/is-she-a-winter-white-or-a-campbell-v0-61btcmdarrzb1.jpg", "location": "Manila", "breed": "Winter White Dwarf Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Biscuit", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Biscuit/what-type-of-dwarf-hamster-is-this-v0-7zrovh3cupzf1.jpg", "location": "Makati", "breed": "Campbell's Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Hazel", "type": "Hamster", "img": "../photos/images/Hamster/Roborovski Dwarf Hamster/Hazel/ancient-2-5-year-old-robo-with-tumor-v0-is2e5v2xm92d1.jpg", "location": "Cebu City", "breed": "Roborovski Dwarf Hamster", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Pebble", "type": "Hamster", "img": "../photos/images/Hamster/Chinese Hamster/Pebble/chinese-dwarf-appreciation-post-v0-2h8qhi73xufe1.jpg", "location": "Davao City", "breed": "Chinese Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Tater", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Tater/syrians-or-dwarfs-v0-bl15uvr0sdgd1.jpg", "location": "Manila", "breed": "Syrian Hamster", "age": "Senior", "lifeStage": "Senior", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Nutmeg", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Nutmeg/new-to-hamsters-need-help-i-got-a-winter-white-dwarf-v0-3e18v2rli6891.jpg", "location": "Quezon City", "breed": "Winter White Dwarf Hamster", "age": "Young", "lifeStage": "Young", "gender": "Male", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Sesame", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Sesame/does-anyone-know-what-kind-of-my-dwarf-my-ham-is-v0-aw2s6fyce48f1.jpg", "location": "Cebu City", "breed": "Campbell's Dwarf Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Churro", "type": "Hamster", "img": "../photos/images/Hamster/Roborovski Dwarf Hamster/Churro/the-tiniest-of-babies-is-she-a-russian-dwarf-like-i-was-told-v0-bf08oxe3ajt81.jpg", "location": "Davao City", "breed": "Roborovski Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Kiwi", "type": "Hamster", "img": "../photos/images/Hamster/Chinese Hamster/Kiwi/never-seen-a-white-chinese-dwarf-hamster-until-today-she-is-v0-1gmrodlu6on91.jpg", "location": "Baguio", "breed": "Chinese Hamster", "age": "Young", "lifeStage": "Young", "gender": "Female", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Gizmo", "type": "Hamster", "img": "../photos/images/Hamster/Syrian Hamster/Gizmo/my-big-fat-syrian-hamster-v0-23wlps2tmd8b1.jpg", "location": "Iloilo City", "breed": "Syrian Hamster", "age": "Baby", "lifeStage": "Baby / Juvenile", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Dumpling", "type": "Hamster", "img": "../photos/images/Hamster/Winter White Dwarf Hamster/Dumpling/is-my-russian-dwarf-hybrid-hamster-more-winter-white-v0-2d3srl8rcnzc1.jpg", "location": "Cagayan de Oro", "breed": "Winter White Dwarf Hamster", "age": "Adult", "lifeStage": "Adult", "gender": "Female", "color": "white", "size": "small", "goodWith": ["children", "hamster"]}, {"name": "Acorn", "type": "Hamster", "img": "../photos/images/Hamster/Campbell_s Dwarf Hamster/Acorn/would-anyone-be-able-to-tell-me-what-kind-of-hamster-my-v0-197rfvjg5qkb1.jpg", "location": "Quezon City", "breed": "Campbell's Dwarf Hamster", "age": "Senior", "lifeStage": "Senior", "gender": "Male", "color": "brown", "size": "small", "goodWith": ["children", "hamster"]}];
 
 document.addEventListener('DOMContentLoaded', () => {
   const searchInput = document.getElementById('petSearchInput');
@@ -441,12 +444,60 @@ document.addEventListener('DOMContentLoaded', () => {
   const clearFiltersButton = document.getElementById('clearPetFilters');
   const petsGrid = document.getElementById('petsGrid');
   let petCards = [];
+  let catalogOrder = [];
   let originalOrder = [];
+  let shuffledOrder = [];
   let currentPage = 1;
   const itemsPerPage = 9;
 
-  // Fetch pet dataset directly from PHP backend API
-  fetch('../php/Browse_page.php?action=get_pets')
+  const PET_AGE_MONTHS = {
+    Bella: 8, Polly: 4, Ellie: 7, Kitty: 3, Nala: 24, Cookie: 3, Mary: 4, Snow: 4,
+    Pixie: 8, Chase: 24, Winter: 6, Coco: 7, Oreo: 6, Bambi: 9, Pennu: 12, Ruby: 10,
+    Nolla: 8, Matcha: 12, Mochi: 2, Sesame: 6, Gizmo: 4, Olive: 10,
+    Marley: 12, Pearl: 36, Luna: 24, Shadow: 24, Misty: 12, Cinnamon: 36,
+    Lucy: 48, Minnie: 6, Toffee: 36, Yenyen: 48, Vinz: 24, Jen: 24,
+    Nightmare: 24, Bobs: 12, Mango: 6, Louie: 24, Marshal: 10, Merry: 9,
+    Mebo: 24, Nona: 8, Tater: 7, Kiwi: 4, Pebble: 4,
+    Cleo: 60, Ginger: 10, Mimi: 60, Solar: 24, Orange: 36,
+    Des: 36, Lily: 6, Kiki: 10, Acorn: 3, Ferscia: 12
+  };
+
+  const PET_SIZES = {
+    Bella: 'Medium', Polly: 'Small', Chase: 'Large', Nala: 'Large', Des: 'Large',
+    Pearl: 'Large', Shadow: 'Large', Cookie: 'Small', Cinnamon: 'Large', Snow: 'Small',
+    Minnie: 'Small', Yenyen: 'Large', Orange: 'Large', Jen: 'Large', Willow: 'Large'
+  };
+
+  const PET_COLORS = {
+    Bella: 'White & Orange', Polly: 'Calico', Marley: 'Fawn', Casper: 'White',
+    Maleficent: 'Tan', Pearl: 'Cream', Danny: 'Black & White', Ellie: 'Black & Tan',
+    Kitty: 'Tabby & White', Des: 'Calico', Luna: 'Black & White', Sophie: 'Gray & White',
+    Shadow: 'Black', Nala: 'Golden', Lily: 'Tabby & White', Cookie: 'Calico',
+    Misty: 'Fawn', Fluffy: 'Cream', Cinnamon: 'Brown Tabby', Mary: 'Brown',
+    Snow: 'Cream & Brown', Kiki: 'Seal Point', Lucy: 'Brown & White',
+    Zoey: 'Gray & White', Minnie: 'Black & White', Pixie: 'Brown & White',
+    Sam: 'Black', Yenyen: 'Seal Point', Toffee: 'Fawn', Molly: 'Black & White',
+    Cleo: 'Black', Chase: 'Tan & White', Stefan: 'Seal Point', Zyn: 'Seal Point',
+    Ginger: 'Brown & White', Ferscia: 'Tan', Mimi: 'White', Winter: 'Black & Brown',
+    Fery: 'White', Vinz: 'Seal Point', Solar: 'White', Owi: 'Black & White',
+    Jen: 'Calico', Nightmare: 'Black & White', Orange: 'Orange', Stella: 'Calico',
+    Coco: 'Tricolor', Daisy: 'Brown & White', Oreo: 'Brown & White',
+    Willow: 'Brown & White', Bambi: 'Tricolor', Bobs: 'White & Brown',
+    Pennu: 'Gray & White', Nakba: 'Cream', Jasper: 'White', Mango: 'Cream & Brown',
+    Ruby: 'White', Pipe: 'Orange & White', Cinna: 'Gray & White', Louie: 'White',
+    Olive: 'Brown', Polca: 'Gray & White', Bubble: 'Cream', Marshal: 'White',
+    Latte: 'White', Chai: 'Green & Orange', Merry: 'Brown & Gray', Ducky: 'Green',
+    Abby: 'Green & Yellow', Mebo: 'Gray & Yellow', Nolla: 'Green & Yellow',
+    Oliver: 'Brown & White', Nona: 'Green & Brown', Matcha: 'Blue & Green',
+    Sonny: 'Gray & Yellow', Dada: 'Green & Yellow', Nana: 'Green & Orange',
+    Water: 'Blue & White', Shine: 'Brown & Gray', Peanut: 'Golden',
+    Mochi: 'Gray', Biscuit: 'Golden', Hazel: 'Cream & Brown', Pebble: 'Gray',
+    Tater: 'Golden', Nutmeg: 'Gray', Sesame: 'Brown', Churro: 'White & Gray',
+    Kiwi: 'Gray & White', Gizmo: 'Cream', Dumpling: 'White', Acorn: 'Golden'
+  };
+
+  // Fetch pet dataset directly from PHP backend API (no-store so newly published pets show immediately)
+  fetch('../php/Browse_page.php?action=get_pets&_=' + Date.now(), { cache: 'no-store' })
     .then(res => {
       if (!res.ok) throw new Error(`Pet request failed with status ${res.status}`);
       return res.json();
@@ -455,11 +506,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!data || !Array.isArray(data.pets) || data.pets.length === 0) {
         throw new Error('Pet service returned empty or invalid response.');
       }
+      if (window.AdoptlyFavorites && typeof window.AdoptlyFavorites.refresh === 'function') {
+        window.AdoptlyFavorites.refresh(data.pets);
+      }
       buildPetCards(data.pets);
       initPageLogic();
     })
     .catch(err => {
-      console.warn('API fetch notice, using verified complete 144-pet catalog:', err);
+      console.warn('API fetch notice, using verified complete 92-pet catalog:', err);
       if (Array.isArray(window.FALLBACK_PETS) && window.FALLBACK_PETS.length > 0) {
         buildPetCards(window.FALLBACK_PETS);
         initPageLogic();
@@ -468,28 +522,50 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-  const PET_AGE_MONTHS = {
-    Bella: 8, Polly: 4, Ellie: 7, Kitty: 9, Nala: 5, Cookie: 3, Mary: 10, Snow: 6,
-    Pixie: 8, Chase: 4, Winter: 11, Coco: 7, Oreo: 3, Bambi: 9, Pennu: 3, Ruby: 5,
-    Nolla: 8, Matcha: 5, Mochi: 2, Sesame: 3, Gizmo: 4
-  };
+  // Accepts arrays or "dogs, Cats | kids" style strings and returns lowercase singular values
+  // ("dog", "cat"), so every pet's Good With data is recognised the same way.
+  function normalizeGoodWith(value) {
+    const items = Array.isArray(value) ? value : String(value || '').split(/[,|]/);
+    const aliases = {
+      dogs: 'dog', cats: 'cat', birds: 'bird', rabbits: 'rabbit',
+      bunny: 'rabbit', bunnies: 'rabbit', hamsters: 'hamster',
+      kids: 'children', child: 'children', none: 'alone', solitary: 'alone'
+    };
+    const values = items.map(item => String(item || '').toLowerCase().trim()).filter(Boolean).map(item => aliases[item] || item);
+    return [...new Set(values)];
+  }
 
-  function getAgeMonths(age) {
+  function getExplicitAgeMonths(age) {
     if (typeof age === 'number' && Number.isFinite(age)) return Math.max(0, Math.round(age * 12));
     const text = String(age || '').toLowerCase().trim();
-    const numbers = (text.match(/\d+(\.\d+)?/g) || []).map(Number);
-    if (numbers.length && /month|\bmos?\b/.test(text)) {
-      return Math.max(0, Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length));
-    }
+    if (!text || /<|under\b|\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+/.test(text)) return null;
+    const years = text.match(/(\d+(?:\.\d+)?)\s*(?:years?|\byrs?\b)/);
+    const months = text.match(/(\d+(?:\.\d+)?)\s*(?:months?|\bmos?\b)/);
+    if (!years && !months) return null;
+    return Math.max(0, Math.round(Number(years?.[1] || 0) * 12 + Number(months?.[1] || 0)));
+  }
+
+  function getAgeMonths(age) {
+    const exactMonths = getExplicitAgeMonths(age);
+    if (exactMonths !== null) return exactMonths;
+    const text = String(age || '').toLowerCase().trim();
     const stage = [
       [/\b(baby|kitten|puppy)\b/, 6],
       [/\byoung\b/, 24],
       [/\badult\b/, 48],
       [/\b(senior|old)\b/, 108]
     ].find(([pattern]) => pattern.test(text));
-    if (stage) return stage[1];
-    if (!numbers.length) return null;
-    return Math.max(0, Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length * 12));
+    return stage ? stage[1] : null;
+  }
+
+  function getAgeSortMonths(age) {
+    const text = String(age || '').toLowerCase().trim();
+    const range = text.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\d+/);
+    if (range) {
+      const value = Number(range[1]);
+      return /month|\bmos?\b/.test(text) ? value : value * 12;
+    }
+    return getExplicitAgeMonths(text) ?? getAgeMonths(text) ?? Number.POSITIVE_INFINITY;
   }
 
   function formatAge(months) {
@@ -500,35 +576,53 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${years} ${years === 1 ? 'yr' : 'yrs'} ${remainingMonths} months old`;
   }
 
+  function normalizeSizeValue(rawSize) {
+    const s = String(rawSize || '').toLowerCase().trim();
+    const m = s.match(/^(small|medium|large)\b/);
+    return m ? m[1] : s;
+  }
+
   function buildPetCards(pets) {
     petsGrid.replaceChildren();
-    const availablePets = pets.filter(p => (p.status || '').toLowerCase() !== 'adopted');
-    const adoptedPets = pets.filter(p => (p.status || '').toLowerCase() === 'adopted');
+    const publicPets = pets.filter(p => (p.status || '').toLowerCase() !== 'draft');
+    const availablePets = publicPets.filter(p => (p.status || '').toLowerCase() !== 'adopted');
+    const adoptedPets = publicPets.filter(p => (p.status || '').toLowerCase() === 'adopted');
     const sortedPets = [...availablePets, ...adoptedPets];
+
     sortedPets.forEach(pet => {
       const isFavorite = Boolean(window.AdoptlyFavorites && window.AdoptlyFavorites.has(pet.name));
       const isAdopted = (pet.status || '').toLowerCase() === 'adopted';
       const gIcon = pet.gender === 'Female' ? 'fa-venus' : 'fa-mars';
       const rawImg = pet.img || '';
-      const resolvedImg = rawImg ? (rawImg.startsWith('../') ? rawImg : (rawImg.startsWith('photos/') ? '../' + rawImg : '../photos/' + rawImg)) : '';
-      const ageMonths = PET_AGE_MONTHS[pet.name] ?? getAgeMonths(pet.age);
+      const resolvedImg = rawImg
+        ? ((rawImg.startsWith('../') || rawImg.startsWith('http') || rawImg.startsWith('data:'))
+          ? rawImg
+          : ((rawImg.startsWith('photos/') || rawImg.startsWith('uploads/')) ? '../' + rawImg : '../photos/' + rawImg))
+        : '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+      const explicitAgeMonths = PET_AGE_MONTHS[pet.name] ?? getExplicitAgeMonths(pet.age);
+      const ageMonths = explicitAgeMonths ?? getAgeMonths(pet.age);
+      const ageLabel = ageMonths === null ? (pet.age || '') : formatAge(ageMonths);
+      const rawColor = (pet.color && !/^(mixed|brown|black|white)$/i.test(String(pet.color).trim()))
+        ? pet.color
+        : (PET_COLORS[pet.name] || pet.color || '');
+      const colorFormatted = String(rawColor).replace(/\|/g, '/');
+      const rawSize = PET_SIZES[pet.name] || pet.size || 'medium';
+      const normalizedSize = normalizeSizeValue(rawSize) || 'medium';
 
       const article = document.createElement('article');
       article.className = 'pet-card bg-white rounded-3xl overflow-hidden shadow-sm border border-[#F3EBE7] flex flex-col';
-      article.setAttribute('data-type', pet.type);
-      article.setAttribute('data-image-path', resolvedImg || pet.img);
+      article.setAttribute('data-type', pet.type || '');
+      article.setAttribute('data-image-path', resolvedImg || pet.img || '');
       article.setAttribute('data-status', pet.status || 'available');
-      article.setAttribute('data-age', pet.age || '');
+      article.setAttribute('data-age', ageLabel);
       article.setAttribute('data-life-stage', pet.lifeStage || '');
       article.setAttribute('data-age-months', ageMonths === null ? '' : String(ageMonths));
       article.setAttribute('data-gender', pet.gender || '');
-      const petAverageSize = (pet.size || 'medium').toLowerCase().trim();
-      article.setAttribute('data-size', petAverageSize);
-      article.setAttribute('data-color', pet.color || '');
-      article.setAttribute('data-good-with', Array.isArray(pet.goodWith) ? pet.goodWith.join('|') : (pet.goodWith || ''));
+      article.setAttribute('data-size', normalizedSize);
+      article.setAttribute('data-color', colorFormatted);
+      article.setAttribute('data-good-with', normalizeGoodWith(pet.goodWith).join('|'));
+      article.setAttribute('data-db-added', pet.db_added ? '1' : '0');
       article.setAttribute('data-generated', 'true');
-
-      const colorFormatted = (pet.color || '').replace(/\|/g, '/');
 
       article.innerHTML = `
         <div class="relative h-56 w-full overflow-hidden">
@@ -550,12 +644,12 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex items-center gap-2">
               <i class="fa-solid fa-paw text-brand w-3.5"></i>
               <span class="breed-text">${pet.breed}</span>
-              <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#FAF5F3] text-gray-500 border border-[#EAE2DD] capitalize">${petAverageSize}</span>
+              <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#FAF5F3] text-gray-500 border border-[#EAE2DD] capitalize">${normalizedSize}</span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-gray-500 font-medium pt-1">
               <div class="flex items-center gap-1">
                 <i class="fa-solid fa-cake-candles text-brand w-3"></i>
-                <span>${pet.age}</span>
+                <span>${ageLabel}</span>
               </div>
               <div class="flex items-center gap-1">
                 <i class="fa-solid ${gIcon} text-brand w-3"></i>
@@ -582,7 +676,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function initPageLogic() {
     petCards = Array.from(petsGrid.querySelectorAll('.pet-card'));
-    originalOrder = [...petCards];
+    catalogOrder = [...petCards];
+    originalOrder = [...petCards].sort(compareNames);
+    const dbAddedCards = catalogOrder.filter(c => (c.dataset.status || '').toLowerCase() !== 'adopted' && c.dataset.dbAdded === '1');
+    const seededAvailableCards = catalogOrder.filter(c => (c.dataset.status || '').toLowerCase() !== 'adopted' && c.dataset.dbAdded !== '1');
+    const adoptedCards = catalogOrder.filter(c => (c.dataset.status || '').toLowerCase() === 'adopted');
+    for (let i = seededAvailableCards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [seededAvailableCards[i], seededAvailableCards[j]] = [seededAvailableCards[j], seededAvailableCards[i]];
+    }
+    shuffledOrder = [...dbAddedCards, ...seededAvailableCards, ...adoptedCards];
+    petCards = [...shuffledOrder];
+    petCards.forEach(card => petsGrid.appendChild(card));
+    if (sortHeader?.querySelector('span')) {
+      sortHeader.querySelector('span').textContent = 'Sorted by: Default';
+    }
+    document.querySelectorAll('.sort-option').forEach(option => {
+      const active = option.getAttribute('data-sort') === 'default';
+      option.classList.toggle('text-brand', active);
+      option.classList.toggle('font-semibold', active);
+      option.setAttribute('aria-pressed', String(active));
+    });
 
     const petIcons = { Dog: 'fa-dog', Cat: 'fa-cat', Bird: 'fa-dove', Rabbit: 'fa-paw', Hamster: 'fa-paw' };
 
@@ -638,8 +752,8 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (lowerType.startsWith('cat')) matchedVal = 'Cat';
       else if (lowerType.startsWith('rabbit')) matchedVal = 'Rabbit';
       else if (lowerType.startsWith('bird')) matchedVal = 'Bird';
-    else if (lowerType.startsWith('hamster')) matchedVal = 'Hamster';
-      
+      else if (lowerType.startsWith('hamster')) matchedVal = 'Hamster';
+
       const radio = document.querySelector(`input[name="typeFilter"][value="${matchedVal}"]`);
       if (radio) {
         radio.checked = true;
@@ -659,7 +773,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const breedLabel = document.getElementById('selectedBreedLabel');
         if (breedLabel) breedLabel.textContent = `Breed: ${breedRadio.value}`;
       }
-      if (filterBreed) filterBreed.value = breedParam;
+      if (filterBreed) {
+        const matchedOpt = Array.from(filterBreed.options).find(opt => opt.value.toLowerCase().trim() === lowerBreed);
+        if (!matchedOpt) filterBreed.add(new Option(breedParam, breedParam));
+        filterBreed.value = matchedOpt ? matchedOpt.value : breedParam;
+      }
     }
 
     if (locationParam && filterLocation) {
@@ -670,8 +788,10 @@ document.addEventListener('DOMContentLoaded', () => {
       searchInput.value = queryParam;
     }
 
+    updateFilterOptions();
+
     if (sizeParam) {
-      const lowerSize = sizeParam.toLowerCase().trim();
+      const lowerSize = normalizeSizeValue(sizeParam);
       const sizeRadio = document.querySelector(`input[name="sizeFilter"][value="${lowerSize}"]`);
       if (sizeRadio) {
         sizeRadio.checked = true;
@@ -757,73 +877,184 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function filterPets() {
-    const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+  function getRadioValue(name) {
+    return (document.querySelector(`input[name="${name}"]:checked`)?.value || 'all').toLowerCase();
+  }
+
+  const cleanValue = value => (value || '').toLowerCase().trim();
+  const FACET_FILTERS = {
+    ageFilter: {
+      cls: 'age-filter',
+      get: card => {
+        const age = cleanValue(card.dataset.age);
+        return age ? [`age:${age}`] : [];
+      },
+      label: value => {
+        const label = value.slice(4);
+        return label ? label.charAt(0).toUpperCase() + label.slice(1) : value;
+      }
+    },
+    sizeFilter: {
+      cls: 'size-filter',
+      order: ['small', 'medium', 'large'],
+      get: card => {
+        const s = normalizeSizeValue(card.dataset.size);
+        return s ? [s] : [];
+      }
+    },
+    genderFilter: { cls: 'gender-filter', order: ['male', 'female'], get: card => [cleanValue(card.dataset.gender)].filter(Boolean) },
+    colorFilter: {
+      cls: 'color-filter',
+      order: [
+        'black', 'black & white', 'black & brown', 'black & tan', 'white', 'white & black',
+        'white & orange', 'white & brown', 'white & gray', 'white & grey', 'gray', 'gray & white',
+        'brown', 'brown & white', 'brown & gray', 'brown tabby', 'tabby & white', 'calico',
+        'tortoiseshell', 'orange', 'orange & white', 'fawn', 'tan', 'tan & white', 'golden',
+        'cream', 'cream & brown', 'seal point', 'tricolor', 'green', 'green & orange',
+        'green & yellow', 'green & brown', 'blue & green', 'blue & white', 'gray & yellow'
+      ],
+      label: value => value.split(/\s+/).map(word => word ? word.charAt(0).toUpperCase() + word.slice(1) : word).join(' '),
+      get: card => [cleanValue(card.dataset.color)].filter(Boolean)
+    },
+    goodWithFilter: {
+      cls: 'goodwith-filter',
+      order: ['dog', 'cat', 'bird', 'rabbit', 'hamster', 'children', 'alone'],
+      labels: { dog: 'Dogs', cat: 'Cats', bird: 'Birds', rabbit: 'Rabbits', hamster: 'Hamsters', children: 'Children', alone: 'None (prefers to live alone)' },
+      get: card => (card.dataset.goodWith || '').split('|').map(cleanValue).filter(Boolean)
+    }
+  };
+  const FACET_NAMES = Object.keys(FACET_FILTERS);
+
+  function matchesFacet(card, name, value) {
+    return value === 'all' || FACET_FILTERS[name].get(card).includes(value);
+  }
+
+  // Search by name or keyword. Name matches substring ("ella" finds Bella); every other
+  // field must start with the typed word so "male" never matches "Female" or "Adopt Me".
+  const TYPE_WORDS = { dog: 'dog dogs', cat: 'cat cats', bird: 'bird birds', rabbit: 'rabbit rabbits bunny bunnies', hamster: 'hamster hamsters' };
+  const searchIndex = new WeakMap();
+  const splitWords = text => (text || '').toLowerCase().split(/[^a-z0-9ñ']+/).filter(Boolean);
+
+  function getSearchFields(card) {
+    if (!searchIndex.has(card)) {
+      const type = (card.dataset.type || '').toLowerCase();
+      searchIndex.set(card, {
+        name: (card.querySelector('h3')?.textContent || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+        words: splitWords([
+          type, TYPE_WORDS[type] || '',
+          card.querySelector('.breed-text')?.textContent,
+          card.querySelector('.location-text')?.textContent,
+          card.dataset.age, card.dataset.gender, card.dataset.size, card.dataset.color
+        ].join(' '))
+      });
+    }
+    return searchIndex.get(card);
+  }
+
+  function matchesSearchQuery(card, query) {
+    const { name, words } = getSearchFields(card);
+    if (name.includes(query)) return true;
+    return splitWords(query).every(token => {
+      const forms = [token];
+      if (token.length > 3 && token.endsWith('ies')) forms.push(token.slice(0, -3) + 'y');
+      else if (token.length > 3 && token.endsWith('s')) forms.push(token.slice(0, -1));
+      return forms.some(form => name.includes(form) || words.some(word => word.startsWith(form)));
+    });
+  }
+
+  function matchesBaseFilters(card) {
+    const query = searchInput ? searchInput.value.toLowerCase().replace(/\s+/g, ' ').trim() : '';
     const typeChecked = document.querySelector('input[name="typeFilter"]:checked');
     const selectedType = (typeChecked ? typeChecked.value : (filterType?.value || 'All')).toLowerCase();
     const breedChecked = document.querySelector('input[name="breedFilter"]:checked');
     const selectedBreed = (breedChecked ? breedChecked.value : (filterBreed?.value || 'All')).toLowerCase();
     const locationQuery = filterLocation ? filterLocation.value.toLowerCase().trim() : '';
-    const selectedAge = document.querySelector('input[name="ageFilter"]:checked')?.value.toLowerCase() || '';
-    const selectedSize = document.querySelector('input[name="sizeFilter"]:checked')?.value.toLowerCase() || '';
-    const selectedGender = document.querySelector('input[name="genderFilter"]:checked')?.value.toLowerCase() || '';
-    const selectedColor = document.querySelector('input[name="colorFilter"]:checked')?.value.toLowerCase() || '';
-    const goodWithChecked = document.querySelector('input[name="goodWithFilter"]:checked');
-    const selectedGoodWith = (goodWithChecked ? goodWithChecked.value : 'all').toLowerCase();
+
+    const petType = (card.dataset.type || '').toLowerCase();
+    const petBreed = (card.querySelector('.breed-text')?.textContent || '').toLowerCase();
+    const petLocation = (card.querySelector('.location-text')?.textContent || '').toLowerCase();
+
+    const matchesSearch = !query || matchesSearchQuery(card, query);
+    const matchesType = selectedType === 'all' || petType === selectedType;
+    const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed || petBreed.includes(selectedBreed) || selectedBreed.includes(petBreed);
+    const matchesLocation = !locationQuery || petLocation.includes(locationQuery) || locationQuery.includes(petLocation);
+    return matchesSearch && matchesType && matchesBreed && matchesLocation;
+  }
+
+  function sortFacetValues(values, order = []) {
+    return [...values].sort((a, b) => {
+      if (a.startsWith('age:') && b.startsWith('age:')) {
+        const ageDifference = getAgeSortMonths(a.slice(4)) - getAgeSortMonths(b.slice(4));
+        if (Number.isFinite(ageDifference) && ageDifference !== 0) return ageDifference;
+      }
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? Infinity : ia) - (ib === -1 ? Infinity : ib);
+      if (a === 'under-1-year') return -1;
+      if (b === 'under-1-year') return 1;
+      if (Number.isFinite(Number(a)) && Number.isFinite(Number(b))) return Number(a) - Number(b);
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+  }
+
+  function updateFilterOptions() {
+    const selection = {};
+    FACET_NAMES.forEach(name => { selection[name] = getRadioValue(name); });
+    const baseCards = petCards.filter(matchesBaseFilters);
+    let available = {};
+
+    for (let pass = 0; pass < FACET_NAMES.length + 1; pass++) {
+      let changed = false;
+      available = {};
+      FACET_NAMES.forEach(name => {
+        const pool = baseCards.filter(card => FACET_NAMES.every(other => other === name || matchesFacet(card, other, selection[other])));
+        const values = new Set();
+        pool.forEach(card => FACET_FILTERS[name].get(card).forEach(v => { if (v) values.add(v); }));
+        available[name] = values;
+        if (selection[name] !== 'all' && !values.has(selection[name])) {
+          selection[name] = 'all';
+          changed = true;
+        }
+      });
+      if (!changed) break;
+    }
+
+    FACET_NAMES.forEach(name => {
+      const def = FACET_FILTERS[name];
+      const container = document.querySelector(`input[name="${name}"]`)?.closest('.filter-content');
+      if (!container) return;
+      const options = ['all', ...sortFacetValues(available[name], def.order)];
+      container.replaceChildren(...options.map(value => {
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2 cursor-pointer';
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = name;
+        input.className = `${def.cls} rounded-full text-brand`;
+        input.value = value;
+        input.checked = value === selection[name];
+        const text = value === 'all' ? 'All' : (def.labels?.[value] || def.label?.(value) || value.charAt(0).toUpperCase() + value.slice(1));
+        label.append(input, ` ${text}`);
+        return label;
+      }));
+    });
+
+    const sizeLabel = document.getElementById('selectedSizeLabel');
+    if (sizeLabel) {
+      sizeLabel.textContent = selection.sizeFilter !== 'all'
+        ? `Size: ${selection.sizeFilter.charAt(0).toUpperCase() + selection.sizeFilter.slice(1)}`
+        : 'Size';
+    }
+    syncActiveFilterRadios();
+  }
+
+  function filterPets() {
+    updateFilterOptions();
+    const selection = {};
+    FACET_NAMES.forEach(name => { selection[name] = getRadioValue(name); });
 
     petCards.forEach(card => {
-      const fullText = card.textContent.toLowerCase();
-      const petType = (card.dataset.type || '').toLowerCase();
-      const petBreed = (card.querySelector('.breed-text')?.textContent || '').toLowerCase();
-      const petLocation = (card.querySelector('.location-text')?.textContent || '').toLowerCase();
-      const petAge = (card.dataset.age || '').toLowerCase();
-      const petLifeStage = (card.dataset.lifeStage || '').toLowerCase();
-      const petSize = (card.dataset.size || '').toLowerCase().trim();
-      const petGender = (card.dataset.gender || '').toLowerCase();
-      const petColor = (card.dataset.color || '').toLowerCase().trim();
-
-      const petGoodWith = (card.dataset.goodWith || '').toLowerCase().split(/[|,\s]+/).filter(Boolean);
-
-      const matchesSearch = !query || fullText.includes(query);
-      const matchesType = selectedType === 'all' || petType === selectedType;
-      const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed || petBreed.includes(selectedBreed) || selectedBreed.includes(petBreed);
-      const matchesLocation = !locationQuery || petLocation.includes(locationQuery) || locationQuery.includes(petLocation);
-
-      // Smart age & life-stage matching (synced with Adoptly_Pets_Categorized.xlsx)
-      let matchesAge = true;
-      if (selectedAge) {
-        if (selectedAge === 'baby') {
-          matchesAge = petLifeStage.includes('baby') || petAge.includes('baby') || petAge.includes('kitten') || petAge.includes('puppy') || petAge.includes('<1');
-        } else if (selectedAge === 'kitten') {
-          matchesAge = petAge.includes('kitten') || (petType === 'cat' && (petLifeStage.includes('baby') || petAge.includes('baby') || petAge.includes('<1')));
-        } else if (selectedAge === 'puppy') {
-          matchesAge = petAge.includes('puppy') || (petType === 'dog' && (petLifeStage.includes('baby') || petAge.includes('baby') || petAge.includes('<1')));
-        } else if (selectedAge === 'young') {
-          matchesAge = petLifeStage === 'young' || petAge.includes('young') || petAge.includes('1 year');
-        } else if (selectedAge === 'adult') {
-          matchesAge = petLifeStage === 'adult' || petAge.includes('adult') || petAge.includes('3-8') || petAge.includes('4 year') || petAge.includes('4-7');
-        } else if (selectedAge === 'senior') {
-          matchesAge = petLifeStage === 'senior' || petAge.includes('senior') || petAge.includes('old') || petAge.includes('5-8') || petAge.includes('8+');
-        } else {
-          matchesAge = (petAge === selectedAge);
-        }
-      }
-
-      // Average pet size matching (filters based on average breed/adult size, not current baby size)
-      const matchesSize = !selectedSize || petSize === selectedSize || petSize.includes(selectedSize);
-
-      // Gender matching
-      const matchesGender = !selectedGender || petGender === selectedGender;
-
-      // Strict color matching:
-      // If a color filter is selected, pet's color must match exactly
-      const matchesColor = !selectedColor || petColor === selectedColor;
-
-      // Good With matching
-      const matchesGoodWith = selectedGoodWith === 'all' || petGoodWith.includes(selectedGoodWith) || (card.dataset.goodWith || '').toLowerCase().includes(selectedGoodWith);
-
-      const isVisible = matchesSearch && matchesType && matchesBreed && matchesLocation
-        && matchesAge && matchesSize && matchesGender && matchesColor && matchesGoodWith;
+      const isVisible = matchesBaseFilters(card)
+        && FACET_NAMES.every(name => matchesFacet(card, name, selection[name]));
       card.dataset.visible = isVisible ? 'true' : 'false';
     });
 
@@ -873,8 +1104,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const sizeLabel = document.getElementById('selectedSizeLabel');
       if (sizeLabel) {
         const val = radio.value;
-        const cap = val.charAt(0).toUpperCase() + val.slice(1);
-        sizeLabel.textContent = `Size: ${cap}`;
+        sizeLabel.textContent = val === 'all' ? 'Size' : `Size: ${val.charAt(0).toUpperCase() + val.slice(1)}`;
       }
       filterPets();
     } else {
@@ -891,13 +1121,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const groupName = radio.name;
       const prevChecked = activeFilterRadios.get(groupName);
 
-      if (prevChecked === radio) {
-        // Second click on the same selected radio -> undo / uncheck
+      if (prevChecked === radio && radio.value.toLowerCase() !== 'all') {
         radio.checked = false;
         activeFilterRadios.delete(groupName);
         handleFilterUndo(radio);
       } else {
-        // First click or selecting a different radio
         radio.checked = true;
         activeFilterRadios.set(groupName, radio);
         handleFilterSelect(radio);
@@ -926,16 +1154,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const sizeLabel = document.getElementById('selectedSizeLabel');
       if (sizeLabel) sizeLabel.textContent = 'Size';
 
-      document.querySelectorAll('input[name="ageFilter"], input[name="sizeFilter"], input[name="genderFilter"], input[name="colorFilter"]')
-        .forEach(input => { input.checked = false; });
-      const allGoodWith = document.querySelector('input[name="goodWithFilter"][value="all"]');
-      if (allGoodWith) allGoodWith.checked = true;
+      FACET_NAMES.forEach(name => {
+        const allOption = document.querySelector(`input[name="${name}"][value="all"]`);
+        if (allOption) allOption.checked = true;
+      });
 
       if (window.history && window.history.replaceState) {
         window.history.replaceState({}, '', window.location.pathname);
       }
       updateBreedOptions();
-      syncActiveFilterRadios();
       filterPets();
     });
   }
@@ -956,26 +1183,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const sortDropdown = document.getElementById('sortDropdown');
   const sortChevron = document.getElementById('sortChevron');
 
+  const petName = card => (card.querySelector('h3')?.textContent || '').trim();
+  const compareNames = (a, b) => petName(a).localeCompare(petName(b), undefined, { sensitivity: 'base', numeric: true })
+    || catalogOrder.indexOf(a) - catalogOrder.indexOf(b);
+
   function ageSortKey(card) {
     const months = Number(card.dataset.ageMonths);
     return card.dataset.ageMonths && Number.isFinite(months) ? months : null;
   }
   const compareAges = (a, b, oldestFirst) => {
     const ka = ageSortKey(a), kb = ageSortKey(b);
-    if (ka === null || kb === null) return (ka === null) - (kb === null) || originalOrder.indexOf(a) - originalOrder.indexOf(b);
-    return (oldestFirst ? kb - ka : ka - kb) || originalOrder.indexOf(a) - originalOrder.indexOf(b);
+    if (ka === null || kb === null) return (ka === null) - (kb === null) || catalogOrder.indexOf(a) - catalogOrder.indexOf(b);
+    return (oldestFirst ? kb - ka : ka - kb) || catalogOrder.indexOf(a) - catalogOrder.indexOf(b);
   };
 
   function sortPets(type) {
-    let sorted = [...originalOrder];
-    if (type === 'newest') sorted = [...originalOrder];
+    let sorted = [...shuffledOrder];
+    if (type === 'newest') sorted = [...catalogOrder];
     else if (type === 'oldest') sorted.sort((a, b) => compareAges(a, b, true));
     else if (type === 'youngest') sorted.sort((a, b) => compareAges(a, b, false));
-    else if (type === 'name-asc') {
-      sorted.sort((a, b) => a.querySelector('h3').textContent.trim().localeCompare(b.querySelector('h3').textContent.trim()));
-    } else if (type === 'name-desc') {
-      sorted.sort((a, b) => b.querySelector('h3').textContent.trim().localeCompare(a.querySelector('h3').textContent.trim()));
-    }
+    else if (type === 'name-asc') sorted.sort(compareNames);
+    else if (type === 'name-desc') sorted.sort((a, b) => compareNames(b, a));
 
     const available = sorted.filter(c => (c.dataset.status || '').toLowerCase() !== 'adopted');
     const adopted = sorted.filter(c => (c.dataset.status || '').toLowerCase() === 'adopted');
@@ -1009,9 +1237,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.querySelectorAll('.sort-option').forEach(option => {
-    option.addEventListener('click', () => {
+    option.type = 'button';
+    option.addEventListener('click', event => {
+      event.stopPropagation();
       const sortType = option.getAttribute('data-sort');
-      sortHeader.querySelector('span').textContent = `Sorted by: ${option.textContent}`;
+      if (sortHeader?.querySelector('span')) {
+        sortHeader.querySelector('span').textContent = `Sorted by: ${option.textContent.trim()}`;
+      }
       sortPets(sortType);
       sortDropdown.classList.add('hidden');
       sortChevron.classList.remove('rotate-180');
@@ -1069,10 +1301,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (selectedType && selectedType !== 'All') activeFilters.push(selectedType);
       if (selectedBreed && selectedBreed !== 'All') activeFilters.push(selectedBreed);
       if (filterLocation?.value.trim()) activeFilters.push(`location: ${filterLocation.value.trim()}`);
-      if (selectedAge) activeFilters.push(`age: ${selectedAge.parentElement.textContent.trim()}`);
-      if (selectedSize) activeFilters.push(`size: ${selectedSize.parentElement.textContent.trim()}`);
-      if (selectedGender) activeFilters.push(`gender: ${selectedGender.parentElement.textContent.trim()}`);
-      if (selectedColor) activeFilters.push(`color: ${selectedColor.parentElement.textContent.trim()}`);
+      if (selectedAge && selectedAge.value !== 'all') activeFilters.push(`age: ${selectedAge.parentElement.textContent.trim()}`);
+      if (selectedSize && selectedSize.value !== 'all') activeFilters.push(`size: ${selectedSize.parentElement.textContent.trim()}`);
+      if (selectedGender && selectedGender.value !== 'all') activeFilters.push(`gender: ${selectedGender.parentElement.textContent.trim()}`);
+      if (selectedColor && selectedColor.value !== 'all') activeFilters.push(`color: ${selectedColor.parentElement.textContent.trim()}`);
       if (selectedGoodWith && selectedGoodWith.value !== 'all') {
         activeFilters.push(`good with: ${selectedGoodWith.parentElement.textContent.trim()}`);
       }
@@ -1087,7 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pagination) pagination.classList.toggle('hidden', visibleCards.length === 0);
   }
 
-    document.querySelector('[aria-label="Previous Page"]')?.addEventListener('click', () => {
+  document.querySelector('[aria-label="Previous Page"]')?.addEventListener('click', () => {
     if (currentPage > 1) {
       showPage(currentPage - 1);
       if (petsGrid) window.scrollTo({ top: Math.max(0, petsGrid.offsetTop - 100), behavior: 'smooth' });

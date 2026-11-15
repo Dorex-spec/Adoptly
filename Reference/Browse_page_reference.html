@@ -178,7 +178,8 @@ tailwind.config = {
             <i id="sortChevron" class="fa-solid fa-chevron-down text-brand text-[10px] transition-transform"></i>
           </div>
           <div id="sortDropdown" class="hidden absolute right-0 mt-2 w-44 bg-white border border-gray-200 rounded-xl shadow-lg py-2 z-20 text-xs">
-            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="newest">Newest</button>
+            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="default">Default</button>
+            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="newest">Original order</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="oldest">Oldest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="youngest">Youngest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="name-asc">Name A-Z</button>
@@ -407,7 +408,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const clearFiltersButton = document.getElementById('clearPetFilters');
   const petsGrid = document.getElementById('petsGrid');
   let petCards = [];
+  let catalogOrder = [];
   let originalOrder = [];
+  let shuffledOrder = [];
   let currentPage = 1;
   const itemsPerPage = 9;
 
@@ -421,9 +424,49 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const PET_AGE_MONTHS = {
-    Bella: 8, Polly: 4, Ellie: 7, Kitty: 9, Nala: 5, Cookie: 3, Mary: 10, Snow: 6,
-    Pixie: 8, Chase: 4, Winter: 11, Coco: 7, Oreo: 3, Bambi: 9, Pennu: 3, Ruby: 5,
-    Nolla: 8, Matcha: 5, Mochi: 2, Sesame: 3, Gizmo: 4
+    Bella: 8, Polly: 4, Ellie: 7, Kitty: 3, Nala: 24, Cookie: 3, Mary: 4, Snow: 4,
+    Pixie: 8, Chase: 24, Winter: 6, Coco: 7, Oreo: 3, Bambi: 9, Pennu: 3, Ruby: 10,
+    Nolla: 8, Matcha: 12, Mochi: 2, Sesame: 6, Gizmo: 4, Olive: 10,
+    Marley: 12, Pearl: 36, Luna: 24, Shadow: 24, Misty: 12, Cinnamon: 36,
+    Lucy: 48, Minnie: 6, Toffee: 36, Yenyen: 48, Vinz: 24, Jen: 24,
+    Nightmare: 24, Bobs: 12, Mango: 6, Louie: 24, Marshal: 10, Merry: 9,
+    Mebo: 24, Nona: 8, Tater: 7, Kiwi: 4, Pebble: 4,
+    Cleo: 60, Ginger: 10, Mimi: 60, Solar: 24, Orange: 36,
+    Des: 36, Lily: 6, Kiki: 10, Acorn: 3, Ferscia: 12, Oreo: 6, Pennu: 12
+  };
+
+  const PET_SIZES = {
+    Bella: 'Medium', Polly: 'Small', Chase: 'Large', Nala: 'Large', Des: 'Large',
+    Pearl: 'Large', Shadow: 'Large', Cookie: 'Small', Cinnamon: 'Large', Snow: 'Small',
+    Minnie: 'Small', Yenyen: 'Large', Orange: 'Large', Jen: 'Large', Willow: 'Large'
+  };
+
+  const PET_COLORS = {
+    Bella: 'White & Orange', Polly: 'Calico', Marley: 'Fawn', Casper: 'White',
+    Maleficent: 'Tan', Pearl: 'Cream', Danny: 'Black & White', Ellie: 'Black & Tan',
+    Kitty: 'Tabby & White', Des: 'Calico', Luna: 'Black & White', Sophie: 'Gray & White',
+    Shadow: 'Black', Nala: 'Golden', Lily: 'Tabby & White', Cookie: 'Calico',
+    Misty: 'Fawn', Fluffy: 'Cream', Cinnamon: 'Brown Tabby', Mary: 'Brown',
+    Snow: 'Cream & Brown', Kiki: 'Seal Point', Lucy: 'Brown & White',
+    Zoey: 'Gray & White', Minnie: 'Black & White', Pixie: 'Brown & White',
+    Sam: 'Black', Yenyen: 'Seal Point', Toffee: 'Fawn', Molly: 'Black & White',
+    Cleo: 'Black', Chase: 'Tan & White', Stefan: 'Seal Point', Zyn: 'Seal Point',
+    Ginger: 'Brown & White', Ferscia: 'Tan', Mimi: 'White', Winter: 'Black & Brown',
+    Fery: 'White', Vinz: 'Seal Point', Solar: 'White', Owi: 'Black & White',
+    Jen: 'Calico', Nightmare: 'Black & White', Orange: 'Orange', Stella: 'Calico',
+    Coco: 'Tricolor', Daisy: 'Brown & White', Oreo: 'Brown & White',
+    Willow: 'Brown & White', Bambi: 'Tricolor', Bobs: 'White & Brown',
+    Pennu: 'Gray & White', Nakba: 'Cream', Jasper: 'White', Mango: 'Cream & Brown',
+    Ruby: 'White', Pipe: 'Orange & White', Cinna: 'Gray & White', Louie: 'White',
+    Olive: 'Brown', Polca: 'Gray & White', Bubble: 'Cream', Marshal: 'White',
+    Latte: 'White', Chai: 'Green & Orange', Merry: 'Brown & Gray', Ducky: 'Green',
+    Abby: 'Green & Yellow', Mebo: 'Gray & Yellow', Nolla: 'Green & Yellow',
+    Oliver: 'Brown & White', Nona: 'Green & Brown', Matcha: 'Blue & Green',
+    Sonny: 'Gray & Yellow', Dada: 'Green & Yellow', Nana: 'Green & Orange',
+    Water: 'Blue & White', Shine: 'Brown & Gray', Peanut: 'Golden',
+    Mochi: 'Gray', Biscuit: 'Golden', Hazel: 'Cream & Brown', Pebble: 'Gray',
+    Tater: 'Golden', Nutmeg: 'Gray', Sesame: 'Brown', Churro: 'White & Gray',
+    Kiwi: 'Gray & White', Gizmo: 'Cream', Dumpling: 'White', Acorn: 'Golden'
   };
 
   // Fetch pet dataset directly from PHP backend API
@@ -467,12 +510,16 @@ document.addEventListener('DOMContentLoaded', () => {
       article.className = 'pet-card bg-white rounded-3xl overflow-hidden shadow-sm border border-[#F3EBE7] flex flex-col';
       article.setAttribute('data-type', pet.type);
       article.setAttribute('data-image-path', pet.img);
-      const ageMonths = PET_AGE_MONTHS[pet.name] ?? getAgeMonths(pet.age);
-      article.setAttribute('data-age', pet.age || '');
+      const explicitAgeMonths = PET_AGE_MONTHS[pet.name] ?? getExplicitAgeMonths(pet.age);
+      const ageMonths = explicitAgeMonths ?? getAgeMonths(pet.age);
+      const ageLabel = ageMonths === null ? (pet.age || '') : formatAge(ageMonths);
+      const color = PET_COLORS[pet.name] || pet.color || '';
+      const size = PET_SIZES[pet.name] || pet.size || '';
+      article.setAttribute('data-age', ageLabel);
       article.setAttribute('data-age-months', ageMonths === null ? '' : String(ageMonths));
       article.setAttribute('data-gender', pet.gender || '');
-      article.setAttribute('data-size', pet.size || '');
-      article.setAttribute('data-color', pet.color || '');
+      article.setAttribute('data-size', size);
+      article.setAttribute('data-color', color);
       article.setAttribute('data-good-with', normalizeGoodWith(pet.goodWith).join('|'));
       article.setAttribute('data-generated', 'true');
 
@@ -499,7 +546,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="flex items-center gap-4">
               <div class="flex items-center gap-1.5">
                 <i class="fa-solid fa-cake-candles text-brand w-3.5"></i>
-                <span>${ageMonths === null ? pet.age : formatAge(ageMonths)}</span>
+                <span>${ageLabel}</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <i class="fa-solid ${gIcon} text-brand w-3.5"></i>
@@ -522,7 +569,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function initPageLogic() {
     petCards = Array.from(petsGrid.querySelectorAll('.pet-card'));
-    originalOrder = [...petCards];
+    catalogOrder = [...petCards];
+    originalOrder = [...petCards].sort(compareNames);
+    shuffledOrder = [...catalogOrder];
+    for (let i = shuffledOrder.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledOrder[i], shuffledOrder[j]] = [shuffledOrder[j], shuffledOrder[i]];
+    }
+    petCards = [...shuffledOrder];
+    petCards.forEach(card => petsGrid.appendChild(card));
+    sortHeader.querySelector('span').textContent = 'Sorted by: Default';
+    document.querySelectorAll('.sort-option').forEach(option => {
+      const active = option.getAttribute('data-sort') === 'default';
+      option.classList.toggle('text-brand', active);
+      option.classList.toggle('font-semibold', active);
+      option.setAttribute('aria-pressed', String(active));
+    });
 
     const petIcons = { Dog: 'fa-dog', Cat: 'fa-cat', Bird: 'fa-dove' };
 
@@ -628,22 +690,36 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getAgeMonths(age) {
-    if (typeof age === 'number' && Number.isFinite(age)) return Math.max(0, Math.round(age * 12));
+    const exactMonths = getExplicitAgeMonths(age);
+    if (exactMonths !== null) return exactMonths;
     const text = String(age || '').toLowerCase().trim();
-    const numbers = (text.match(/\d+(\.\d+)?/g) || []).map(Number);
-    if (numbers.length && /month|\bmos?\b/.test(text)) {
-      return Math.max(0, Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length));
-    }
-
     const stage = [
       [/\b(baby|kitten|puppy)\b/, 6],
       [/\byoung\b/, 24],
       [/\badult\b/, 48],
       [/\b(senior|old)\b/, 108]
     ].find(([pattern]) => pattern.test(text));
-    if (stage) return stage[1];
-    if (!numbers.length) return null;
-    return Math.max(0, Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length * 12));
+    return stage ? stage[1] : null;
+  }
+
+  function getAgeSortMonths(age) {
+    const text = String(age || '').toLowerCase().trim();
+    const range = text.match(/(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\d+/);
+    if (range) {
+      const value = Number(range[1]);
+      return /month|\bmos?\b/.test(text) ? value : value * 12;
+    }
+    return getExplicitAgeMonths(text) ?? getAgeMonths(text) ?? Number.POSITIVE_INFINITY;
+  }
+
+  function getExplicitAgeMonths(age) {
+    if (typeof age === 'number' && Number.isFinite(age)) return Math.max(0, Math.round(age * 12));
+    const text = String(age || '').toLowerCase().trim();
+    if (!text || /<|under\b|\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+/.test(text)) return null;
+    const years = text.match(/(\d+(?:\.\d+)?)\s*(?:years?|\byrs?\b)/);
+    const months = text.match(/(\d+(?:\.\d+)?)\s*(?:months?|\bmos?\b)/);
+    if (!years && !months) return null;
+    return Math.max(0, Math.round(Number(years?.[1] || 0) * 12 + Number(months?.[1] || 0)));
   }
 
   function formatAge(months) {
@@ -664,17 +740,30 @@ document.addEventListener('DOMContentLoaded', () => {
   const FACET_FILTERS = {
     ageFilter: {
       cls: 'age-filter',
-      label: value => formatAge(Number(value)),
-      labels: { 'under-1-year': '1 year old and below' },
       get: card => {
-        const months = Number(card.dataset.ageMonths);
-        if (!card.dataset.ageMonths || !Number.isFinite(months)) return [];
-        return [months <= 12 ? 'under-1-year' : String(months)];
+        const age = cleanValue(card.dataset.age);
+        return age ? [`age:${age}`] : [];
+      },
+      label: value => {
+        const label = value.slice(4);
+        return label ? label.charAt(0).toUpperCase() + label.slice(1) : value;
       }
     },
     sizeFilter: { cls: 'size-filter', order: ['small', 'medium', 'large'], get: card => [cleanValue(card.dataset.size)] },
     genderFilter: { cls: 'gender-filter', order: ['male', 'female'], get: card => [cleanValue(card.dataset.gender)] },
-    colorFilter: { cls: 'color-filter', order: ['black', 'white', 'brown', 'mixed'], get: card => [cleanValue(card.dataset.color)] },
+    colorFilter: {
+      cls: 'color-filter',
+      order: [
+        'black', 'black & white', 'black & brown', 'black & tan', 'white', 'white & black',
+        'white & orange', 'white & brown', 'white & gray', 'white & grey', 'gray', 'gray & white',
+        'brown', 'brown & white', 'brown & gray', 'brown tabby', 'tabby & white', 'calico',
+        'tortoiseshell', 'orange', 'orange & white', 'fawn', 'tan', 'tan & white', 'golden',
+        'cream', 'cream & brown', 'seal point', 'tricolor', 'green', 'green & orange',
+        'green & yellow', 'green & brown', 'blue & green', 'blue & white', 'gray & yellow'
+      ],
+      label: value => value.split(/\s+/).map(word => word ? word.charAt(0).toUpperCase() + word.slice(1) : word).join(' '),
+      get: card => [cleanValue(card.dataset.color)]
+    },
     goodWithFilter: {
       cls: 'goodwith-filter', order: ['dog', 'cat', 'bird', 'rabbit', 'hamster', 'alone'],
       labels: { dog: 'Dogs', cat: 'Cats', bird: 'Birds', rabbit: 'Rabbits', hamster: 'Hamsters', alone: 'None (prefers to live alone)' },
@@ -740,6 +829,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function sortFacetValues(values, order = []) {
     return [...values].sort((a, b) => {
+      if (a.startsWith('age:') && b.startsWith('age:')) {
+        const ageDifference = getAgeSortMonths(a.slice(4)) - getAgeSortMonths(b.slice(4));
+        if (Number.isFinite(ageDifference) && ageDifference !== 0) return ageDifference;
+      }
       const ia = order.indexOf(a), ib = order.indexOf(b);
       if (ia !== -1 || ib !== -1) return (ia === -1 ? Infinity : ia) - (ib === -1 ? Infinity : ib);
       if (a === 'under-1-year') return -1;
@@ -870,8 +963,9 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   function sortPets(type) {
-    let sorted = [...originalOrder];
-    if (type === 'oldest') sorted.sort((a, b) => compareAges(a, b, true));
+    let sorted = [...shuffledOrder];
+    if (type === 'newest') sorted = [...catalogOrder];
+    else if (type === 'oldest') sorted.sort((a, b) => compareAges(a, b, true));
     else if (type === 'youngest') sorted.sort((a, b) => compareAges(a, b, false));
     else if (type === 'name-asc') sorted.sort(compareNames);
     else if (type === 'name-desc') sorted.sort((a, b) => compareNames(b, a));

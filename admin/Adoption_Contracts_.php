@@ -2,9 +2,53 @@
 if (!headers_sent()) { header('Content-Type: text/html; charset=UTF-8'); } 
 require_once __DIR__ . '/admin_helpers.php';
 require_once __DIR__ . '/../database/db.php';
+admin_require_login();
 
-// Handle admin tablet sign-off POST
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'tablet_sign') {
+// Handle admin tablet sign-off, Ready-for-Adoption promotion & contract revocation POST
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action'])) {
+    $postAction = (string)$_POST['action'];
+    $targetAppId = (int)($_POST['app_id'] ?? 0);
+    if ($postAction === 'revoke_contract' && $targetAppId > 0) {
+        $targetApp = db_get_application($targetAppId);
+        if ($targetApp && !empty($targetApp['reference_id'])) {
+            db_update_application_stage(
+                (string)$targetApp['reference_id'],
+                'verify_documents',
+                2,
+                'verify_docs',
+                'Contract Revoked — Docs Review',
+                null,
+                true
+            );
+            $targetApp = db_get_application($targetAppId);
+            if ($targetApp) {
+                $targetApp['notes'] = trim(($targetApp['notes'] ?? '') . "\n[" . date('Y-m-d H:i') . " Contract draft revoked by " . get_current_admin_name() . "]");
+                db_save_or_update_application($targetApp);
+            }
+        }
+        header('Location: ADOPTION_REVIEW_V1.php?revoked=1');
+        exit;
+    } elseif ($postAction === 'advance_ready' && $targetAppId > 0) {
+        $targetApp = db_get_application($targetAppId);
+        if ($targetApp && !empty($targetApp['reference_id'])) {
+            $curStatus = strtolower(trim((string)($targetApp['status'] ?? '')));
+            if (!in_array($curStatus, ['finalized', 'adopted', 'rejected'], true)) {
+                db_update_application_stage(
+                    (string)$targetApp['reference_id'],
+                    'record_adoptions',
+                    4,
+                    'approved',
+                    'Ready for Adoption',
+                    null,
+                    true
+                );
+            }
+            header('Location: READY_FOR_ADOPTION_V1.php?app_id=' . $targetAppId . '&pet=' . urlencode((string)($targetApp['pet_name'] ?? '')));
+            exit;
+        }
+        header('Location: READY_FOR_ADOPTION_V1.php');
+        exit;
+    } elseif ($postAction === 'tablet_sign') {
     $targetAppId = (int)($_POST['app_id'] ?? 0);
     $signerName = trim((string)($_POST['signer_name'] ?? ''));
     $sigData = trim((string)($_POST['signature_data'] ?? ''));
@@ -19,6 +63,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
         header('Location: Adoption_Contracts_.php?app_id=' . $targetAppId . '&signed=1');
         exit;
     }
+    }
 }
 
 // Handle filter parameters
@@ -28,9 +73,18 @@ $statusFilter = trim((string)($_GET['status'] ?? 'all'));
 $speciesFilter = trim((string)($_GET['species'] ?? 'all'));
 $selectedAppId = isset($_GET['app_id']) ? (int)$_GET['app_id'] : null;
 $selectedPet = trim((string)($_GET['pet'] ?? ''));
+$selectedAdopter = trim((string)($_GET['adopter'] ?? ''));
 
-// Fetch all applications from verified registered users
-$allApplications = db_get_applications('all');
+// Fetch contract-eligible applications (exclude rejected and unapproved Stage 1-2 review items)
+$rawApplications = db_get_applications('all');
+$allApplications = array_values(array_filter($rawApplications, static function (array $appItem): bool {
+    $st = strtolower(trim((string)($appItem['status'] ?? '')));
+    $stageNum = (int)($appItem['stage'] ?? 1);
+    if ($st === 'rejected') {
+        return false;
+    }
+    return $stageNum >= 3 || in_array($st, ['interview_scheduled', 'contract_pending', 'approved', 'finalized', 'adopted'], true);
+}));
 
 // Compute KPI counts across all verified contracts
 $totalContractsCount = count($allApplications);
@@ -61,14 +115,8 @@ foreach ($allApplications as $appItem) {
     }
 
     $appSig = db_get_adopter_signature($appItem);
-    if (!empty($appSig) || $st === 'finalized' || $stageNum >= 4) {
+    if (!empty($appSig) || in_array($st, ['approved', 'finalized', 'adopted'], true)) {
         $fullyExecutedCount++;
-    } elseif ($st === 'interview_scheduled' || $stageNum === 3) {
-        if (!empty($appSig)) {
-            $fullyExecutedCount++;
-        } else {
-            $pendingAdopterCount++;
-        }
     } else {
         $pendingAdopterCount++;
     }
@@ -97,11 +145,11 @@ foreach ($allApplications as $appItem) {
         $st = strtolower((string)($appItem['status'] ?? ''));
         $stageNum = (int)($appItem['stage'] ?? 1);
         if ($statusFilter === 'executed') {
-            if (!in_array($st, ['approved', 'finalized'], true) && $stageNum < 4) continue;
+            if (!in_array($st, ['approved', 'finalized', 'adopted'], true)) continue;
         } elseif ($statusFilter === 'pending_adopter') {
-            if (in_array($st, ['approved', 'finalized', 'interview_scheduled'], true) || $stageNum >= 3) continue;
+            if (in_array($st, ['approved', 'finalized', 'adopted'], true)) continue;
         } elseif ($statusFilter === 'pending_shelter') {
-            if ($st !== 'interview_scheduled' && $stageNum !== 3) continue;
+            if (!in_array($st, ['interview_scheduled', 'contract_pending'], true) && $stageNum !== 3) continue;
         }
     }
 
@@ -132,6 +180,14 @@ if ($selectedAppId) {
         }
     }
 }
+if (!$selectedContract && $selectedPet !== '' && $selectedAdopter !== '') {
+    foreach ($contracts as $c) {
+        if (strcasecmp($c['pet_name'] ?? '', $selectedPet) === 0 && strcasecmp($c['applicant_name'] ?? '', $selectedAdopter) === 0) {
+            $selectedContract = $c;
+            break;
+        }
+    }
+}
 if (!$selectedContract && $selectedPet !== '') {
     foreach ($contracts as $c) {
         if (strcasecmp($c['pet_name'] ?? '', $selectedPet) === 0) {
@@ -141,9 +197,8 @@ if (!$selectedContract && $selectedPet !== '') {
     }
 }
 if (!$selectedContract && !empty($contracts)) {
-    // If Marley is among contracts, prioritize Marley so it is immediately visible
     foreach ($contracts as $c) {
-        if (strcasecmp($c['pet_name'] ?? '', 'Marley') === 0) {
+        if (strtolower(trim((string)($c['status'] ?? ''))) === 'contract_pending') {
             $selectedContract = $c;
             break;
         }
@@ -157,9 +212,9 @@ if (!$selectedContract && !empty($contracts)) {
 $selectedContractNum = $selectedContract ? ('#AC-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $selectedContract['reference_id'] ?? ('APP' . ($selectedContract['id'] ?? '0000'))), -4))) : '#AC-NONE';
 $selectedPetName = $selectedContract['pet_name'] ?? 'Pet';
 $selectedApplicantName = $selectedContract['applicant_name'] ?? 'Applicant';
-$selectedApplicantEmail = $selectedContract['email'] ?? ($selectedContract['user_email'] ?? 'applicant@example.com');
-$selectedApplicantLocation = $selectedContract['location'] ?? '108 Quezon City';
-$selectedShelter = $selectedContract['shelter_location'] ?? 'Bulacan Rescue Haven';
+$selectedApplicantEmail = $selectedContract['email'] ?? ($selectedContract['user_email'] ?? 'adopter@adoptly.ph');
+$selectedApplicantLocation = db_normalize_ph_location($selectedContract['location'] ?? 'Quezon City, Metro Manila');
+$selectedShelter = db_normalize_ph_location($selectedContract['shelter_location'] ?? 'Quezon City Animal Shelter');
 $selectedPetType = $selectedContract['pet_type'] ?? 'Companion Pet';
 $selectedPetBreed = $selectedContract['pet_breed'] ?: $selectedPetType;
 $selectedPetId = $selectedContract['pet_id'] ?? ('#PET-' . rand(1000, 9999));
@@ -255,7 +310,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
         }
       }
     }
-  }</script><style id="warm-brand-theme">:root{--primary-brand:#E05A4F;--primary-hover:#c94a40;--bg-warm:#FCF9F8;--surface-warm:#FFFFFF;--card-border:#f0eae7;--warm-tint:#FDF2F1;--warm-tint-border:#fcd8d4;--text-dark:#1F1F1F;--text-muted:#6B6153;}body{background-color:#FCF9F8!important;color:#1F1F1F!important;font-family:'Plus Jakarta Sans',sans-serif!important;}h1,h2,h3,.font-headline-lg,.font-headline-md,.font-headline-sm{font-family:'Poppins',sans-serif!important;}.bg-background{background-color:#FCF9F8!important;}.bg-surface-container-lowest{background-color:#FFFFFF!important;border:1px solid #f0eae7!important;box-shadow:0 1px 3px 0 rgba(78,70,57,0.04),0 1px 2px -1px rgba(78,70,57,0.03)!important;}.bg-surface-container-low{background-color:#FAF7F5!important;border:1px solid #f5ede8!important;}.bg-surface-container{background-color:#F4EFEB!important;}.bg-primary{background-color:#E05A4F!important;}.hover\:bg-primary-container:hover{background-color:#c94a40!important;}.text-primary{color:#E05A4F!important;}.bg-primary-fixed{background-color:#FDF2F1!important;color:#E05A4F!important;border:1px solid #fcd8d4!important;}.border-outline-variant\/30,.border-outline-variant\/20,.border-outline-variant\/40{border-color:#ede5e1!important;}aside{background-color:#FFFFFF!important;border-right-color:#ede5e1!important;}header{background-color:#FFFFFF!important;border-bottom-color:#ede5e1!important;}</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><a href="ADOPTION_REVIEW_V1.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Adoption Management</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-primary font-bold uppercase tracking-wider">Adoption Contracts</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+  }</script><style id="warm-brand-theme">:root{--primary-brand:#E05A4F;--primary-hover:#c94a40;--bg-warm:#FCF9F8;--surface-warm:#FFFFFF;--card-border:#f0eae7;--warm-tint:#FDF2F1;--warm-tint-border:#fcd8d4;--text-dark:#1F1F1F;--text-muted:#6B6153;}body{background-color:#FCF9F8!important;color:#1F1F1F!important;font-family:'Plus Jakarta Sans',sans-serif!important;}h1,h2,h3,.font-headline-lg,.font-headline-md,.font-headline-sm{font-family:'Poppins',sans-serif!important;}.bg-background{background-color:#FCF9F8!important;}.bg-surface-container-lowest{background-color:#FFFFFF!important;border:1px solid #f0eae7!important;box-shadow:0 1px 3px 0 rgba(78,70,57,0.04),0 1px 2px -1px rgba(78,70,57,0.03)!important;}.bg-surface-container-low{background-color:#FAF7F5!important;border:1px solid #f5ede8!important;}.bg-surface-container{background-color:#F4EFEB!important;}.bg-primary{background-color:#E05A4F!important;}.hover\:bg-primary-container:hover{background-color:#c94a40!important;}.text-primary{color:#E05A4F!important;}.bg-primary-fixed{background-color:#FDF2F1!important;color:#E05A4F!important;border:1px solid #fcd8d4!important;}.border-outline-variant\/30,.border-outline-variant\/20,.border-outline-variant\/40{border-color:#ede5e1!important;}aside{background-color:#FFFFFF!important;border-right-color:#ede5e1!important;}header{background-color:#FFFFFF!important;border-bottom-color:#ede5e1!important;}</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><a href="ADOPTION_REVIEW_V1.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Adoption Management</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-primary font-bold uppercase tracking-wider">Adoption Contracts</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <!-- Page Header & Action Bar -->
 <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-space-lg mb-space-xl">
 <div class="flex flex-col gap-space-xs">
@@ -407,7 +462,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
     $cDate = date('M d, Y', strtotime($app['finalized_at'] ?? ($app['created_at'] ?? 'now')));
     $st = strtolower((string)($app['status'] ?? ''));
     $stageNum = (int)($app['stage'] ?? 1);
-    $isExec = ($st === 'approved' || $st === 'finalized' || $stageNum >= 4);
+    $isExec = in_array($st, ['approved', 'finalized', 'adopted'], true);
     $petPhoto = get_admin_pet_image($app['pet_name'] ?? 'Pet');
     $petBreedDisplay = htmlspecialchars($app['pet_breed'] ?: ($app['pet_type'] ?? 'Companion Pet'));
     $cardUrl = "?app_id=" . (int)$app['id'] . ($search ? "&search=" . urlencode($search) : '') . ($shelterFilter !== 'all' ? "&shelter=" . urlencode($shelterFilter) : '') . ($statusFilter !== 'all' ? "&status=" . urlencode($statusFilter) : '');
@@ -527,7 +582,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
   <div class="flex flex-col gap-space-md">
   <div class="flex items-center justify-between pb-1">
   <span class="font-headline-sm text-headline-sm text-on-surface font-bold">Mandatory Legal Covenants</span>
-  <span class="font-label-sm text-label-sm text-secondary">Governing Jurisdiction: Certified Companion Protocol</span>
+  <span class="font-label-sm text-label-sm text-secondary">Governing Jurisdiction: Philippine Animal Welfare Act (RA 8485 / RA 10631)</span>
   </div>
   <!-- Section 4.1 Non-Transferable Ownership -->
   <div class="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-space-xs transition-colors hover:bg-surface-container">
@@ -581,7 +636,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
   <div class="flex flex-col gap-space-sm pt-space-sm">
   <div class="flex items-center justify-between">
   <span class="font-headline-sm text-headline-sm text-on-surface font-bold">Cryptographic Signatures &amp; Execution</span>
-  <span class="font-code-num text-[11px] text-secondary">2FA Cryptographic Standard • ESIGN Act Compliant</span>
+  <span class="font-code-num text-[11px] text-secondary">2FA Cryptographic Standard • RA 8792 (PH E-Commerce Act) Compliant</span>
   </div>
   <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
   <!-- Shelter Signature Box (EXECUTED) -->
@@ -602,7 +657,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
   <path d="M10 32 C 30 10, 45 42, 60 20 C 70 5, 80 40, 95 18 C 110 5, 125 35, 140 22 C 160 8, 175 40, 195 24 C 210 12, 225 30, 235 20"></path>
   <path d="M40 38 L 180 38" stroke-dasharray="4 2"></path>
   </svg>
-  <span class="absolute bottom-1 right-2 font-code-num text-[9px] text-secondary uppercase">Signature Stamp #TX-VET-<?= substr(md5($selectedShelter), 0, 4) ?></span>
+  <span class="absolute bottom-1 right-2 font-code-num text-[9px] text-secondary uppercase">Signature Stamp #PH-VET-<?= substr(md5($selectedShelter), 0, 4) ?></span>
   </div>
   <div class="flex flex-col gap-0.5 mt-2 font-code-num text-[11px] text-secondary">
   <div class="flex items-center justify-between">
@@ -655,7 +710,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
       </div>
     </div>
     <div class="flex items-center gap-2 mt-2">
-      <button onclick="alert('Digital E-Sign Certificate: <?= htmlspecialchars($adopterSig['contract_doc_id'] ?? 'AAC-2026-CTR-8842') ?>\nSignatory: <?= htmlspecialchars($adopterSig['name'] ?? $selectedApplicantName) ?>\nHash: <?= htmlspecialchars($adopterSig['hash'] ?? '') ?>')" class="flex-1 h-8 rounded bg-[#d1fae5] text-[#065f46] hover:bg-[#a7f3d0] transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-1 shadow-xs" type="button">
+      <button onclick="document.getElementById('esignCertDetails')?.classList.toggle('hidden')" class="flex-1 h-8 rounded bg-[#d1fae5] text-[#065f46] hover:bg-[#a7f3d0] transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-1 shadow-xs" type="button">
         <span class="material-symbols-outlined text-[15px]">verified_user</span>
         E-Sign Certificate
       </button>
@@ -664,6 +719,11 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
         Print Copy
       </button>
     </div>
+    <div id="esignCertDetails" class="hidden mt-2 p-2 rounded bg-surface-container-lowest border border-[#a7f3d0] font-code-num text-[10px] text-[#065f46]">
+      <div><strong>Cert ID:</strong> <?= htmlspecialchars($adopterSig['contract_doc_id'] ?? ('PH-CTR-' . ($selectedContract['id'] ?? '0001'))) ?></div>
+      <div><strong>Signatory:</strong> <?= htmlspecialchars($adopterSig['name'] ?? $selectedApplicantName) ?></div>
+      <div><strong>Hash:</strong> <?= htmlspecialchars($adopterSig['hash'] ?? substr(md5((string)($selectedContract['reference_id'] ?? 'adoptly')), 0, 16)) ?></div>
+    </div>
   <?php else: ?>
     <!-- Awaiting Adopter Signature -->
     <div class="h-14 bg-surface-container-lowest rounded flex flex-col items-center justify-center p-2 my-1 text-center" id="adopterSignContainer">
@@ -671,7 +731,7 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
       <span class="font-code-num text-[11px] text-primary font-bold mt-0.5">Token Active: exp. in 24h</span>
     </div>
     <div class="flex items-center gap-2 mt-2">
-      <button onclick="alert('SMS reminder sent to <?= htmlspecialchars($selectedApplicantName) ?> (<?= htmlspecialchars($selectedContract['phone'] ?? '') ?>)')" class="flex-1 h-8 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center justify-center gap-1" id="remindBtn" type="button">
+      <button class="flex-1 h-8 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center justify-center gap-1" id="remindBtn" type="button" title="Log SMS Reminder to <?= htmlspecialchars($selectedContract['phone'] ?? '+63 917 555 0100') ?>">
         <span class="material-symbols-outlined text-[15px] text-primary">send</span>
         Send SMS Reminder
       </button>
@@ -687,25 +747,33 @@ $contractTime = date('g:i A', strtotime($selectedContract['finalized_at'] ?? ($s
   <!-- Document Actions Bottom Toolbar -->
   <div class="pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-sm">
   <div class="flex items-center gap-space-sm w-full sm:w-auto">
-  <button onclick="if(confirm('Are you sure you want to revoke this contract draft?')){ alert('Contract draft revoked.'); window.location.href='ADOPTION_REVIEW_V1.php'; }" class="h-9 px-3 rounded bg-surface-container-low text-error hover:bg-error-container transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5" type="button">
+  <form method="POST" action="Adoption_Contracts_.php" class="inline-flex" onsubmit="return confirm('Are you sure you want to revoke this contract draft and return the application to review?');">
+  <input type="hidden" name="action" value="revoke_contract">
+  <input type="hidden" name="app_id" value="<?= (int)($selectedContract['id'] ?? 0) ?>">
+  <button class="h-9 px-3 rounded bg-surface-container-low text-error hover:bg-error-container transition-colors font-body-sm text-body-sm font-semibold flex items-center gap-1.5" type="submit">
   <span class="material-symbols-outlined text-[16px]">cancel</span>
                 Revoke Contract
               </button>
+  </form>
   <button onclick="window.print()" class="h-9 px-3 rounded bg-surface-container-low text-on-surface hover:bg-surface-container transition-colors font-body-sm text-body-sm font-medium flex items-center gap-1.5" type="button">
   <span class="material-symbols-outlined text-[16px] text-secondary">print</span>
                 Print Certified
               </button>
   </div>
-  <button onclick="window.location.href='READY_FOR_ADOPTION_V1.php?pet=<?= urlencode($selectedPetName) ?>';" class="h-9 px-4 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm" type="button">
-  <span class="">Finalize &amp; Issue Executed Agreement</span>
+  <form method="POST" action="Adoption_Contracts_.php" class="inline-flex w-full sm:w-auto">
+  <input type="hidden" name="action" value="advance_ready">
+  <input type="hidden" name="app_id" value="<?= (int)($selectedContract['id'] ?? 0) ?>">
+  <button class="h-9 px-4 rounded bg-primary hover:bg-primary-container text-on-primary transition-colors font-body-sm text-body-sm font-semibold flex items-center justify-center gap-2 w-full sm:w-auto shadow-sm" type="submit">
+  <span class="">Proceed to Ready for Adoption</span>
   <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
   </button>
+  </form>
   </div>
   </div>
 <?php endif; ?>
 </div>
 </div>
-<div class="mt-space-xl pt-space-md border-t border-outline-variant/30 flex flex-col sm:flex-row items-center justify-between text-secondary font-label-sm text-label-sm gap-2"><div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#10b981]"></span><span class="font-semibold text-on-surface">Cryptographic Ledger Connected:</span><span class="">SHA-256 Vault Node #TX-ADOPT-09 • 99.98% Service Uptime</span></div><div class="flex items-center gap-4"><span class="font-code-num text-code-num text-secondary">ESIGN &amp; UETA Compliant Framework</span><span class="text-secondary">Adoptly Legal Engine v4.2.1</span></div></div></div>
+<div class="mt-space-xl pt-space-md border-t border-outline-variant/30 flex flex-col sm:flex-row items-center justify-between text-secondary font-label-sm text-label-sm gap-2"><div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#10b981]"></span><span class="font-semibold text-on-surface">Cryptographic Ledger Connected:</span><span class="">SHA-256 Vault Node #PH-ADOPT-09 • 99.98% Service Uptime</span></div><div class="flex items-center gap-4"><span class="font-code-num text-code-num text-secondary">RA 8792 &amp; RA 8485 PH Compliant Framework</span><span class="text-secondary">Adoptly Legal Engine v4.2.1</span></div></div></div>
 <script>
   (function() {
     const remindBtn = document.getElementById('remindBtn');

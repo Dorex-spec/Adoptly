@@ -1,6 +1,60 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+$provisionError = '';
+$formFirst = trim((string)($_POST['first_name'] ?? ''));
+$formLast = trim((string)($_POST['last_name'] ?? ''));
+$formEmail = strtolower(trim((string)($_POST['email'] ?? '')));
+$formPhone = trim((string)($_POST['phone'] ?? '+63 917 555 0100'));
+$formDept = trim((string)($_POST['department'] ?? 'Adoptions & Vetting'));
+$formHub = trim((string)($_POST['shelter_hub'] ?? 'Quezon City Central Shelter (#HUB-PH-QC)'));
+$formTier = (int)($_POST['rbac_tier'] ?? 2);
+$formPassword = trim((string)($_POST['initial_password'] ?? 'adoptly2026'));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $fullName = trim($formFirst . ' ' . $formLast);
+    if ($fullName === '' || $formEmail === '' || !filter_var($formEmail, FILTER_VALIDATE_EMAIL)) {
+        $provisionError = 'Please provide a valid staff first name, last name, and work email address.';
+    } else {
+        $tierRoleMap = [
+            1 => ['role' => 'Shelter Admin', 'tier' => 'Tier 1 Policy'],
+            2 => ['role' => 'Adoption Screener', 'tier' => 'Tier 2 Policy'],
+            3 => ['role' => 'Shelter Caretaker', 'tier' => 'Tier 3 Policy'],
+            4 => ['role' => 'Home Inspector', 'tier' => 'Tier 4 Policy'],
+        ];
+        $chosen = $tierRoleMap[$formTier] ?? $tierRoleMap[2];
+        $staffCode = trim((string)($_POST['staff_code'] ?? ('#STF-' . random_int(1000, 9999))));
+        $perms = [
+            'tier' => $chosen['tier'],
+            'department' => $formDept,
+            'staff_code' => $staffCode,
+            'employment_type' => trim((string)($_POST['employment_type'] ?? 'Full-Time Regular Staff')),
+            'supervisor' => trim((string)($_POST['supervisor'] ?? 'Dr. Marco Reyes, DVM')),
+            'flags' => array_values(array_map('strval', (array)($_POST['perm_flags'] ?? []))),
+            'welcome_note' => trim((string)($_POST['welcome_note'] ?? '')),
+            'provisioned_by' => get_current_admin_name(),
+        ];
+        $savedId = db_save_staff_account([
+            'full_name' => $fullName,
+            'email' => $formEmail,
+            'phone' => $formPhone !== '' ? $formPhone : '+63 917 555 0100',
+            'role_level' => $chosen['role'],
+            'shelter_hub' => preg_replace('/\s*\(#HUB-[^)]+\)/', '', $formHub) ?: 'Quezon City Shelter HQ',
+            'status' => 'active',
+            'password' => $formPassword !== '' ? $formPassword : 'adoptly2026',
+            'permissions_json' => $perms,
+        ]);
+        if ($savedId) {
+            $inspectKey = strtolower(explode('@', $formEmail)[0]);
+            header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($inspectKey) . '&notice=provisioned');
+            exit;
+        }
+        $provisionError = 'Could not save staff account. Verify email uniqueness and database connectivity.';
+    }
+}
+$alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
 ?>
 <!DOCTYPE html>
 
@@ -197,7 +251,7 @@ require_once __DIR__ . '/admin_helpers.php';
         }
       },
     },
-  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error, .bg-error-container { background-color: #E53935 !important; color: #FFFFFF !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error, .bg-error-container { background-color: #E53935 !important; color: #FFFFFF !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><?php if ($alertBadgeCount > 0): ?><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$alertBadgeCount ?></span><?php endif; ?></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <!-- Top Auxiliary Action / Sub-Header Breadcrumb Bar -->
 <div class="flex flex-wrap items-center justify-between gap-space-md pb-space-lg mb-space-lg border-b border-surface-container-high">
 <div class="flex flex-col gap-1">
@@ -235,7 +289,13 @@ require_once __DIR__ . '/admin_helpers.php';
 </button>
 </div>
 </div>
+<?php if ($provisionError !== ''): ?>
+<div class="mb-4 p-3 rounded-lg bg-error-container text-white text-xs font-semibold"><?= htmlspecialchars($provisionError) ?></div>
+<?php endif; ?>
 <!-- Main Split Content Grid -->
+<form method="POST" action="Provision_New_Staff_Account_V1.php" id="provisionStaffForm">
+<input type="hidden" name="staff_code" id="inputStaffCode" value="#STF-5820">
+<input type="hidden" name="rbac_tier" id="inputRbacTier" value="4">
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-desktop items-start">
 <!-- LEFT COLUMN: Primary Forms (~68% width -> 8 cols) -->
 <div class="lg:col-span-8 flex flex-col gap-space-xl">
@@ -248,7 +308,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface">Staff Identity &amp; Contact Information</span>
-<span class="font-body-sm text-body-sm text-secondary">Operational demographic profile, facility allocation, and internal directory listing.</span>
+<span class="font-body-sm text-body-sm text-secondary">Operational demographic profile, Philippine facility allocation, and internal directory listing.</span>
 </div>
 </div>
 <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-mono">Sec 01 / 04</span>
@@ -259,38 +319,46 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-md text-label-md text-on-surface flex items-center gap-1">
               Legal First Name <span class="text-primary">*</span>
 </label>
-<input class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputFirstName" placeholder="e.g. Elena" type="text" value="Elena"/>
+<input name="first_name" required="" class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputFirstName" placeholder="e.g. Camille" type="text" value="<?= htmlspecialchars($formFirst) ?>"/>
 </div>
 <!-- Legal Last Name -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface flex items-center gap-1">
               Legal Last Name <span class="text-primary">*</span>
 </label>
-<input class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputLastName" placeholder="e.g. Vance" type="text" value="Vance"/>
+<input name="last_name" required="" class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputLastName" placeholder="e.g. Santos" type="text" value="<?= htmlspecialchars($formLast) ?>"/>
 </div>
 <!-- Work Email Address -->
 <div class="flex flex-col gap-1.5 sm:col-span-2">
 <label class="font-label-md text-label-md text-on-surface flex items-center justify-between">
-<span class="flex items-center gap-1">Work Email Address (SSO Provisioned) <span class="text-primary">*</span></span>
+<span class="flex items-center gap-1">Work Email Address (Adoptly PH Login) <span class="text-primary">*</span></span>
 <span class="inline-flex items-center gap-1 text-[11px] font-label-sm text-secondary font-mono">
-<span class="material-symbols-outlined text-[12px] text-tertiary">lock</span> Domain Lock: @adoptly.org
+<span class="material-symbols-outlined text-[12px] text-tertiary">lock</span> Domain Lock: @adoptly.ph
               </span>
 </label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">mail</span>
-<input class="w-full h-[34px] pl-9 pr-36 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputEmail" placeholder="username@adoptly.org" type="email" value="e.vance@adoptly.org"/>
-<span class="absolute right-2 px-2 py-0.5 rounded bg-surface-container font-code-num text-code-num text-secondary">Google Workspace SSO</span>
+<input name="email" required="" class="w-full h-[34px] pl-9 pr-36 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="inputEmail" placeholder="username@adoptly.ph" type="email" value="<?= htmlspecialchars($formEmail) ?>"/>
+<span class="absolute right-2 px-2 py-0.5 rounded bg-surface-container font-code-num text-code-num text-secondary">Adoptly PH Portal</span>
 </div>
 </div>
 <!-- Personal Phone & Internal Ext -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface flex items-center gap-1">
-              Mobile Contact Phone (2FA Relay) <span class="text-primary">*</span>
+              Mobile Contact Phone (+63 PH) <span class="text-primary">*</span>
 </label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">smartphone</span>
-<input class="w-full h-[34px] pl-9 pr-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" placeholder="+1 (555) 000-0000" type="tel" value="+1 (512) 839-4402"/>
+<input name="phone" class="w-full h-[34px] pl-9 pr-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" placeholder="+63 917 555 0100" type="tel" value="<?= htmlspecialchars($formPhone) ?>"/>
 </div>
+</div>
+<!-- Initial Temporary Password -->
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface flex items-center justify-between">
+<span>Temporary Login Password <span class="text-primary">*</span></span>
+<span class="text-[11px] font-label-sm text-secondary">Hashed in DB</span>
+</label>
+<input name="initial_password" class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-code-num text-code-num text-on-surface focus:outline-none focus:border-primary" placeholder="Minimum 6 chars" type="text" value="adoptly2026"/>
 </div>
 <!-- Employee ID with Regenerator -->
 <div class="flex flex-col gap-1.5">
@@ -303,7 +371,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-code-num text-code-num text-on-surface font-semibold" id="stf-id-val">#STF-5820</span>
 <span class="inline-flex items-center px-1.5 py-0.2 rounded bg-surface-container font-code-num text-[10px] text-secondary">Active Ledger</span>
 </div>
-<button onclick="document.getElementById('stf-id-val').textContent = '#STF-' + Math.floor(1000 + Math.random() * 9000);" class="h-[34px] px-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" title="Regenerate ID" type="button">
+<button onclick="var nid='#STF-'+Math.floor(1000+Math.random()*9000); document.getElementById('stf-id-val').textContent=nid; document.getElementById('inputStaffCode').value=nid; if(document.getElementById('summaryCode')) document.getElementById('summaryCode').textContent=nid;" class="h-[34px] px-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" title="Regenerate ID" type="button">
 <span class="material-symbols-outlined text-[16px]">autorenew</span>
 </button>
 </div>
@@ -313,7 +381,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-md text-label-md text-on-surface flex items-center gap-1">
               Department / Functional Unit <span class="text-primary">*</span>
 </label>
-<select class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectDept">
+<select name="department" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectDept">
 <option selected="" value="Adoptions &amp; Vetting">Adoptions &amp; Vetting Pipeline</option>
 <option value="Animal Health &amp; Intake">Animal Health &amp; Clinical Intake</option>
 <option value="Operations &amp; Shelter Management">Operations &amp; Shelter Management</option>
@@ -325,17 +393,18 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-md text-label-md text-on-surface flex items-center gap-1">
               Primary Facility / Regional Hub <span class="text-primary">*</span>
 </label>
-<select class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectFacility">
-<option selected="" value="Austin Central Clinic &amp; Shelter">Austin Central Clinic &amp; Shelter (#HUB-TX-AUS)</option>
-<option value="Houston Regional Hub">Houston Regional Hub (#HUB-TX-HOU)</option>
-<option value="Dallas Intake Annex">Dallas Intake Annex (#HUB-TX-DAL)</option>
-<option value="Remote / Field Inspector">Remote / Field Inspector Unit</option>
+<select name="shelter_hub" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectFacility">
+<option selected="" value="Quezon City Central Shelter (#HUB-PH-QC)">Quezon City Central Shelter (#HUB-PH-QC)</option>
+<option value="Makati Companion Clinic (#HUB-PH-MKT)">Makati Companion Clinic (#HUB-PH-MKT)</option>
+<option value="Cebu City Regional Hub (#HUB-PH-CEB)">Cebu City Regional Hub (#HUB-PH-CEB)</option>
+<option value="Davao City Intake Annex (#HUB-PH-DVO)">Davao City Intake Annex (#HUB-PH-DVO)</option>
+<option value="Remote / Field Inspector Unit">Remote / Field Inspector Unit (NCR &amp; Luzon)</option>
 </select>
 </div>
 <!-- Employment Classification -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface">Employment Classification</label>
-<select class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
+<select name="employment_type" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
 <option selected="">Full-Time Regular Staff</option>
 <option>Part-Time Specialist</option>
 <option>Certified Volunteer Screener</option>
@@ -343,13 +412,13 @@ require_once __DIR__ . '/admin_helpers.php';
 </select>
 </div>
 <!-- Direct Supervisor -->
-<div class="flex flex-col gap-1.5">
+<div class="flex flex-col gap-1.5 sm:col-span-2">
 <label class="font-label-md text-label-md text-on-surface">Reporting Supervisor</label>
-<select class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
-<option selected="">Dr. Aris Thorne - Clinical &amp; Operations Director</option>
-<option>Marcus Sterling - Shelter Director</option>
-<option>Maya Lin - Adoptions Coordinator</option>
-<option>David Ross - Logistics Specialist</option>
+<select name="supervisor" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
+<option selected="">Dr. Marco Reyes, DVM - Clinical &amp; Operations Director</option>
+<option>Sean Matienzo - Founding System Administrator</option>
+<option>Camille Santos - Adoptions Coordinator</option>
+<option>Rafael Mendoza - Field Inspection Lead</option>
 </select>
 </div>
 </div>
@@ -453,7 +522,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-space-sm" id="permissionsGrid">
 <!-- Perm 1 -->
 <label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<input name="perm_flags[]" value="pipeline_approval" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
                 Application Pipeline Approval
@@ -464,18 +533,18 @@ require_once __DIR__ . '/admin_helpers.php';
 </label>
 <!-- Perm 2 -->
 <label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<input name="perm_flags[]" value="gov_id_audit" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-                Gov ID &amp; Lease Deed Auditing
+                PhilSys ID &amp; Barangay Clearance Auditing
                 <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-secondary-fixed text-on-secondary-fixed">PII Access</span>
 </span>
-<span class="font-body-sm text-body-sm text-secondary">Authorized to inspect uploaded state identification and residential landlord verification documents.</span>
+<span class="font-body-sm text-body-sm text-secondary">Authorized to inspect uploaded PhilSys/government IDs and residential landlord consent letters.</span>
 </div>
 </label>
 <!-- Perm 3 -->
 <label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<input name="perm_flags[]" value="schedule_meet_greet" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold">Meet &amp; Greet Calendar Control</span>
 <span class="font-body-sm text-body-sm text-secondary">Schedule, reschedule, and assign shelter visiting slots to foster families and adopters.</span>
@@ -551,14 +620,14 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- Identity Pill & Avatar Preview -->
 <div class="flex items-center gap-space-md p-space-sm rounded-lg bg-surface-container-low">
 <div class="w-12 h-12 rounded-full bg-primary-container text-on-primary-container font-headline-md text-headline-md flex items-center justify-center font-bold shadow-sm" id="avatarPreview">
-            EV
+            ST
           </div>
 <div class="flex flex-col min-w-0">
-<span class="font-headline-sm text-headline-sm text-on-surface truncate" id="summaryName">Elena Vance</span>
-<span class="font-body-sm text-body-sm text-secondary truncate" id="summaryEmail">e.vance@adoptly.org</span>
+<span class="font-headline-sm text-headline-sm text-on-surface truncate" id="summaryName">New Staff Member</span>
+<span class="font-body-sm text-body-sm text-secondary truncate" id="summaryEmail">pending@adoptly.ph</span>
 <div class="flex items-center gap-1.5 mt-0.5">
 <span class="px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#e0f2fe] text-[#075985]" id="summaryTierBadge">TIER 04 · INSPECTOR</span>
-<span class="font-code-num text-[10px] text-secondary">#STF-5820</span>
+<span class="font-code-num text-[10px] text-secondary" id="summaryCode">#STF-5820</span>
 </div>
 </div>
 </div>
@@ -566,7 +635,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col gap-2 font-body-sm text-body-sm text-secondary divide-y divide-surface-container-low">
 <div class="flex items-center justify-between pt-1">
 <span class="">Facility Hub</span>
-<span class="font-label-md text-on-surface font-semibold" id="summaryFacility">Austin Central (#HUB-TX-AUS)</span>
+<span class="font-label-md text-on-surface font-semibold" id="summaryFacility">Quezon City Central (#HUB-PH-QC)</span>
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="">Department</span>
@@ -580,12 +649,12 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="">Network Gateway</span>
 <span class="font-label-md text-[#065f46] font-semibold flex items-center gap-1">
 <span class="w-1.5 h-1.5 rounded-full bg-[#10b981]"></span>
-              Enforced Austin Subnet
+              Enforced PH Metro Network
             </span>
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="">Supervisory Escalation</span>
-<span class="font-label-md text-on-surface font-semibold">Dr. Aris Thorne</span>
+<span class="font-label-md text-on-surface font-semibold">Dr. Marco Reyes, DVM</span>
 </div>
 </div>
 <!-- Access Surface Radar Chart / Visual Representation -->
@@ -681,7 +750,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <div class="flex flex-col gap-1.5 mt-1">
 <label class="font-label-md text-label-md text-on-surface">Custom Welcome Message</label>
-<textarea class="w-full p-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Add an onboarding note..." rows="3">Welcome to the Adoptly team, Elena! Please finalize your two-factor credentials using this link so you can begin triage on this week's canine adoption queues.</textarea>
+<textarea name="welcome_note" class="w-full p-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Add an onboarding note..." rows="3">Welcome to the Adoptly PH team! Please sign in with your @adoptly.ph work email and update your security credentials before reviewing applicant queues.</textarea>
 </div>
 </div>
 </div>
@@ -690,18 +759,19 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="mt-space-xl p-space-md rounded-xl bg-surface-container-lowest border border-surface-container-high flex flex-wrap items-center justify-between gap-space-md shadow-sm">
 <div class="flex items-center gap-2 text-secondary font-body-sm text-body-sm">
 <span class="material-symbols-outlined text-primary text-[18px]">info</span>
-<span class="">All fields marked with an asterisk (<span class="text-primary">*</span>) are mandatory for shelter compliance and Texas Dept of Health animal shelter auditing.</span>
+<span class="">All fields marked with an asterisk (<span class="text-primary">*</span>) are mandatory for shelter compliance and Philippine Animal Welfare Act (RA 8485 / BAI) auditing.</span>
 </div>
 <div class="flex items-center gap-space-sm ml-auto">
 <button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="px-space-md py-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface font-label-md font-semibold transition-colors" type="button">
         Cancel &amp; Revert
       </button>
-<button class="px-space-xl py-2 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-md flex items-center gap-2" id="btnSubmitInvite" type="button">
+<button class="px-space-xl py-2 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-md flex items-center gap-2" id="btnSubmitInvite" type="submit">
 <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
 <span class="">Send Invitation &amp; Provision Staff Account</span>
 </button>
 </div>
 </div>
+</form>
 </div>
 <!-- Client-side Interactive Synchronization Script -->
 <script>
@@ -724,7 +794,7 @@ require_once __DIR__ . '/admin_helpers.php';
       const last = (lName.value || '').trim();
       const full = (first + ' ' + last).trim() || 'New Staff Member';
       summaryName.textContent = full;
-      summaryEmail.textContent = email.value || 'pending@adoptly.org';
+      summaryEmail.textContent = email.value || 'pending@adoptly.ph';
      
       const firstParts = first.split(/\s+/).filter(Boolean);
       const initials = (firstParts.length >= 2
@@ -744,6 +814,7 @@ require_once __DIR__ . '/admin_helpers.php';
 
     // Interactive Tier Card Selector
     const cards = document.querySelectorAll('.tier-card');
+    const hiddenTier = document.getElementById('inputRbacTier');
     cards.forEach(card => {
       card.addEventListener('click', () => {
         cards.forEach(c => {
@@ -772,6 +843,7 @@ require_once __DIR__ . '/admin_helpers.php';
         }
 
         const tier = card.getAttribute('data-tier');
+        if (hiddenTier && tier) hiddenTier.value = tier;
         if(summaryTierBadge) {
           if (tier === '1') {
             summaryTierBadge.textContent = 'TIER 01 · SHELTER ADMIN';
@@ -790,21 +862,12 @@ require_once __DIR__ . '/admin_helpers.php';
       });
     });
 
-    // Submit Simulation Toast
+    const form = document.getElementById('provisionStaffForm');
     const btnSubmit = document.getElementById('btnSubmitInvite');
-    if (btnSubmit) {
-      btnSubmit.addEventListener('click', () => {
+    if (form && btnSubmit) {
+      form.addEventListener('submit', () => {
         btnSubmit.disabled = true;
         btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">progress_activity</span> Provisioning Credentials...';
-        setTimeout(() => {
-          btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[18px]">check_circle</span> Invitation Dispatched!';
-          btnSubmit.classList.remove('bg-primary');
-          btnSubmit.classList.add('bg-[#10b981]', 'text-white');
-          setTimeout(() => {
-            alert('Staff account successfully provisioned and invitation sent!');
-            window.location.href = 'STAFF_ACCESS_AND_ROLE_PERMISION_.php';
-          }, 800);
-        }, 900);
       });
     }
   })();

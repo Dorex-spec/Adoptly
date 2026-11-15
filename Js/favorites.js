@@ -43,13 +43,37 @@
     }
   }
 
-  function write(list) {
+  function publicActionsUrl() {
+    var path = window.location.pathname || '';
+    if (path.indexOf('/Html/') !== -1 || path.indexOf('/php/') !== -1 || path.indexOf('/admin/') !== -1) {
+      return '../php/public_actions.php';
+    }
+    return 'php/public_actions.php';
+  }
+
+  function syncServer(action, payload) {
+    if (typeof fetch !== 'function') return;
+    try {
+      fetch(publicActionsUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.assign({ action: action }, payload || {}))
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function write(list, skipServerSync) {
     try {
       window.localStorage.setItem(KEY, JSON.stringify(list));
       memoryList = null;
     } catch (error) {
       memoryList = list.slice();
       console.warn('Adoptly: favorites could not be saved in this browser and will reset when you leave the page.', error);
+    }
+    if (!skipServerSync) {
+      syncServer('sync_favorites', {
+        favorites: list.map(function (p) { return p && p.name ? p.name : ''; }).filter(Boolean)
+      });
     }
     document.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { favorites: list.slice() } }));
   }

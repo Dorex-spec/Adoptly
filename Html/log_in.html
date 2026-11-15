@@ -117,7 +117,7 @@
               </label>
               <div class="relative rounded-xl">
                 <input class="w-full rounded-xl border-charcoal-border pr-10 py-3 text-sm font-normal text-charcoal placeholder:text-charcoal-muted/60 focus:border-brand focus:ring-2 focus:ring-brand/20 bg-[#FCFAF9] transition"
-                  id="email" name="email" placeholder="e.g. sarah.jenkins@example.com" required type="email">
+                  id="email" name="email" placeholder="e.g. maria.santos@adoptly.ph" required type="email">
                 <!-- Validation Green Check Icon -->
                 <div class="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-emerald-500">
                   <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
@@ -155,7 +155,7 @@
                 <input checked class="w-4 h-4 rounded text-brand border-charcoal-border focus:ring-brand focus:ring-offset-0 focus:ring-1 cursor-pointer" type="checkbox">
                 <span class="text-xs sm:text-sm text-charcoal-muted font-normal select-none">Remember me on this device</span>
               </label>
-              <a class="text-xs sm:text-sm font-semibold text-brand hover:text-brand-hover hover:underline" href="#">
+              <a class="text-xs sm:text-sm font-semibold text-brand hover:text-brand-hover hover:underline" href="mailto:support@adoptly.ph?subject=Adoptly%20Password%20Reset" onclick="event.preventDefault(); showPopup('info', 'Password Reset', 'Please email support@adoptly.ph from your registered account email to request a password reset.');">
                 Forgot password?
               </a>
             </div>
@@ -203,7 +203,7 @@
               <svg class="w-3.5 h-3.5 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path d="M4.5 12.75l6 6 9-13.5" stroke-linecap="round" stroke-linejoin="round"></path>
               </svg>
-              100% Certified 501(c)(3) Shelters
+              100% SEC &amp; PAWS-Verified Shelters
             </div>
           </div>
         </div>
@@ -231,9 +231,9 @@
           <div class="bg-brand-subtle/50 rounded-xl px-4 py-2.5 border border-brand-tint flex items-center justify-between text-xs text-brand font-medium">
             <span class="flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-brand"></span>
-              4 companion animals on your wishlist are waiting
+              <span id="loginWishlistSummary">Your saved companion animals are waiting</span>
             </span>
-            <span class="underline font-semibold cursor-pointer">Preview</span>
+            <a href="heart.html" class="underline font-semibold cursor-pointer">Preview</a>
           </div>
         </div>
       </section>
@@ -251,6 +251,7 @@
       <p id="socialPromptMessage" style="font-size: 14px; color: #6b7280; margin: 0 0 16px 0;">Please enter your Google account to continue:</p>
       <form action="../php/log_in.php" method="POST">
         <input type="email" name="email" id="socialEmailInput" class="prompt-input" placeholder="e.g. user@gmail.com" required>
+        <input type="password" name="password" id="socialPasswordInput" class="prompt-input" placeholder="Enter your account password" required>
         <div style="display: flex; justify-content: flex-end; gap: 12px;">
           <button type="button" class="popup-cancel-btn" onclick="closeSocialPrompt()">Cancel</button>
           <button type="submit" class="popup-submit-btn">OK</button>
@@ -305,10 +306,24 @@
 
     function openSocialPrompt(provider) {
       document.getElementById('socialPromptTitle').innerText = 'Log in with ' + provider;
-      document.getElementById('socialPromptMessage').innerText = 'Please enter your ' + provider + ' account email to continue:';
-      document.getElementById('socialEmailInput').value = ''; 
+      document.getElementById('socialPromptMessage').innerText = 'Please enter your ' + provider + ' account email and password to continue:';
+      document.getElementById('socialEmailInput').value = '';
+      var pwdEl = document.getElementById('socialPasswordInput');
+      if (pwdEl) pwdEl.value = '';
       document.getElementById('socialPromptPopup').style.display = 'flex';
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      try {
+        var favs = JSON.parse(localStorage.getItem('adoptly:favorites') || '[]');
+        var el = document.getElementById('loginWishlistSummary');
+        if (el && Array.isArray(favs)) {
+          el.textContent = favs.length > 0
+            ? favs.length + ' companion animal' + (favs.length === 1 ? '' : 's') + ' on your wishlist ' + (favs.length === 1 ? 'is' : 'are') + ' waiting'
+            : 'Save companion animals to your wishlist while browsing';
+        }
+      } catch (e) {}
+    });
 
     function closeSocialPrompt() {
       document.getElementById('socialPromptPopup').style.display = 'none';

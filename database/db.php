@@ -85,6 +85,7 @@ function db_get_connection(): PDO
 
             db_initialize_tables($pdo, 'mysql');
             db_sync_sqlite_to_mysql($pdo);
+            db_migrate_legacy_ph_data($pdo);
 
             return $pdo;
         } catch (Throwable $e) {
@@ -128,7 +129,7 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             `pet_breed` VARCHAR(100) DEFAULT '',
             `pet_id` VARCHAR(50) DEFAULT '',
             `pet_photo` VARCHAR(255) DEFAULT '',
-            `shelter_location` VARCHAR(100) DEFAULT 'Austin Animal Center',
+            `shelter_location` VARCHAR(100) DEFAULT 'Quezon City Shelter',
             `tab_category` VARCHAR(50) DEFAULT 'review_applications',
             `stage` INT DEFAULT 1,
             `status` VARCHAR(50) DEFAULT 'pending_review',
@@ -160,10 +161,10 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             `age` VARCHAR(100) NOT NULL,
             `age_details` VARCHAR(100) DEFAULT '',
             `gender` VARCHAR(50) NOT NULL,
-            `fee` VARCHAR(50) DEFAULT '$150.00',
-            `location` VARCHAR(150) DEFAULT 'Austin, TX',
+            `fee` VARCHAR(50) DEFAULT '₱1,500.00',
+            `location` VARCHAR(150) DEFAULT 'Quezon City, Metro Manila',
             `coat` VARCHAR(100) DEFAULT 'Short Coat',
-            `size` VARCHAR(100) DEFAULT 'Medium (9 lbs)',
+            `size` VARCHAR(100) DEFAULT 'Medium (4 kg)',
             `house_trained` VARCHAR(100) DEFAULT 'Yes (Litterbox certified)',
             `spayed` VARCHAR(100) DEFAULT 'Yes (Surgical record verified)',
             `microchipped` VARCHAR(100) DEFAULT 'Yes (RFID scan confirmed)',
@@ -203,6 +204,50 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             INDEX `idx_mg_session` (`session_id`),
             INDEX `idx_mg_pet` (`pet_name`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Staff accounts table (MySQL)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `staff_accounts` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `username` VARCHAR(100) UNIQUE NOT NULL,
+            `full_name` VARCHAR(150) NOT NULL,
+            `email` VARCHAR(150) UNIQUE NOT NULL,
+            `phone` VARCHAR(50) DEFAULT '',
+            `role_level` VARCHAR(80) DEFAULT 'Adoption Counselor',
+            `shelter_hub` VARCHAR(120) DEFAULT 'Quezon City Shelter Hub',
+            `status` VARCHAR(40) DEFAULT 'active',
+            `password_hash` VARCHAR(255) NOT NULL DEFAULT '',
+            `permissions_json` LONGTEXT NULL,
+            `last_login` DATETIME NULL DEFAULT NULL,
+            `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Newsletter subscribers table (MySQL)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `newsletter_subscribers` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `email` VARCHAR(150) UNIQUE NOT NULL,
+            `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Privacy inquiries table (MySQL)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `privacy_inquiries` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `name` VARCHAR(150) DEFAULT '',
+            `email` VARCHAR(150) NOT NULL,
+            `request_type` VARCHAR(80) DEFAULT 'General Privacy Inquiry',
+            `message` TEXT NOT NULL,
+            `status` VARCHAR(40) DEFAULT 'open',
+            `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Operational alert triage state table (MySQL)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `alert_states` (
+            `alert_id` VARCHAR(60) PRIMARY KEY,
+            `state` VARCHAR(40) NOT NULL DEFAULT 'unread',
+            `assigned_to` VARCHAR(120) DEFAULT '',
+            `note` TEXT,
+            `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     } else {
         // Users table (SQLite)
         $pdo->exec("CREATE TABLE IF NOT EXISTS users (
@@ -227,7 +272,7 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             pet_breed VARCHAR(100) DEFAULT '',
             pet_id VARCHAR(50) DEFAULT '',
             pet_photo VARCHAR(255) DEFAULT '',
-            shelter_location VARCHAR(100) DEFAULT 'Austin Animal Center',
+            shelter_location VARCHAR(100) DEFAULT 'Quezon City Shelter',
             tab_category VARCHAR(50) DEFAULT 'review_applications',
             stage INT DEFAULT 1,
             status VARCHAR(50) DEFAULT 'pending_review',
@@ -254,10 +299,10 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             age VARCHAR(100) NOT NULL,
             age_details VARCHAR(100) DEFAULT '',
             gender VARCHAR(50) NOT NULL,
-            fee VARCHAR(50) DEFAULT '$150.00',
-            location VARCHAR(150) DEFAULT 'Austin, TX',
+            fee VARCHAR(50) DEFAULT '₱1,500.00',
+            location VARCHAR(150) DEFAULT 'Quezon City, Metro Manila',
             coat VARCHAR(100) DEFAULT 'Short Coat',
-            size VARCHAR(100) DEFAULT 'Medium (9 lbs)',
+            size VARCHAR(100) DEFAULT 'Medium (4 kg)',
             house_trained VARCHAR(100) DEFAULT 'Yes (Litterbox certified)',
             spayed VARCHAR(100) DEFAULT 'Yes (Surgical record verified)',
             microchipped VARCHAR(100) DEFAULT 'Yes (RFID scan confirmed)',
@@ -292,10 +337,51 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             decision VARCHAR(50) DEFAULT 'pending',
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );");
-    }
 
-    db_ensure_default_pet_listings($pdo);
-    db_ensure_default_meet_greet_evaluations($pdo);
+        // Staff accounts table (SQLite)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS staff_accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username VARCHAR(100) UNIQUE NOT NULL,
+            full_name VARCHAR(150) NOT NULL,
+            email VARCHAR(150) UNIQUE NOT NULL,
+            phone VARCHAR(50) DEFAULT '',
+            role_level VARCHAR(80) DEFAULT 'Adoption Counselor',
+            shelter_hub VARCHAR(120) DEFAULT 'Quezon City Shelter Hub',
+            status VARCHAR(40) DEFAULT 'active',
+            password_hash VARCHAR(255) NOT NULL DEFAULT '',
+            permissions_json TEXT,
+            last_login DATETIME NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+
+        // Newsletter subscribers table (SQLite)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email VARCHAR(150) UNIQUE NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+
+        // Privacy inquiries table (SQLite)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS privacy_inquiries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name VARCHAR(150) DEFAULT '',
+            email VARCHAR(150) NOT NULL,
+            request_type VARCHAR(80) DEFAULT 'General Privacy Inquiry',
+            message TEXT NOT NULL,
+            status VARCHAR(40) DEFAULT 'open',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+
+        // Operational alert triage state table (SQLite)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS alert_states (
+            alert_id VARCHAR(60) PRIMARY KEY,
+            state VARCHAR(40) NOT NULL DEFAULT 'unread',
+            assigned_to VARCHAR(120) DEFAULT '',
+            note TEXT,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+    }
 
     // Safe column migrations for user profile & form data JSON persistence
     $alterStatements = ($driver === 'mysql') ? [
@@ -304,12 +390,16 @@ function db_initialize_tables(PDO $pdo, string $driver): void
         "ALTER TABLE `adoption_applications` ADD COLUMN `finalized_at` DATETIME NULL DEFAULT NULL",
         "ALTER TABLE `pet_listings` ADD COLUMN `trust_badges` LONGTEXT NULL",
         "ALTER TABLE `pet_listings` ADD COLUMN `gallery_photos` LONGTEXT NULL",
+        "ALTER TABLE `pet_listings` ADD COLUMN `intake_type` VARCHAR(100) DEFAULT 'Surrender / Stray Rescue'",
+        "ALTER TABLE `pet_listings` ADD COLUMN `medical_notes` TEXT NULL",
     ] : [
         "ALTER TABLE users ADD COLUMN profile_json TEXT",
         "ALTER TABLE adoption_applications ADD COLUMN form_data TEXT",
         "ALTER TABLE adoption_applications ADD COLUMN finalized_at DATETIME NULL",
         "ALTER TABLE pet_listings ADD COLUMN trust_badges TEXT",
         "ALTER TABLE pet_listings ADD COLUMN gallery_photos TEXT",
+        "ALTER TABLE pet_listings ADD COLUMN intake_type VARCHAR(100) DEFAULT 'Surrender / Stray Rescue'",
+        "ALTER TABLE pet_listings ADD COLUMN medical_notes TEXT",
     ];
 
     foreach ($alterStatements as $sql) {
@@ -319,6 +409,10 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             // Already migrated or existing column
         }
     }
+
+    db_ensure_default_pet_listings($pdo);
+    db_ensure_default_staff_accounts($pdo);
+    db_migrate_legacy_ph_data($pdo);
 }
 
 /**
@@ -337,32 +431,33 @@ function db_sync_sqlite_to_mysql(PDO $mysqlPdo): void
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
 
-        // Sync users
+        // Sync users (including profile_json)
         $users = $sqlite->query("SELECT * FROM users")->fetchAll();
-        $insUser = $mysqlPdo->prepare("INSERT IGNORE INTO users (email, full_name, password_hash, created_at) VALUES (:email, :full_name, :hash, :created_at)");
+        $insUser = $mysqlPdo->prepare("INSERT IGNORE INTO users (email, full_name, password_hash, profile_json, created_at) VALUES (:email, :full_name, :hash, :profile_json, :created_at)");
         foreach ($users as $u) {
             $insUser->execute([
                 ':email' => $u['email'],
                 ':full_name' => $u['full_name'],
                 ':hash' => $u['password_hash'] ?? '',
+                ':profile_json' => $u['profile_json'] ?? '',
                 ':created_at' => $u['created_at'] ?? date('Y-m-d H:i:s'),
             ]);
         }
 
-        // Sync adoption applications
+        // Sync adoption applications (including form_data & finalized_at)
         $apps = $sqlite->query("SELECT * FROM adoption_applications")->fetchAll();
         $insApp = $mysqlPdo->prepare("INSERT IGNORE INTO adoption_applications (
             user_email, reference_id, applicant_name, email, phone, location,
             pet_name, pet_type, pet_breed, pet_id, pet_photo, shelter_location,
             tab_category, stage, status, status_label, reviewer,
             sla_badge, sla_type, household_info, care_experience, income_range,
-            documents_status, interview_slot, notes, created_at
+            documents_status, interview_slot, notes, form_data, finalized_at, created_at
         ) VALUES (
             :user_email, :reference_id, :applicant_name, :email, :phone, :location,
             :pet_name, :pet_type, :pet_breed, :pet_id, :pet_photo, :shelter_location,
             :tab_category, :stage, :status, :status_label, :reviewer,
             :sla_badge, :sla_type, :household_info, :care_experience, :income_range,
-            :documents_status, :interview_slot, :notes, :created_at
+            :documents_status, :interview_slot, :notes, :form_data, :finalized_at, :created_at
         )");
         foreach ($apps as $a) {
             $insApp->execute([
@@ -377,7 +472,7 @@ function db_sync_sqlite_to_mysql(PDO $mysqlPdo): void
                 ':pet_breed' => $a['pet_breed'] ?? '',
                 ':pet_id' => $a['pet_id'] ?? '',
                 ':pet_photo' => $a['pet_photo'] ?? '',
-                ':shelter_location' => $a['shelter_location'] ?? 'Austin Animal Center',
+                ':shelter_location' => $a['shelter_location'] ?? 'Quezon City Shelter',
                 ':tab_category' => $a['tab_category'] ?? 'review_applications',
                 ':stage' => (int)($a['stage'] ?? 1),
                 ':status' => $a['status'] ?? 'pending_review',
@@ -391,7 +486,77 @@ function db_sync_sqlite_to_mysql(PDO $mysqlPdo): void
                 ':documents_status' => $a['documents_status'] ?? 'Pending Initial Review',
                 ':interview_slot' => $a['interview_slot'] ?? '',
                 ':notes' => $a['notes'] ?? '',
+                ':form_data' => $a['form_data'] ?? null,
+                ':finalized_at' => $a['finalized_at'] ?? null,
                 ':created_at' => $a['created_at'] ?? date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        // Sync pet_listings
+        $pets = $sqlite->query("SELECT * FROM pet_listings")->fetchAll();
+        $insPet = $mysqlPdo->prepare("INSERT IGNORE INTO pet_listings (
+            name, type, breed, age, age_details, gender, fee, location, coat, size,
+            house_trained, spayed, microchipped, microchip_id, vaccinated, health_status,
+            tagline, bio, traits, trust_badges, gallery_photos, photo, status
+        ) VALUES (
+            :name, :type, :breed, :age, :age_details, :gender, :fee, :location, :coat, :size,
+            :house_trained, :spayed, :microchipped, :microchip_id, :vaccinated, :health_status,
+            :tagline, :bio, :traits, :trust_badges, :gallery_photos, :photo, :status
+        )");
+        foreach ($pets as $p) {
+            $insPet->execute([
+                ':name' => $p['name'],
+                ':type' => $p['type'] ?? 'Cat',
+                ':breed' => $p['breed'] ?? '',
+                ':age' => $p['age'] ?? 'Adult',
+                ':age_details' => $p['age_details'] ?? '',
+                ':gender' => $p['gender'] ?? 'Female',
+                ':fee' => $p['fee'] ?? '₱1,500.00',
+                ':location' => $p['location'] ?? 'Quezon City, Metro Manila',
+                ':coat' => $p['coat'] ?? 'Short Coat',
+                ':size' => $p['size'] ?? 'Medium (4 kg)',
+                ':house_trained' => $p['house_trained'] ?? 'Yes',
+                ':spayed' => $p['spayed'] ?? 'Yes',
+                ':microchipped' => $p['microchipped'] ?? 'Yes',
+                ':microchip_id' => $p['microchip_id'] ?? '',
+                ':vaccinated' => $p['vaccinated'] ?? 'Up to date',
+                ':health_status' => $p['health_status'] ?? 'Excellent',
+                ':tagline' => $p['tagline'] ?? '',
+                ':bio' => $p['bio'] ?? '',
+                ':traits' => $p['traits'] ?? '',
+                ':trust_badges' => $p['trust_badges'] ?? '',
+                ':gallery_photos' => $p['gallery_photos'] ?? '[]',
+                ':photo' => $p['photo'] ?? '',
+                ':status' => $p['status'] ?? 'available',
+            ]);
+        }
+
+        // Sync meet_greet_evaluations
+        $mgs = $sqlite->query("SELECT * FROM meet_greet_evaluations")->fetchAll();
+        $insMg = $mysqlPdo->prepare("INSERT IGNORE INTO meet_greet_evaluations (
+            session_id, adopter_name, adopter_email, pet_name, disposition,
+            household_rating, household_notes, engagement_rating, engagement_notes,
+            counselor_notes, match_score, pre_checks, decision
+        ) VALUES (
+            :session_id, :adopter_name, :adopter_email, :pet_name, :disposition,
+            :household_rating, :household_notes, :engagement_rating, :engagement_notes,
+            :counselor_notes, :match_score, :pre_checks, :decision
+        )");
+        foreach ($mgs as $mg) {
+            $insMg->execute([
+                ':session_id' => $mg['session_id'],
+                ':adopter_name' => $mg['adopter_name'],
+                ':adopter_email' => $mg['adopter_email'] ?? '',
+                ':pet_name' => $mg['pet_name'],
+                ':disposition' => $mg['disposition'] ?? 'Affectionate & Curious',
+                ':household_rating' => $mg['household_rating'] ?? 'Excellent',
+                ':household_notes' => $mg['household_notes'] ?? '',
+                ':engagement_rating' => $mg['engagement_rating'] ?? 'High Attention',
+                ':engagement_notes' => $mg['engagement_notes'] ?? '',
+                ':counselor_notes' => $mg['counselor_notes'] ?? '',
+                ':match_score' => $mg['match_score'] ?? '98% Fit',
+                ':pre_checks' => $mg['pre_checks'] ?? '3/3 Done',
+                ':decision' => $mg['decision'] ?? 'pending',
             ]);
         }
     } catch (Throwable $_) {}
@@ -411,7 +576,18 @@ function db_save_user(string $email, string $fullName, string $password = '', ?a
     $existing = $stmt->fetch();
 
     $hash = $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : '';
-    $profileJson = $profileData !== null ? json_encode($profileData) : null;
+    $profileJson = null;
+    if ($profileData !== null) {
+        $existingProf = [];
+        if ($existing && !empty($existing['profile_json'])) {
+            $dec = json_decode((string)$existing['profile_json'], true);
+            if (is_array($dec)) {
+                $existingProf = $dec;
+            }
+        }
+        $mergedProf = array_merge($existingProf, $profileData);
+        $profileJson = json_encode($mergedProf);
+    }
 
     if ($existing) {
         $fields = ["full_name = :full_name"];
@@ -461,7 +637,7 @@ function db_get_stage_counts(): array
     $pdo = db_get_connection();
     $sql = "SELECT a.tab_category, COUNT(*) as cnt 
             FROM adoption_applications a 
-            INNER JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
+            LEFT JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
             GROUP BY a.tab_category";
     $rows = $pdo->query($sql)->fetchAll();
 
@@ -553,10 +729,10 @@ function db_ensure_default_pet_listings(PDO $pdo): void
                 ':age' => 'Kitten (<1 yr)',
                 ':age_details' => '6 months',
                 ':gender' => 'Female',
-                ':fee' => '$150.00',
-                ':location' => 'Austin, TX - Central Shelter Branch APR-8812',
+                ':fee' => '₱1,500.00',
+                ':location' => 'Quezon City, Metro Manila - Central Shelter Branch',
                 ':coat' => 'Short Coat',
-                ':size' => 'Medium (9 lbs)',
+                ':size' => 'Medium (4 kg)',
                 ':house_trained' => 'Yes (Litterbox certified)',
                 ':spayed' => 'Yes (Surgical record verified)',
                 ':microchipped' => 'Yes (RFID scan confirmed)',
@@ -624,6 +800,8 @@ function db_save_pet_listing(array $data): bool
             gallery_photos = :gallery_photos,
             photo = :photo,
             status = :status,
+            intake_type = :intake_type,
+            medical_notes = :medical_notes,
             updated_at = CURRENT_TIMESTAMP
             WHERE id = :id";
 
@@ -651,6 +829,8 @@ function db_save_pet_listing(array $data): bool
             ':gallery_photos' => isset($data['gallery_photos']) ? (is_array($data['gallery_photos']) ? json_encode($data['gallery_photos']) : $data['gallery_photos']) : ($existing['gallery_photos'] ?? '[]'),
             ':photo' => $data['photo'] ?? $existing['photo'],
             ':status' => $data['status'] ?? $existing['status'],
+            ':intake_type' => $data['intake_type'] ?? ($existing['intake_type'] ?? 'Surrender / Stray Rescue'),
+            ':medical_notes' => $data['medical_notes'] ?? ($existing['medical_notes'] ?? ''),
             ':id' => $existing['id'],
         ]);
     }
@@ -658,11 +838,11 @@ function db_save_pet_listing(array $data): bool
     $sql = "INSERT INTO pet_listings (
         name, type, breed, age, age_details, gender, fee, location, coat, size,
         house_trained, spayed, microchipped, microchip_id, vaccinated, health_status,
-        tagline, bio, traits, trust_badges, gallery_photos, photo, status
+        tagline, bio, traits, trust_badges, gallery_photos, photo, status, intake_type, medical_notes
     ) VALUES (
         :name, :type, :breed, :age, :age_details, :gender, :fee, :location, :coat, :size,
         :house_trained, :spayed, :microchipped, :microchip_id, :vaccinated, :health_status,
-        :tagline, :bio, :traits, :trust_badges, :gallery_photos, :photo, :status
+        :tagline, :bio, :traits, :trust_badges, :gallery_photos, :photo, :status, :intake_type, :medical_notes
     )";
 
     $stmt = $pdo->prepare($sql);
@@ -673,10 +853,10 @@ function db_save_pet_listing(array $data): bool
         ':age' => $data['age'] ?? 'Kitten (<1 yr)',
         ':age_details' => $data['age_details'] ?? '6 months',
         ':gender' => $data['gender'] ?? 'Female',
-        ':fee' => $data['fee'] ?? '$150.00',
-        ':location' => $data['location'] ?? 'Austin, TX',
+        ':fee' => $data['fee'] ?? '₱1,500.00',
+        ':location' => $data['location'] ?? 'Quezon City, Metro Manila',
         ':coat' => $data['coat'] ?? 'Short Coat',
-        ':size' => $data['size'] ?? 'Medium (9 lbs)',
+        ':size' => $data['size'] ?? 'Medium (4 kg)',
         ':house_trained' => $data['house_trained'] ?? 'Yes (Litterbox certified)',
         ':spayed' => $data['spayed'] ?? 'Yes (Surgical record verified)',
         ':microchipped' => $data['microchipped'] ?? 'Yes (RFID scan confirmed)',
@@ -690,6 +870,8 @@ function db_save_pet_listing(array $data): bool
         ':gallery_photos' => isset($data['gallery_photos']) ? (is_array($data['gallery_photos']) ? json_encode($data['gallery_photos']) : $data['gallery_photos']) : '[]',
         ':photo' => $data['photo'] ?? '',
         ':status' => $data['status'] ?? 'available',
+        ':intake_type' => $data['intake_type'] ?? 'Surrender / Stray Rescue',
+        ':medical_notes' => $data['medical_notes'] ?? '',
     ]);
 }
 
@@ -746,8 +928,8 @@ function db_update_pet_status(string $petName, string $status): bool
         $breed = $petInfo['breed'] ?? 'Mixed Breed';
         $age = $petInfo['age'] ?? 'Adult';
         $gender = $petInfo['gender'] ?? 'Female';
-        $location = $petInfo['location'] ?? 'Austin, TX';
-        $fee = $petInfo['fee'] ?? '0.00';
+        $location = $petInfo['location'] ?? 'Quezon City, Metro Manila';
+        $fee = $petInfo['fee'] ?? '₱0.00';
         $photo = $petInfo['img'] ?? '';
 
         $insertData = [
@@ -787,121 +969,8 @@ function db_update_pet_status(string $petName, string $status): bool
  */
 function db_ensure_default_meet_greet_evaluations(PDO $pdo): void
 {
-    // Do not seed mock applicants. Evaluations are created dynamically for real verified user applications.
+    // Evaluations are created dynamically for verified adopter applications.
     return;
-    try {
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM meet_greet_evaluations WHERE session_id = 'MG-8824'");
-        $stmt->execute();
-        if ((int)$stmt->fetchColumn() === 0) {
-            $defaults = [
-                [
-                    'session_id' => 'MG-8824',
-                    'adopter_name' => 'Sarah Jenkins',
-                    'adopter_email' => 'sarah.j@gmail.com',
-                    'pet_name' => 'Bella',
-                    'disposition' => 'Affectionate & Curious',
-                    'household_rating' => 'Excellent',
-                    'household_notes' => "Quiet single-occupant apartment matches Bella's sensitive temperament and preference for tranquil spaces.",
-                    'engagement_rating' => 'High Attention',
-                    'engagement_notes' => "Asked insightful questions regarding grain-free wet diet, vet history, and daily grooming habits.",
-                    'counselor_notes' => "Sarah was wonderful with Bella over camera. Bella showed genuine curiosity toward the interactive feather wand. Adopter clearly understands post-adoption 3-3-3 decompression guidelines.",
-                    'match_score' => '98% Fit',
-                    'pre_checks' => '3/3 Done',
-                    'decision' => 'pending',
-                ],
-                [
-                    'session_id' => 'MG-8825',
-                    'adopter_name' => 'Marcus Vance',
-                    'adopter_email' => 'marcus.vance@gmail.com',
-                    'pet_name' => 'Barnaby',
-                    'disposition' => 'Playful',
-                    'household_rating' => 'Good',
-                    'household_notes' => "Fenced suburban yard suitable for large active retriever. Family prepared for daily outdoor exercise routines.",
-                    'engagement_rating' => 'High Attention',
-                    'engagement_notes' => "Asked insightful questions regarding crate training routines, leash pulling, and outdoor socialization.",
-                    'counselor_notes' => "Marcus interacted warmly with Barnaby during the courtyard ball toss. Barnaby was eager to please and responded well to voice cues.",
-                    'match_score' => '94% Fit',
-                    'pre_checks' => '3/3 Done',
-                    'decision' => 'pending',
-                ],
-                [
-                    'session_id' => 'MG-8826',
-                    'adopter_name' => 'David Chen',
-                    'adopter_email' => 'dchen.design@work.net',
-                    'pet_name' => 'Jasper',
-                    'disposition' => 'Playful',
-                    'household_rating' => 'Needs Review',
-                    'household_notes' => "Trial check on Day 4 of 7. Adopter working on agility stimulation schedule and teething toys.",
-                    'engagement_rating' => 'Moderate',
-                    'engagement_notes' => "Discussed puppy booster schedule, bite inhibition training, and separation anxiety prevention.",
-                    'counselor_notes' => "David is providing structured daily runs. Jasper settling in nicely with minor teething adjustments.",
-                    'match_score' => '89% Fit',
-                    'pre_checks' => '3/3 Done',
-                    'decision' => 'trial_active',
-                ],
-                [
-                    'session_id' => 'MG-8827',
-                    'adopter_name' => 'Maya Patel',
-                    'adopter_email' => 'mpatel@austin-tech.co',
-                    'pet_name' => 'Mochi',
-                    'disposition' => 'Timid / Cautious',
-                    'household_rating' => 'Excellent',
-                    'household_notes' => "Calm, predator-free indoor environment ideal for sensitive rabbit housing and quiet exploration.",
-                    'engagement_rating' => 'High Attention',
-                    'engagement_notes' => "Reviewed timothy hay nutrition, x-pen setup, and rabbit bunny-proofing with coordinator.",
-                    'counselor_notes' => "Maya has extensive experience with indoor lagomorphs and prepared an exemplary quiet enclosure.",
-                    'match_score' => '96% Fit',
-                    'pre_checks' => '3/3 Done',
-                    'decision' => 'pending',
-                ],
-                [
-                    'session_id' => 'MG-8828',
-                    'adopter_name' => 'Jordan Brooks',
-                    'adopter_email' => 'jbrooks77@outlook.com',
-                    'pet_name' => 'Copper',
-                    'disposition' => 'Timid / Cautious',
-                    'household_rating' => 'Good',
-                    'household_notes' => "Spacious multi-family home with experience handling scent hounds and secure outdoor fencing.",
-                    'engagement_rating' => 'Moderate',
-                    'engagement_notes' => "Asked about recall training, scent tracking games, and heartworm prevention protocols.",
-                    'counselor_notes' => "Pre-visit orientation scheduled. Adopter prepared with secure double-gate backyard fencing.",
-                    'match_score' => '91% Fit',
-                    'pre_checks' => '3/3 Done',
-                    'decision' => 'pending',
-                ],
-            ];
-
-            $ins = $pdo->prepare("INSERT INTO meet_greet_evaluations (
-                session_id, adopter_name, adopter_email, pet_name, disposition,
-                household_rating, household_notes, engagement_rating, engagement_notes,
-                counselor_notes, match_score, pre_checks, decision
-            ) VALUES (
-                :session_id, :adopter_name, :adopter_email, :pet_name, :disposition,
-                :household_rating, :household_notes, :engagement_rating, :engagement_notes,
-                :counselor_notes, :match_score, :pre_checks, :decision
-            )");
-
-            foreach ($defaults as $row) {
-                $ins->execute([
-                    ':session_id' => $row['session_id'],
-                    ':adopter_name' => $row['adopter_name'],
-                    ':adopter_email' => $row['adopter_email'],
-                    ':pet_name' => $row['pet_name'],
-                    ':disposition' => $row['disposition'],
-                    ':household_rating' => $row['household_rating'],
-                    ':household_notes' => $row['household_notes'],
-                    ':engagement_rating' => $row['engagement_rating'],
-                    ':engagement_notes' => $row['engagement_notes'],
-                    ':counselor_notes' => $row['counselor_notes'],
-                    ':match_score' => $row['match_score'],
-                    ':pre_checks' => $row['pre_checks'],
-                    ':decision' => $row['decision'],
-                ]);
-            }
-        }
-    } catch (Throwable $e) {
-        // Silently continue
-    }
 }
 
 /**
@@ -989,7 +1058,7 @@ function db_save_meet_greet_evaluation(array $data): bool
     $stmt = $pdo->prepare($sql);
     return $stmt->execute([
         ':session_id' => $sessionId,
-        ':adopter_name' => $data['adopter_name'] ?? 'Sarah Jenkins',
+        ':adopter_name' => $data['adopter_name'] ?? 'Adopter',
         ':adopter_email' => $data['adopter_email'] ?? '',
         ':pet_name' => $data['pet_name'] ?? 'Bella',
         ':disposition' => $data['disposition'] ?? 'Affectionate & Curious',
@@ -1039,7 +1108,7 @@ function db_get_applications(?string $tabCategory = null, ?string $search = null
         $orderClause = "ORDER BY a.id DESC";
     }
 
-    $sql = "SELECT a.* FROM adoption_applications a INNER JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email))) {$whereClause} {$orderClause}";
+    $sql = "SELECT a.* FROM adoption_applications a LEFT JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email))) {$whereClause} {$orderClause}";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
 
@@ -1063,15 +1132,35 @@ function db_get_application(int|string $idOrRef): ?array
 }
 
 /**
- * Fetch application for a specific user email.
+ * Fetch active (non-withdrawn) application for a specific user email.
  */
 function db_get_user_application(string $userEmail): ?array
 {
     $pdo = db_get_connection();
-    $stmt = $pdo->prepare("SELECT * FROM adoption_applications WHERE user_email = :email OR email = :email ORDER BY id DESC LIMIT 1");
+    $stmt = $pdo->prepare("SELECT * FROM adoption_applications WHERE (LOWER(TRIM(user_email)) = :email OR LOWER(TRIM(email)) = :email) AND LOWER(COALESCE(status, '')) != 'withdrawn' ORDER BY id DESC LIMIT 1");
     $stmt->execute([':email' => strtolower(trim($userEmail))]);
     $app = $stmt->fetch();
     return $app ?: null;
+}
+
+/**
+ * Fetch all applications belonging to a specific user email (newest first).
+ */
+function db_get_user_applications(string $userEmail, bool $includeWithdrawn = false): array
+{
+    $email = strtolower(trim($userEmail));
+    if ($email === '') {
+        return [];
+    }
+    $pdo = db_get_connection();
+    $sql = "SELECT * FROM adoption_applications WHERE (LOWER(TRIM(user_email)) = :email OR LOWER(TRIM(email)) = :email)";
+    if (!$includeWithdrawn) {
+        $sql .= " AND LOWER(COALESCE(status, '')) != 'withdrawn'";
+    }
+    $sql .= " ORDER BY id DESC";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([':email' => $email]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
 
 /**
@@ -1088,7 +1177,7 @@ function db_save_or_update_application(array $data): int
     if (!$existing && $userEmail !== '') {
         $latestByUser = db_get_user_application($userEmail);
         $latestStatus = strtolower(trim((string)($latestByUser['status'] ?? '')));
-        if ($latestByUser && !in_array($latestStatus, ['approved', 'finalized', 'adopted', 'rejected'], true)) {
+        if ($latestByUser && !in_array($latestStatus, ['approved', 'finalized', 'adopted', 'rejected', 'withdrawn'], true)) {
             $existing = $latestByUser;
             $refId = $existing['reference_id'];
         }
@@ -1114,11 +1203,15 @@ function db_save_or_update_application(array $data): int
             pet_type = :pet_type,
             pet_breed = :pet_breed,
             pet_photo = :pet_photo,
+            shelter_location = :shelter_location,
             tab_category = :tab_category,
             stage = :stage,
             status = :status,
             status_label = :status_label,
             reviewer = :reviewer,
+            household_info = :household_info,
+            care_experience = :care_experience,
+            income_range = :income_range,
             documents_status = :documents_status,
             interview_slot = :interview_slot,
             notes = :notes,
@@ -1138,11 +1231,15 @@ function db_save_or_update_application(array $data): int
             ':pet_type' => $data['pet_type'] ?? $existing['pet_type'],
             ':pet_breed' => $data['pet_breed'] ?? $existing['pet_breed'],
             ':pet_photo' => $data['pet_photo'] ?? $existing['pet_photo'],
+            ':shelter_location' => $data['shelter_location'] ?? ($existing['shelter_location'] ?? 'Quezon City Shelter'),
             ':tab_category' => $data['tab_category'] ?? $existing['tab_category'],
             ':stage' => (int)($data['stage'] ?? $existing['stage']),
             ':status' => $data['status'] ?? $existing['status'],
             ':status_label' => $data['status_label'] ?? $existing['status_label'],
             ':reviewer' => $data['reviewer'] ?? $existing['reviewer'],
+            ':household_info' => $data['household_info'] ?? ($existing['household_info'] ?? ''),
+            ':care_experience' => $data['care_experience'] ?? ($existing['care_experience'] ?? ''),
+            ':income_range' => $data['income_range'] ?? ($existing['income_range'] ?? ''),
             ':documents_status' => $data['documents_status'] ?? $existing['documents_status'],
             ':interview_slot' => $data['interview_slot'] ?? $existing['interview_slot'],
             ':notes' => $data['notes'] ?? $existing['notes'],
@@ -1173,13 +1270,13 @@ function db_save_or_update_application(array $data): int
         ':applicant_name' => $data['applicant_name'] ?? 'Applicant',
         ':email' => $data['email'] ?? $userEmail,
         ':phone' => $data['phone'] ?? '',
-        ':location' => $data['location'] ?? 'Austin, TX',
+        ':location' => $data['location'] ?? 'Quezon City, Metro Manila',
         ':pet_name' => $data['pet_name'] ?? 'Pet',
         ':pet_type' => $data['pet_type'] ?? 'Cat',
         ':pet_breed' => $data['pet_breed'] ?? '',
         ':pet_id' => $data['pet_id'] ?? ('#' . strtoupper(substr($data['pet_type'] ?? 'PET', 0, 3)) . '-' . rand(1000, 9999)),
         ':pet_photo' => $data['pet_photo'] ?? 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
-        ':shelter_location' => $data['shelter_location'] ?? 'Austin Animal Center',
+        ':shelter_location' => $data['shelter_location'] ?? 'Quezon City Shelter',
         ':tab_category' => $data['tab_category'] ?? 'review_applications',
         ':stage' => (int)($data['stage'] ?? 1),
         ':status' => $data['status'] ?? 'pending_review',
@@ -1205,30 +1302,31 @@ function db_save_or_update_application(array $data): int
 function db_update_application_stage(string $referenceIdOrEmail, string $tabCategory, int $stage, string $status, string $statusLabel, ?string $finalizedAt = null, bool $force = false): bool
 {
     $pdo = db_get_connection();
+    $existing = db_get_application($referenceIdOrEmail) ?: db_get_user_application($referenceIdOrEmail);
+    if (!$existing) {
+        return false;
+    }
 
     if (!$force) {
-        $existing = db_get_application($referenceIdOrEmail);
-        if ($existing) {
-            $existingTab = $existing['tab_category'] ?? '';
-            $existingStage = (int)($existing['stage'] ?? 1);
-            $existingStatus = strtolower((string)($existing['status'] ?? ''));
-            $isAlreadyInRecords = ($existingTab === 'record_adoptions')
-                || ($existingStage >= 4)
-                || in_array($existingStatus, ['approved', 'rejected', 'finalized', 'adopted'], true);
+        $existingTab = $existing['tab_category'] ?? '';
+        $existingStage = (int)($existing['stage'] ?? 1);
+        $existingStatus = strtolower((string)($existing['status'] ?? ''));
+        $isAlreadyInRecords = ($existingTab === 'record_adoptions')
+            || ($existingStage >= 4)
+            || in_array($existingStatus, ['approved', 'rejected', 'finalized', 'adopted'], true);
 
-            if ($isAlreadyInRecords) {
-                // Keep in record_adoptions and stage 4
-                $tabCategory = 'record_adoptions';
-                $stage = max($stage, 4);
+        if ($isAlreadyInRecords) {
+            // Keep in record_adoptions and stage 4
+            $tabCategory = 'record_adoptions';
+            $stage = max($stage, 4);
 
-                if (in_array(strtolower($status), ['pending_review', 'verify_docs', 'interview_scheduled'], true)) {
-                    $status = $existing['status'] ?: 'approved';
-                    $statusLabel = $existing['status_label'] ?: 'Adopted / Finalized';
-                }
+            if (in_array(strtolower($status), ['pending_review', 'verify_docs', 'interview_scheduled'], true)) {
+                $status = $existing['status'] ?: 'approved';
+                $statusLabel = $existing['status_label'] ?: 'Adopted / Finalized';
+            }
 
-                if (!empty($existing['finalized_at']) && $finalizedAt === null) {
-                    $finalizedAt = $existing['finalized_at'];
-                }
+            if (!empty($existing['finalized_at']) && $finalizedAt === null) {
+                $finalizedAt = $existing['finalized_at'];
             }
         }
     }
@@ -1248,7 +1346,7 @@ function db_update_application_stage(string $referenceIdOrEmail, string $tabCate
         status_label = :status_label,
         finalized_at = :finalized_at,
         updated_at = CURRENT_TIMESTAMP
-        WHERE reference_id = :ref OR user_email = :ref OR email = :ref";
+        WHERE id = :id";
     $stmt = $pdo->prepare($sql);
     return $stmt->execute([
         ':tab_category' => $tabCategory,
@@ -1256,7 +1354,7 @@ function db_update_application_stage(string $referenceIdOrEmail, string $tabCate
         ':status' => $status,
         ':status_label' => $statusLabel,
         ':finalized_at' => $finalizedAt,
-        ':ref' => $referenceIdOrEmail,
+        ':id' => (int)$existing['id'],
     ]);
 }
 
@@ -1294,7 +1392,7 @@ function db_save_adopter_signature(int|string|array $appOrRef, array $sigData): 
     $signedAt = !empty($sigData['signed_at']) ? $sigData['signed_at'] : date('Y-m-d H:i:s');
     $ip = !empty($sigData['ip']) ? $sigData['ip'] : ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
     $hash = !empty($sigData['hash']) ? $sigData['hash'] : hash('sha256', $signerName . '|' . $signedAt . '|' . ($app['reference_id'] ?? '') . '|' . substr($sigContent, 0, 100));
-    $docId = !empty($sigData['doc_id']) ? $sigData['doc_id'] : ('AAC-' . date('Y', strtotime($signedAt)) . '-CTR-' . rand(1000, 9999));
+    $docId = !empty($sigData['doc_id']) ? $sigData['doc_id'] : ('PH-ADT-' . date('Y', strtotime($signedAt)) . '-CTR-' . rand(1000, 9999));
 
     $signatureRecord = [
         'signature' => $sigContent,
@@ -1365,6 +1463,41 @@ function db_is_contract_signed(int|string|array|null $appOrRef): bool
 /**
  * Restores user session, profile, and active adoption milestone state from SQL database.
  */
+/**
+ * Map a 4-stage admin adoption_applications row to the 3-stage user dashboard milestone.
+ *
+ * Admin stage 1 (pending_review) and stage 2 (verify_docs) remain in User Stage 1 (Application Review)
+ * so Virtual Meet & Greet does not unlock until Admin approves to Meet & Greet (stage 3).
+ * Admin stage 3 (interview_scheduled / contract_pending) maps to User Stage 2 (pending decision)
+ * so Ready for Adoption (User Stage 3) never unlocks until Admin approves to Ready for Adoption.
+ */
+function db_map_application_to_user_milestone(array $app): array
+{
+    $appStage = max(1, (int)($app['stage'] ?? 1));
+    $tab = strtolower(trim((string)($app['tab_category'] ?? '')));
+    $status = strtolower(trim((string)($app['status'] ?? 'pending_review')));
+
+    if ($status === 'withdrawn') {
+        return ['stage' => 0, 'decision' => 'withdrawn'];
+    }
+    if ($status === 'rejected') {
+        return ['stage' => 3, 'decision' => 'rejected'];
+    }
+    if (in_array($status, ['approved', 'finalized', 'adopted'], true)) {
+        return ['stage' => 3, 'decision' => 'approved'];
+    }
+    if (in_array($status, ['interview_scheduled', 'contract_pending'], true)) {
+        return ['stage' => 2, 'decision' => 'pending'];
+    }
+    if (in_array($status, ['pending_review', 'verify_docs', 'pending'], true)) {
+        return ['stage' => 1, 'decision' => 'pending'];
+    }
+    if ($tab === 'schedule_interviews' || $appStage >= 3) {
+        return ['stage' => 2, 'decision' => 'pending'];
+    }
+    return ['stage' => 1, 'decision' => 'pending'];
+}
+
 function db_restore_user_session(string $email): bool
 {
     $email = strtolower(trim($email));
@@ -1387,7 +1520,7 @@ function db_restore_user_session(string $email): bool
         $_SESSION['full_name'] = $user['full_name'];
     }
 
-    // Restore adopter profile if stored in user record
+    // Restore adopter profile & sub-sections if stored in user record
     if (!empty($user['profile_json'])) {
         $savedProf = json_decode($user['profile_json'], true);
         if (is_array($savedProf)) {
@@ -1395,6 +1528,26 @@ function db_restore_user_session(string $email): bool
             if (!empty($savedProf['photo'])) {
                 $_SESSION['profile_photo'] = $savedProf['photo'];
             }
+            foreach (['adoption_information', 'household_information', 'adoption_documents', 'security_settings', 'favorites'] as $sectionKey) {
+                if (isset($savedProf[$sectionKey]) && is_array($savedProf[$sectionKey])) {
+                    $_SESSION[$sectionKey] = $savedProf[$sectionKey];
+                }
+            }
+            $reqProf = ['first_name', 'last_name', 'email', 'phone', 'address', 'city', 'state', 'zip'];
+            $allProfSet = true;
+            foreach ($reqProf as $rk) {
+                if (trim((string)($savedProf[$rk] ?? '')) === '') {
+                    $allProfSet = false;
+                    break;
+                }
+            }
+            $_SESSION['profile_complete'] = $allProfSet;
+        }
+    }
+    if (!empty($user['password_hash'])) {
+        $_SESSION['account_password_hash'] = $user['password_hash'];
+        if (empty($_SESSION['account_password_strength'])) {
+            $_SESSION['account_password_strength'] = (int)($_SESSION['security_settings']['password_strength'] ?? 80);
         }
     }
 
@@ -1404,8 +1557,9 @@ function db_restore_user_session(string $email): bool
         $_SESSION['adoption_submitted'] = true;
         $_SESSION['current_app_ref'] = $app['reference_id'];
         $_SESSION['target_pet'] = $app['pet_name'];
-        $_SESSION['adoption_milestone_stage'] = max(1, (int)$app['stage']);
-        $_SESSION['adoption_decision'] = ($app['status'] === 'rejected' ? 'rejected' : 'approved');
+        $mappedMilestone = db_map_application_to_user_milestone($app);
+        $_SESSION['adoption_milestone_stage'] = $mappedMilestone['stage'];
+        $_SESSION['adoption_decision'] = $mappedMilestone['decision'];
 
         // Restore adoptly answers
         if (!isset($_SESSION['adoptly'])) {
@@ -1480,9 +1634,15 @@ function db_sync_current_session_to_database(): bool
         $fullName = trim((string)($ans['full_name'] ?? ''));
     }
 
-    // Save user profile state
-    if (!empty($adopter)) {
-        db_save_user($email, $fullName ?: $email, '', $adopter);
+    // Save user profile & sub-sections state
+    $mergedProfile = is_array($adopter) ? $adopter : [];
+    foreach (['adoption_information', 'household_information', 'adoption_documents', 'security_settings', 'favorites'] as $sectionKey) {
+        if (isset($_SESSION[$sectionKey]) && is_array($_SESSION[$sectionKey])) {
+            $mergedProfile[$sectionKey] = $_SESSION[$sectionKey];
+        }
+    }
+    if (!empty($mergedProfile)) {
+        db_save_user($email, $fullName ?: $email, '', $mergedProfile);
     }
 
     // Save adoption application state if submitted or milestone active
@@ -1498,21 +1658,52 @@ function db_sync_current_session_to_database(): bool
         $targetPet = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
         $petImg = db_resolve_pet_photo($targetPet, false);
 
-        $stage = max(1, (int)($_SESSION['adoption_milestone_stage'] ?? ($userApp['stage'] ?? 1)));
-        $decision = $_SESSION['adoption_decision'] ?? ($userApp['status'] ?? 'pending_review');
+        // Preserve admin-driven pipeline state when a DB application already exists;
+        // profile updates from the adopter must never downgrade or skip admin review stages.
+        if (is_array($userApp) && !empty($userApp['reference_id'])) {
+            $stage = max(1, (int)($userApp['stage'] ?? 1));
+            $status = trim((string)($userApp['status'] ?? 'pending_review'));
+            if ($status === '') {
+                $status = 'pending_review';
+            }
+            $tabCategory = trim((string)($userApp['tab_category'] ?? 'review_applications'));
+            if ($tabCategory === '') {
+                $tabCategory = 'review_applications';
+            }
+            $statusLabel = trim((string)($userApp['status_label'] ?? 'Under Review'));
+            if ($statusLabel === '') {
+                $statusLabel = 'Under Review';
+            }
+        } else {
+            $milestoneStage = max(1, (int)($_SESSION['adoption_milestone_stage'] ?? 1));
+            $decision = strtolower(trim((string)($_SESSION['adoption_decision'] ?? 'pending')));
 
-        $tabCategory = match ($stage) {
-            1 => 'verify_documents',
-            2 => 'schedule_interviews',
-            default => 'record_adoptions',
-        };
-        $status = ($decision === 'rejected') ? 'rejected' : (($stage >= 3) ? 'approved' : (($stage === 2) ? 'interview_scheduled' : 'verify_docs'));
-        $statusLabel = match ($status) {
-            'rejected' => 'Application Rejected',
-            'approved' => 'Adopted / Finalized',
-            'interview_scheduled' => 'Interview Scheduled',
-            default => 'Docs in Review',
-        };
+            if ($decision === 'rejected') {
+                $stage = 4;
+                $status = 'rejected';
+                $tabCategory = 'record_adoptions';
+            } elseif ($decision === 'approved') {
+                $stage = 4;
+                $status = 'approved';
+                $tabCategory = 'record_adoptions';
+            } elseif ($milestoneStage === 2) {
+                $stage = 3;
+                $status = 'interview_scheduled';
+                $tabCategory = 'schedule_interviews';
+            } else {
+                $stage = 1;
+                $status = 'pending_review';
+                $tabCategory = 'review_applications';
+            }
+
+            $statusLabel = match ($status) {
+                'rejected' => 'Application Rejected',
+                'approved', 'finalized', 'adopted' => 'Ready for Adoption',
+                'interview_scheduled' => 'Interview Scheduled',
+                'verify_docs' => 'Docs in Review',
+                default => 'Under Review',
+            };
+        }
 
         db_save_or_update_application([
             'reference_id' => $refId,
@@ -1520,7 +1711,7 @@ function db_sync_current_session_to_database(): bool
             'applicant_name' => $fullName ?: 'Applicant',
             'email' => $email,
             'phone' => trim((string)($adopter['phone'] ?? ($ans['phone'] ?? ''))),
-            'location' => trim((string)($adopter['address'] ?? ($ans['address'] ?? 'Austin, TX'))),
+            'location' => trim((string)($adopter['address'] ?? ($ans['address'] ?? 'Quezon City, Metro Manila'))),
             'pet_name' => $targetPet,
             'pet_type' => ucfirst(trim((string)($ans['intent'] ?? 'Cat')) ?: 'Cat'),
             'pet_photo' => $petImg,
@@ -1558,6 +1749,20 @@ function db_resolve_pet_photo(?string $petName, bool $isAdmin = false, ?string $
     }
 
     $root = dirname(__DIR__); // Root folder of repository
+
+    // Prioritize explicitly saved listing photo in pet_listings if present on disk
+    try {
+        $listing = db_get_pet_listing($petName);
+        if ($listing && !empty($listing['photo'])) {
+            $relPhoto = ltrim(preg_replace('/^(?:\.\.\/)+/', '', str_replace('\\', '/', trim((string)$listing['photo']))), '/');
+            if ($relPhoto !== '' && file_exists($root . '/' . $relPhoto)) {
+                $cacheMap[$clean] = $relPhoto;
+                return $prefix . $relPhoto;
+            }
+        }
+    } catch (Throwable $e) {
+        // Ignore lookup error and scan folders
+    }
     static $breedPetFolders = null;
     static $petDirFiles = null;
     static $imgDirFiles = null;
@@ -1803,12 +2008,16 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
         $rawPhotos = $formData[$docType];
     }
 
-    // 2. Also check valid_id if docType is gov_id
+    // 2. Also check alternate keys (valid_id for gov_id, lease/income for home_proof)
     if ($docType === 'gov_id') {
         if (empty($rawPhotos) && !empty($formData['uploaded_files']['valid_id'])) {
             $rawPhotos = $formData['uploaded_files']['valid_id'];
         } elseif (empty($rawPhotos) && !empty($formData['valid_id'])) {
             $rawPhotos = $formData['valid_id'];
+        }
+    } elseif ($docType === 'home_proof') {
+        if (empty($rawPhotos) && !empty($formData['uploaded_files']['income_proof'])) {
+            $rawPhotos = $formData['uploaded_files']['income_proof'];
         }
     }
 
@@ -1820,33 +2029,49 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
                 $rawPhotos = $sessDocs['home_photos'];
             } elseif ($docType === 'gov_id' && !empty($sessDocs['government_id'])) {
                 $rawPhotos = [$sessDocs['government_id']];
+            } elseif ($docType === 'home_proof' && !empty($sessDocs['home_proof'])) {
+                $rawPhotos = [$sessDocs['home_proof']];
+            } elseif ($docType === 'home_proof' && !empty($sessDocs['income_proof'])) {
+                $rawPhotos = [$sessDocs['income_proof']];
+            } elseif ($docType === 'vet_ref' && !empty($sessDocs['vet_ref'])) {
+                $rawPhotos = [$sessDocs['vet_ref']];
             }
         }
     }
 
-    // 4. Fallback: Check if files exist in uploads/adoption-documents for this applicant
+    // 4. Fallback: Check applicant's persisted profile_json['adoption_documents'] and user upload directory
     if (empty($rawPhotos)) {
-        $baseDocDir = dirname(__DIR__) . '/uploads/adoption-documents';
-        if (is_dir($baseDocDir)) {
-            $folders = glob($baseDocDir . '/*', GLOB_ONLYDIR);
-            if (!empty($folders)) {
-                $targetFolder = null;
-                foreach ($folders as $f) {
-                    if (str_contains($f, 'fd715928a932debb751905ec35ac44f99c895e080b82b9f8821cf952fe1651b6')) {
-                        $targetFolder = $f;
-                        break;
-                    }
+        $lookupEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
+        if ($lookupEmail !== '') {
+            $ownerProfile = db_get_user_profile_data($lookupEmail);
+            $profDocs = $ownerProfile['adoption_documents'] ?? [];
+            if (is_array($profDocs)) {
+                if ($docType === 'home_photos' && !empty($profDocs['home_photos'])) {
+                    $rawPhotos = $profDocs['home_photos'];
+                } elseif ($docType === 'gov_id' && !empty($profDocs['government_id'])) {
+                    $rawPhotos = [$profDocs['government_id']];
+                } elseif ($docType === 'home_proof' && !empty($profDocs['home_proof'])) {
+                    $rawPhotos = [$profDocs['home_proof']];
+                } elseif ($docType === 'home_proof' && !empty($profDocs['income_proof'])) {
+                    $rawPhotos = [$profDocs['income_proof']];
+                } elseif ($docType === 'vet_ref' && !empty($profDocs['vet_ref'])) {
+                    $rawPhotos = [$profDocs['vet_ref']];
                 }
-                if ($targetFolder && (($app['id'] ?? 0) == 41 || ($app['applicant_name'] ?? '') === 'Verified Adopter')) {
-                    $foundFiles = glob($targetFolder . '/*.{jpg,jpeg,png,webp}', GLOB_BRACE);
+            }
+
+            if (empty($rawPhotos)) {
+                $userHash = hash('sha256', $lookupEmail . '|adoptly_docs_v1');
+                $targetFolder = dirname(__DIR__) . '/uploads/adoption-documents/' . $userHash;
+                if (is_dir($targetFolder)) {
+                    $foundFiles = glob($targetFolder . '/*.{jpg,jpeg,png,webp,pdf}', GLOB_BRACE);
                     if ($foundFiles) {
                         $count = 1;
                         foreach ($foundFiles as $fPath) {
                             $fName = basename($fPath);
                             $rawPhotos[] = [
-                                'name' => "User_Upload_0{$count}.jpg",
-                                'url' => 'uploads/adoption-documents/' . basename($targetFolder) . '/' . $fName,
-                                'path' => 'uploads/adoption-documents/' . basename($targetFolder) . '/' . $fName,
+                                'name' => $fName,
+                                'url' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
+                                'path' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
                                 'size' => filesize($fPath),
                                 'uploaded_at' => date('Y-m-d H:i:s', filemtime($fPath))
                             ];
@@ -1911,6 +2136,16 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
 // Diagnostics & Setup Dashboard (if accessed directly in browser)
 // ------------------------------------------------------------------------
 if (php_sapi_name() !== 'cli' && basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'db.php') {
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+    $isLocal = in_array($remoteAddr, ['127.0.0.1', '::1', 'localhost'], true);
+    if (!$isLocal && empty($_SESSION['admin_logged_in'])) {
+        http_response_code(403);
+        echo '403 Forbidden: Database diagnostics are restricted to localhost or authenticated staff.';
+        exit;
+    }
     $conn = db_get_connection();
     $driver = $conn->getAttribute(PDO::ATTR_DRIVER_NAME);
     $userCount = $conn->query("SELECT COUNT(*) FROM users")->fetchColumn();
@@ -2007,7 +2242,13 @@ function db_get_pet_gallery_photos(string $petName, ?array $dbListing = null): a
     $gallery = [];
     $targetFolderPetName = strcasecmp($name, 'Yenyen') === 0 ? 'Yinyin' : $name;
     $rootDir = dirname(__DIR__);
-    $breedBases = [$rootDir . '/photos/images/Cats', $rootDir . '/photos/images/Dogs', $rootDir . '/photos/images/Rabbits'];
+    $breedBases = [
+        $rootDir . '/photos/images/Cats',
+        $rootDir . '/photos/images/Dogs',
+        $rootDir . '/photos/images/Rabbits',
+        $rootDir . '/photos/images/Birds',
+        $rootDir . '/photos/images/Hamster',
+    ];
     foreach ($breedBases as $bDir) {
         if (!is_dir($bDir)) continue;
         $subDirs = array_diff(scandir($bDir), ['.', '..']);
@@ -2063,7 +2304,7 @@ function db_get_adopted_pet_names(): array {
                 if (!empty($row['name'])) $adopted[] = trim($row['name']);
             }
         }
-        $stmt2 = $pdo->query("SELECT a.pet_name FROM adoption_applications a INNER JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email))) WHERE LOWER(a.status) IN ('adopted', 'completed', 'finalized', 'approved') AND LOWER(a.status) NOT IN ('rejected') AND LOWER(COALESCE(a.status_label, '')) NOT LIKE '%reject%'");
+        $stmt2 = $pdo->query("SELECT a.pet_name FROM adoption_applications a LEFT JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email))) WHERE LOWER(a.status) IN ('adopted', 'completed', 'finalized', 'approved') AND LOWER(a.status) NOT IN ('rejected') AND LOWER(COALESCE(a.status_label, '')) NOT LIKE '%reject%'");
         if ($stmt2) {
             while ($row = $stmt2->fetch(PDO::FETCH_ASSOC)) {
                 if (!empty($row['pet_name'])) $adopted[] = trim($row['pet_name']);
@@ -2081,12 +2322,206 @@ function db_get_non_rejected_applications(): array
 {
     $pdo = db_get_connection();
     $sql = "SELECT a.* FROM adoption_applications a 
-            INNER JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
-            WHERE LOWER(a.status) NOT IN ('rejected') 
+            LEFT JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
+            WHERE LOWER(a.status) NOT IN ('rejected', 'withdrawn') 
               AND LOWER(a.status_label) NOT LIKE '%reject%'
+              AND LOWER(a.status_label) NOT LIKE '%withdraw%'
             ORDER BY COALESCE(a.finalized_at, a.updated_at, a.created_at) DESC, a.id DESC";
     $stmt = $pdo->query($sql);
     return $stmt ? ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+}
+
+/**
+ * Save a user-uploaded document for a specific application & doc slot (gov_id, home_proof, home_photos, vet_ref).
+ */
+function db_save_application_document(int|string $appIdOrRef, string $userEmail, string $docKey, array $fileMeta): array
+{
+    $pdo = db_get_connection();
+    $app = db_get_application($appIdOrRef);
+    $cleanEmail = strtolower(trim($userEmail));
+    if (!$app) {
+        return ['success' => false, 'error' => 'Application not found'];
+    }
+    $ownerEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
+    if ($cleanEmail !== '' && $ownerEmail !== '' && $cleanEmail !== $ownerEmail) {
+        return ['success' => false, 'error' => 'Unauthorized'];
+    }
+
+    $formData = [];
+    if (!empty($app['form_data'])) {
+        $decoded = json_decode((string)$app['form_data'], true);
+        if (is_array($decoded)) {
+            $formData = $decoded;
+        }
+    }
+    if (!isset($formData['uploaded_files']) || !is_array($formData['uploaded_files'])) {
+        $formData['uploaded_files'] = [];
+    }
+
+    if ($docKey === 'home_photos') {
+        $existingPhotos = $formData['uploaded_files']['home_photos'] ?? [];
+        if (is_array($existingPhotos) && (isset($existingPhotos['url']) || isset($existingPhotos['path']))) {
+            $existingPhotos = [$existingPhotos];
+        } elseif (!is_array($existingPhotos)) {
+            $existingPhotos = [];
+        }
+        $existingPhotos[] = $fileMeta;
+        $formData['uploaded_files']['home_photos'] = array_values($existingPhotos);
+    } else {
+        $formData['uploaded_files'][$docKey] = $fileMeta;
+        if ($docKey === 'gov_id') {
+            $formData['uploaded_files']['valid_id'] = $fileMeta;
+        }
+    }
+
+    if (!isset($formData['files_summary']) || !is_array($formData['files_summary'])) {
+        $formData['files_summary'] = [];
+    }
+    $formData['files_summary'][$docKey] = $fileMeta['name'] ?? basename((string)($fileMeta['path'] ?? 'document'));
+
+    if (!isset($formData['reviewed_documents']) || !is_array($formData['reviewed_documents'])) {
+        $formData['reviewed_documents'] = [];
+    }
+    if (($formData['reviewed_documents'][$docKey]['status'] ?? '') === 'rejected') {
+        $formData['reviewed_documents'][$docKey] = [
+            'status' => 'pending_review',
+            'admin' => '',
+            'reviewed_at' => date('Y-m-d H:i:s'),
+            'formatted_date' => date('M d, Y h:i A'),
+        ];
+    }
+    unset($formData['doc_draft']);
+
+    $submittedCount = 0;
+    foreach (['gov_id', 'home_proof', 'home_photos', 'vet_ref'] as $checkKey) {
+        if (!empty(db_get_application_uploaded_photos(array_merge($app, ['form_data' => json_encode($formData)]), $checkKey))) {
+            $submittedCount++;
+        }
+    }
+    $overallStatus = $submittedCount >= 4
+        ? '4 of 4 Submitted (Ready for Verification)'
+        : ($submittedCount . ' of 4 Submitted');
+
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET form_data = :form_data, documents_status = :doc_status, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $stmt->execute([
+        ':form_data' => json_encode($formData),
+        ':doc_status' => $overallStatus,
+        ':id' => (int)$app['id'],
+    ]);
+
+    $profileDocs = db_get_user_profile_data($cleanEmail ?: $ownerEmail)['adoption_documents'] ?? [];
+    if (!is_array($profileDocs)) {
+        $profileDocs = [];
+    }
+    $profileMap = [
+        'gov_id' => 'government_id',
+        'home_proof' => 'home_proof',
+        'home_photos' => 'home_photos',
+        'vet_ref' => 'vet_ref',
+    ];
+    $pKey = $profileMap[$docKey] ?? $docKey;
+    if ($docKey === 'home_photos') {
+        $cur = is_array($profileDocs['home_photos'] ?? null) ? $profileDocs['home_photos'] : [];
+        $cur[] = $fileMeta;
+        $profileDocs['home_photos'] = array_values($cur);
+    } else {
+        $profileDocs[$pKey] = $fileMeta;
+    }
+    db_save_user_profile_section($cleanEmail ?: $ownerEmail, 'adoption_documents', $profileDocs);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['adoption_documents'] = $profileDocs;
+        $_SESSION['adoption_documents_status'] = $overallStatus;
+        if (!isset($_SESSION['adoptly']) || !is_array($_SESSION['adoptly'])) {
+            $_SESSION['adoptly'] = [];
+        }
+        $_SESSION['adoptly']['uploaded_files'] = $formData['uploaded_files'];
+    }
+
+    return [
+        'success' => true,
+        'documents_status' => $overallStatus,
+        'submitted_count' => $submittedCount,
+        'file' => $fileMeta,
+    ];
+}
+
+/**
+ * Save document draft selection/note for an application.
+ */
+function db_save_document_draft(int|string $appIdOrRef, string $userEmail, array $draftData): bool
+{
+    $pdo = db_get_connection();
+    $app = db_get_application($appIdOrRef);
+    if (!$app) {
+        return false;
+    }
+    $cleanEmail = strtolower(trim($userEmail));
+    $ownerEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
+    if ($cleanEmail !== '' && $ownerEmail !== '' && $cleanEmail !== $ownerEmail) {
+        return false;
+    }
+
+    $formData = [];
+    if (!empty($app['form_data'])) {
+        $decoded = json_decode((string)$app['form_data'], true);
+        if (is_array($decoded)) {
+            $formData = $decoded;
+        }
+    }
+    $formData['doc_draft'] = [
+        'doc_key' => (string)($draftData['doc_key'] ?? 'home_proof'),
+        'classification' => (string)($draftData['classification'] ?? ''),
+        'note' => (string)($draftData['note'] ?? ''),
+        'saved_at' => date('Y-m-d H:i:s'),
+    ];
+
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET form_data = :form_data, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    return $stmt->execute([
+        ':form_data' => json_encode($formData),
+        ':id' => (int)$app['id'],
+    ]);
+}
+
+/**
+ * Withdraw an adoption application on behalf of its owner.
+ */
+function db_withdraw_application(int|string $appIdOrRef, string $userEmail): bool
+{
+    $pdo = db_get_connection();
+    $app = db_get_application($appIdOrRef);
+    if (!$app) {
+        return false;
+    }
+    $cleanEmail = strtolower(trim($userEmail));
+    $ownerEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
+    if ($cleanEmail !== '' && $ownerEmail !== '' && $cleanEmail !== $ownerEmail) {
+        return false;
+    }
+
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET tab_category = 'record_adoptions', stage = 4, status = 'withdrawn', status_label = 'Withdrawn by Adopter', finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $ok = $stmt->execute([':id' => (int)$app['id']]);
+
+    if ($ok && session_status() === PHP_SESSION_ACTIVE) {
+        $remaining = db_get_user_application($cleanEmail ?: $ownerEmail);
+        if ($remaining) {
+            $_SESSION['current_app_ref'] = $remaining['reference_id'];
+            $_SESSION['target_pet'] = $remaining['pet_name'];
+            $mapped = db_map_application_to_user_milestone($remaining);
+            $_SESSION['adoption_milestone_stage'] = $mapped['stage'];
+            $_SESSION['adoption_decision'] = $mapped['decision'];
+        } else {
+            unset($_SESSION['current_app_ref'], $_SESSION['target_pet'], $_SESSION['selected_app_ref']);
+            $_SESSION['adoption_submitted'] = false;
+            $_SESSION['adoption_milestone_stage'] = 0;
+            $_SESSION['adoption_decision'] = 'pending';
+            if (isset($_SESSION['adoptly'])) {
+                $_SESSION['adoptly']['submitted'] = false;
+                $_SESSION['adoptly']['page'] = 0;
+            }
+        }
+    }
+
+    return $ok;
 }
 
 /**
@@ -2139,7 +2574,7 @@ function db_sync_incompatible_meet_greet_to_records(array|string $sessionOrAdopt
     $adopterName = is_array($sessionOrAdopter) ? trim((string)($sessionOrAdopter['adopter_name'] ?? '')) : trim((string)$sessionOrAdopter);
     $petName = is_array($sessionOrAdopter) ? trim((string)($sessionOrAdopter['pet_name'] ?? '')) : '';
     $email = is_array($sessionOrAdopter) ? trim((string)($sessionOrAdopter['adopter_email'] ?? '')) : '';
-    $phone = is_array($sessionOrAdopter) ? trim((string)($sessionOrAdopter['adopter_phone'] ?? '(512) 555-0199')) : '(512) 555-0199';
+    $phone = is_array($sessionOrAdopter) ? trim((string)($sessionOrAdopter['adopter_phone'] ?? '+63 917 555 0199')) : '+63 917 555 0199';
 
     if ($adopterName === '' && $email === '') {
         return false;
@@ -2148,23 +2583,60 @@ function db_sync_incompatible_meet_greet_to_records(array|string $sessionOrAdopt
     $existing = db_find_application_by_adopter_or_pet($adopterName, $petName, $email);
     $now = date('Y-m-d H:i:s');
 
+    $verifiedStaff = null;
+    $adminIdent = $sessionOrAdopter['verified_admin_id']
+        ?? ($sessionOrAdopter['admin_id'] ?? ($sessionOrAdopter['admin_email'] ?? ($sessionOrAdopter['admin_name'] ?? ($existing['reviewer'] ?? ''))));
+    if (is_array($sessionOrAdopter) && $adminIdent !== '') {
+        $verifiedStaff = db_get_verified_staff_by_identifier($adminIdent);
+    }
+    $resolvedStaff = $verifiedStaff
+        ? db_resolve_verified_staff_meta((string)$verifiedStaff['email'])
+        : db_resolve_verified_staff_meta(is_array($existing) ? (string)($existing['reviewer'] ?? '') : '');
+    $reviewerName = $resolvedStaff['name'];
+    $rejectionNote = is_array($sessionOrAdopter)
+        ? trim((string)($sessionOrAdopter['rejection_note'] ?? ($sessionOrAdopter['counselor_notes'] ?? '')))
+        : '';
+    $rejectionPosition = is_array($sessionOrAdopter)
+        ? trim((string)($sessionOrAdopter['admin_position'] ?? $resolvedStaff['position']))
+        : $resolvedStaff['position'];
+    $reasonCat = is_array($sessionOrAdopter)
+        ? trim((string)($sessionOrAdopter['reason_category'] ?? 'Meet & Greet Evaluation'))
+        : 'Meet & Greet Evaluation';
+    $headline = is_array($sessionOrAdopter)
+        ? trim((string)($sessionOrAdopter['headline'] ?? 'Flagged as Incompatible Match during Meet & Greet evaluation'))
+        : 'Flagged as Incompatible Match during Meet & Greet evaluation';
+
     if ($existing) {
+        if ($rejectionNote !== '') {
+            $res = db_save_application_rejection((string)$existing['reference_id'], [
+                'admin_identifier' => $resolvedStaff['id'] > 0 ? $resolvedStaff['id'] : $resolvedStaff['email'],
+                'admin_position' => $rejectionPosition !== '' ? $rejectionPosition : $resolvedStaff['position'],
+                'reason_category' => $reasonCat !== '' ? $reasonCat : 'Meet & Greet Evaluation',
+                'headline' => $headline,
+                'note' => $rejectionNote,
+            ]);
+            if (!empty($res['success'])) {
+                return true;
+            }
+        }
+
         $uStmt = $pdo->prepare("UPDATE adoption_applications SET
             tab_category = 'record_adoptions',
             stage = 4,
             status = 'rejected',
             status_label = 'Application Rejected',
-            finalized_at = :now,
+            reviewer = :reviewer,
+            finalized_at = COALESCE(finalized_at, :now),
             updated_at = :now
             WHERE id = :id");
-        return $uStmt->execute([':now' => $now, ':id' => $existing['id']]);
+        return $uStmt->execute([':reviewer' => $reviewerName, ':now' => $now, ':id' => $existing['id']]);
     } else {
         $refId = '#APP-' . strtoupper(substr(md5($adopterName . $petName), 0, 4));
         $petBreed = is_array($sessionOrAdopter) ? ($sessionOrAdopter['pet_breed'] ?? 'Companion') : 'Companion';
         $petType = is_array($sessionOrAdopter) ? ($sessionOrAdopter['pet_type'] ?? 'Pet') : 'Pet';
         $petId = is_array($sessionOrAdopter) ? ($sessionOrAdopter['pet_code'] ?? '#PET-' . rand(1000, 9999)) : '#PET-' . rand(1000, 9999);
         $photo = is_array($sessionOrAdopter) ? ($sessionOrAdopter['pet_photo'] ?? '') : '';
-        $notes = 'Incompatible Match during Meet & Greet session evaluation.';
+        $notes = $rejectionNote !== '' ? $rejectionNote : 'Incompatible Match during Meet & Greet session evaluation.';
 
         $iStmt = $pdo->prepare("INSERT INTO adoption_applications (
             user_email, reference_id, applicant_name, email, phone, location,
@@ -2172,24 +2644,35 @@ function db_sync_incompatible_meet_greet_to_records(array|string $sessionOrAdopt
             tab_category, stage, status, status_label, reviewer, sla_badge, sla_type,
             notes, finalized_at, created_at, updated_at
         ) VALUES (
-            :email, :ref, :name, :email, :phone, 'Austin, TX',
-            :pet, :pet_type, :pet_breed, :pet_id, :photo, 'Austin Animal Center',
-            'record_adoptions', 4, 'rejected', 'Application Rejected', 'Sarah K.', 'Finalized', 'normal',
+            :email, :ref, :name, :email, :phone, 'Quezon City, Metro Manila',
+            :pet, :pet_type, :pet_breed, :pet_id, :photo, 'Quezon City Shelter',
+            'record_adoptions', 4, 'rejected', 'Application Rejected', :reviewer, 'Finalized', 'normal',
             :notes, :now, :now, :now
         )");
-        return $iStmt->execute([
-            ':email' => $email ?: strtolower(str_replace(' ', '.', $adopterName)) . '@example.com',
+        $ok = $iStmt->execute([
+            ':email' => $email ?: strtolower(str_replace(' ', '.', $adopterName)) . '@adoptly.ph',
             ':ref' => $refId,
             ':name' => $adopterName,
-            ':phone' => $phone ?: '(512) 555-0199',
+            ':phone' => $phone ?: '+63 917 555 0199',
             ':pet' => $petName ?: 'Rescue Pet',
             ':pet_type' => $petType,
             ':pet_breed' => $petBreed,
             ':pet_id' => $petId,
             ':photo' => $photo,
+            ':reviewer' => $reviewerName,
             ':notes' => $notes,
             ':now' => $now,
         ]);
+        if ($ok && $rejectionNote !== '') {
+            db_save_application_rejection($refId, [
+                'admin_identifier' => $resolvedStaff['id'] > 0 ? $resolvedStaff['id'] : $resolvedStaff['email'],
+                'admin_position' => $rejectionPosition !== '' ? $rejectionPosition : $resolvedStaff['position'],
+                'reason_category' => $reasonCat !== '' ? $reasonCat : 'Meet & Greet Evaluation',
+                'headline' => $headline,
+                'note' => $rejectionNote,
+            ]);
+        }
+        return $ok;
     }
 }
 
@@ -2213,154 +2696,38 @@ function db_is_user_verified(?string $email): bool
  */
 function db_ensure_verified_user_pipeline_applications(PDO $pdo): void
 {
-    $stmt = $pdo->query("SELECT * FROM users ORDER BY id ASC LIMIT 1");
-    $user = $stmt ? $stmt->fetch(PDO::FETCH_ASSOC) : null;
-    if (!$user) {
-        return;
-    }
-
-    $userEmail = strtolower(trim((string)$user['email']));
-    $userName = trim((string)$user['full_name']);
-    $now = date('Y-m-d H:i:s');
-
-    $pipeline = [
-        [
-            'ref' => '#APP-1092',
-            'pet' => 'Bella',
-            'type' => 'Cat',
-            'breed' => 'Puspin (Pusang Pinoy)',
-            'pet_id' => '#MC-9851410238',
-            'bay' => 'Bay C-14',
-            'tab' => 'review_applications',
-            'stage' => 1,
-            'status' => 'pending_review',
-            'status_label' => 'Under Review',
-            'sla_type' => 'breached',
-            'sla_badge' => '51m overdue',
-            'notes' => 'Application dossier pending committee sign-off. High priority due to verified adopter status and multiple pending inquiries for Bella.',
-            'created_at' => date('Y-m-d H:i:s', time() - (51 * 3600 + 14 * 60)),
-        ],
-        [
-            'ref' => '#APP-1093',
-            'pet' => 'Barnaby',
-            'type' => 'Dog',
-            'breed' => 'Retriever Mix',
-            'pet_id' => '#DOG-4410',
-            'bay' => 'Courtyard B Play Yard',
-            'tab' => 'schedule_interviews',
-            'stage' => 3,
-            'status' => 'interview_scheduled',
-            'status_label' => 'Interview Scheduled',
-            'sla_type' => 'warning',
-            'sla_badge' => '12m ago',
-            'notes' => 'Verified applicant requested video interview slot for today. Virtual Google Meet room ready and awaiting counselor slot lock.',
-            'created_at' => date('Y-m-d H:i:s', time() - 3600),
-        ],
-        [
-            'ref' => '#APP-1094',
-            'pet' => 'Marley',
-            'type' => 'Dog',
-            'breed' => 'Pug / French Bulldog',
-            'pet_id' => '#OTH-7275',
-            'bay' => 'Bay A-03',
-            'tab' => 'schedule_interviews',
-            'stage' => 3,
-            'status' => 'interview_scheduled',
-            'status_label' => 'Adopter Signed',
-            'sla_type' => 'normal',
-            'sla_badge' => '1h ago',
-            'notes' => 'Master adoption agreement executed by verified adopter ' . $userName . ' via verified e-signature. Awaiting shelter supervisor countersignature.',
-            'created_at' => date('Y-m-d H:i:s', time() - 7200),
-            'with_signature' => true,
-        ],
-        [
-            'ref' => '#APP-1095',
-            'pet' => 'Luna',
-            'type' => 'Dog',
-            'breed' => 'Golden Retriever Puppy',
-            'pet_id' => '#D2214',
-            'bay' => 'Bay B-08',
-            'tab' => 'verify_documents',
-            'stage' => 2,
-            'status' => 'verify_docs',
-            'status_label' => 'Docs in Review',
-            'sla_type' => 'normal',
-            'sla_badge' => '2h ago',
-            'notes' => 'HOA & landlord pet agreement addendum uploaded by verified adopter. Needs perimeter fence photo verification.',
-            'created_at' => date('Y-m-d H:i:s', time() - 10800),
-        ],
-    ];
-
-    foreach ($pipeline as $item) {
-        $check = $pdo->prepare("SELECT id FROM adoption_applications WHERE reference_id = :ref OR (LOWER(TRIM(pet_name)) = LOWER(:pet) AND LOWER(TRIM(user_email)) = LOWER(:em))");
-        $check->execute([':ref' => $item['ref'], ':pet' => $item['pet'], ':em' => $userEmail]);
-        $existingId = $check->fetchColumn();
-        if (!$existingId) {
-            $ins = $pdo->prepare("INSERT INTO adoption_applications (
-                user_email, reference_id, applicant_name, email, phone, location,
-                pet_name, pet_type, pet_breed, pet_id, pet_photo, shelter_location,
-                tab_category, stage, status, status_label, reviewer,
-                sla_badge, sla_type, household_info, care_experience, income_range,
-                documents_status, interview_slot, notes, created_at, updated_at
-            ) VALUES (
-                :user_email, :reference_id, :applicant_name, :email, :phone, :location,
-                :pet_name, :pet_type, :pet_breed, :pet_id, :pet_photo, :shelter_location,
-                :tab_category, :stage, :status, :status_label, :reviewer,
-                :sla_badge, :sla_type, :household_info, :care_experience, :income_range,
-                :documents_status, :interview_slot, :notes, :created_at, :updated_at
-            )");
-            $ins->execute([
-                ':user_email' => $userEmail,
-                ':reference_id' => $item['ref'],
-                ':applicant_name' => $userName,
-                ':email' => $userEmail,
-                ':phone' => '+63 954 443 1938',
-                ':location' => '108 Quezon City',
-                ':pet_name' => $item['pet'],
-                ':pet_type' => $item['type'],
-                ':pet_breed' => $item['breed'],
-                ':pet_id' => $item['pet_id'],
-                ':pet_photo' => db_resolve_pet_photo($item['pet'], false),
-                ':shelter_location' => 'Austin Animal Center',
-                ':tab_category' => $item['tab'],
-                ':stage' => $item['stage'],
-                ':status' => $item['status'],
-                ':status_label' => $item['status_label'],
-                ':reviewer' => 'Sarah K.',
-                ':sla_badge' => $item['sla_badge'],
-                ':sla_type' => $item['sla_type'],
-                ':household_info' => $userName,
-                ':care_experience' => 'Experienced pet guardian',
-                ':income_range' => '$50k-$100k',
-                ':documents_status' => 'Verified & Current',
-                ':interview_slot' => 'Today • Immediate Session',
-                ':notes' => $item['notes'],
-                ':created_at' => $item['created_at'],
-                ':updated_at' => $now,
-            ]);
-            $newId = (int)$pdo->lastInsertId();
-            if (!empty($item['with_signature'])) {
-                db_save_adopter_signature($newId, [
-                    'name' => $userName,
-                    'email' => $userEmail,
-                    'signature' => 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><path d="M 10 30 Q 30 10 60 25 T 120 20" stroke="black" stroke-width="2" fill="none"/></svg>',
-                ]);
-            }
-        }
-    }
+    // Disabled automatic mock seeding of #APP-1092..#APP-1095 so operational alerts reflect real DB state only.
+    return;
 }
 
 /**
- * Fetches all live operational alerts for verified users currently on the site.
+ * Formats seconds elapsed into concise human-readable text.
+ */
+function db_human_time_ago(int $seconds): string
+{
+    $seconds = max(0, $seconds);
+    if ($seconds < 60) {
+        return $seconds . 's ago';
+    }
+    if ($seconds < 3600) {
+        return (int)floor($seconds / 60) . 'm ago';
+    }
+    if ($seconds < 86400) {
+        return (int)floor($seconds / 3600) . 'h ago';
+    }
+    return (int)floor($seconds / 86400) . 'd ago';
+}
+
+/**
+ * Fetches all live operational alerts from adoption_applications and persisted alert_states.
  */
 function db_get_operational_alerts(): array
 {
     $pdo = db_get_connection();
-    db_ensure_verified_user_pipeline_applications($pdo);
 
     $sql = "SELECT a.*, u.full_name AS verified_name, u.email AS verified_email 
             FROM adoption_applications a 
-            INNER JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
+            LEFT JOIN users u ON (LOWER(TRIM(a.user_email)) = LOWER(TRIM(u.email)) OR LOWER(TRIM(a.email)) = LOWER(TRIM(u.email)))
             ORDER BY CASE 
                 WHEN a.tab_category = 'review_applications' THEN 1
                 WHEN a.tab_category = 'schedule_interviews' THEN 2
@@ -2371,52 +2738,63 @@ function db_get_operational_alerts(): array
     $apps = $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
 
     $alerts = [];
+    $dbStates = db_get_alert_states();
     $readIds = $_SESSION['read_alerts'] ?? [];
     $resolvedIds = $_SESSION['resolved_alerts'] ?? [];
 
     foreach ($apps as $app) {
         $appId = (int)$app['id'];
         $alertId = 'ALT-' . (1090 + $appId);
+        $dbStateRow = $dbStates[$alertId] ?? null;
+        $dbState = $dbStateRow['state'] ?? '';
 
-        if (in_array($alertId, $resolvedIds, true)) {
+        if ($dbState === 'resolved' || in_array($alertId, $resolvedIds, true)) {
             continue;
         }
 
         $petName = $app['pet_name'] ?? 'Pet';
-        $applicantName = $app['verified_name'] ?: ($app['applicant_name'] ?? 'Verified Adopter');
+        $applicantName = $app['verified_name'] ?: ($app['applicant_name'] ?? 'Applicant');
         $applicantEmail = $app['verified_email'] ?: ($app['email'] ?: $app['user_email']);
-        $applicantPhone = $app['phone'] ?: '+63 954 443 1938';
+        $applicantPhone = $app['phone'] ?: '+63 917 555 0199';
 
         $createdTs = !empty($app['created_at']) ? strtotime($app['created_at']) : time();
+        $updatedTs = !empty($app['updated_at']) ? strtotime($app['updated_at']) : $createdTs;
         $ageSec = max(0, time() - $createdTs);
+        $recentSec = max(0, time() - $updatedTs);
         $tab = $app['tab_category'] ?? '';
         $stage = (int)($app['stage'] ?? 1);
         $status = strtolower((string)($app['status'] ?? ''));
         $isFinalized = ($status === 'finalized' || !empty($app['finalized_at']));
 
         $petMeta = ($app['pet_breed'] ?: $app['pet_type']) . ' (' . ($app['pet_type'] ?: 'Pet') . ' ' . ($app['pet_id'] ?: '#P-' . $appId) . ')';
-        $petBay = !empty($app['shelter_location']) && strpos($app['shelter_location'], 'Bay') !== false ? $app['shelter_location'] : 'Austin Animal Center Main Bay';
-        if ($petName === 'Bella') $petBay = 'Bay C-14';
-        elseif ($petName === 'Barnaby') $petBay = 'Courtyard B Play Yard';
-        elseif ($petName === 'Marley') $petBay = 'Bay A-03';
-        elseif ($petName === 'Luna') $petBay = 'Bay B-08';
-        elseif ($petName === 'Polly') $petBay = 'Bay #2 / Express Bay';
+        $petBay = !empty($app['shelter_location']) && stripos($app['shelter_location'], 'Austin') === false
+            ? $app['shelter_location']
+            : 'Quezon City Shelter Main Bay';
+        if ($petName === 'Bella') $petBay = 'Quezon City Shelter • Bay C-14';
+        elseif ($petName === 'Barnaby') $petBay = 'Quezon City Shelter • Play Yard B';
+        elseif ($petName === 'Marley') $petBay = 'Quezon City Shelter • Bay A-03';
+        elseif ($petName === 'Luna') $petBay = 'Quezon City Shelter • Bay B-08';
+        elseif ($petName === 'Polly') $petBay = 'Quezon City Shelter • Bay #2';
 
-        $isUnread = !in_array($alertId, $readIds, true);
+        $isUnread = ($dbState !== 'read' && $dbState !== 'snoozed') && !in_array($alertId, $readIds, true);
+        $alertStatus = ($dbState === 'snoozed') ? 'snoozed' : ($isUnread ? 'unread' : 'read');
+        $assignedTo = !empty($dbStateRow['assigned_to']) ? $dbStateRow['assigned_to'] : ($app['reviewer'] ?? '');
         $adopterSig = db_get_adopter_signature($app);
 
         if ($tab === 'review_applications' || ($stage === 1 && !$isFinalized)) {
             $isOverdue = ($ageSec > 48 * 3600) || (($app['sla_type'] ?? '') === 'breached');
             $overdueSec = max(0, $ageSec - 48 * 3600);
-            $overdueFormatted = $isOverdue ? floor($overdueSec / 3600) . 'h ' . floor(($overdueSec % 3600) / 60) . 'm' : '';
+            $overdueFormatted = $overdueSec > 0
+                ? ((int)floor($overdueSec / 3600) . 'h ' . (int)floor(($overdueSec % 3600) / 60) . 'm')
+                : '0m';
 
             $alerts[] = [
                 'id' => $alertId,
                 'app_id' => $appId,
                 'type' => 'sla_breach',
-                'category_label' => 'Urgent SLA Breach',
-                'severity' => 'critical',
-                'time_ago' => $isOverdue ? '51m overdue' : (round($ageSec / 3600) . 'h ago'),
+                'category_label' => $isOverdue ? 'Urgent SLA Breach' : 'Application Review',
+                'severity' => $isOverdue ? 'critical' : 'warning',
+                'time_ago' => $isOverdue ? ($overdueFormatted . ' overdue') : db_human_time_ago($ageSec),
                 'pet_name' => $petName,
                 'pet_meta' => $petMeta,
                 'pet_bay' => $petBay,
@@ -2424,9 +2802,10 @@ function db_get_operational_alerts(): array
                 'applicant_email' => $applicantEmail,
                 'applicant_phone' => $applicantPhone,
                 'stage' => 'Application Review',
-                'sla_status' => $isOverdue ? 'Breached by 3h 11m (>48h limit)' : 'In Review (<48h limit)',
-                'details' => "Application dossier pending committee sign-off. High priority due to verified adopter status and multiple pending inquiries for {$petName}.",
-                'status' => $isUnread ? 'unread' : 'read',
+                'sla_status' => $isOverdue ? ("Breached by {$overdueFormatted} (>48h limit)") : 'In Review (<48h limit)',
+                'details' => "Application dossier pending committee sign-off for {$petName}.",
+                'status' => $alertStatus,
+                'assigned_to' => $assignedTo,
                 'primary_action' => 'Review Application Now',
                 'action_link' => "ADOPTION_REVIEW_V1.php?tab=review_applications&app_id={$appId}",
             ];
@@ -2437,17 +2816,18 @@ function db_get_operational_alerts(): array
                 'type' => 'doc_verification',
                 'category_label' => 'Document Verification',
                 'severity' => 'neutral',
-                'time_ago' => '2h ago',
+                'time_ago' => db_human_time_ago($recentSec),
                 'pet_name' => $petName,
                 'pet_meta' => $petMeta,
                 'pet_bay' => $petBay,
                 'applicant_name' => $applicantName,
                 'applicant_email' => $applicantEmail,
                 'applicant_phone' => $applicantPhone,
-                'stage' => 'Landlord Verification',
+                'stage' => 'Landlord & ID Verification',
                 'sla_status' => 'Upload Received • Pending Inspection',
-                'details' => "HOA & landlord pet agreement addendum uploaded by verified adopter {$applicantName}. Needs perimeter fence photo verification.",
-                'status' => $isUnread ? 'unread' : 'read',
+                'details' => "Government ID and home environment documents submitted by {$applicantName}. Ready for staff inspection.",
+                'status' => $alertStatus,
+                'assigned_to' => $assignedTo,
                 'primary_action' => 'Inspect Documents',
                 'action_link' => "ADOPTION_REVIEW_V1.php?tab=verify_documents&app_id={$appId}",
             ];
@@ -2459,7 +2839,7 @@ function db_get_operational_alerts(): array
                     'type' => 'pending_contract',
                     'category_label' => 'Pending Countersign',
                     'severity' => 'info',
-                    'time_ago' => '1h ago',
+                    'time_ago' => db_human_time_ago($recentSec),
                     'pet_name' => $petName,
                     'pet_meta' => $petMeta,
                     'pet_bay' => $petBay,
@@ -2468,8 +2848,9 @@ function db_get_operational_alerts(): array
                     'applicant_phone' => $applicantPhone,
                     'stage' => 'Adoption Contract',
                     'sla_status' => 'Adopter Signed • Awaiting Shelter Rep',
-                    'details' => "Master adoption agreement executed by verified adopter {$applicantName} via verified e-signature. Awaiting shelter supervisor countersignature.",
-                    'status' => $isUnread ? 'unread' : 'read',
+                    'details' => "Master adoption agreement signed by {$applicantName}. Awaiting shelter supervisor countersignature.",
+                    'status' => $alertStatus,
+                    'assigned_to' => $assignedTo,
                     'primary_action' => 'Countersign Contract',
                     'action_link' => "Adoption_Contracts_.php?app_id={$appId}",
                 ];
@@ -2480,7 +2861,7 @@ function db_get_operational_alerts(): array
                     'type' => 'meet_greet',
                     'category_label' => 'Meet & Greet Request',
                     'severity' => 'warning',
-                    'time_ago' => '12m ago',
+                    'time_ago' => db_human_time_ago($recentSec),
                     'pet_name' => $petName,
                     'pet_meta' => $petMeta,
                     'pet_bay' => $petBay,
@@ -2489,8 +2870,9 @@ function db_get_operational_alerts(): array
                     'applicant_phone' => $applicantPhone,
                     'stage' => 'Virtual Meet & Greet',
                     'sla_status' => 'Requires Slot Lock (<6h)',
-                    'details' => "Verified applicant {$applicantName} requested video interview slot for {$petName}. Awaiting counselor host confirmation and slot lock.",
-                    'status' => $isUnread ? 'unread' : 'read',
+                    'details' => "Applicant {$applicantName} is ready for a Meet & Greet interview session for {$petName}.",
+                    'status' => $alertStatus,
+                    'assigned_to' => $assignedTo,
                     'primary_action' => 'Confirm & Open Room',
                     'action_link' => "Meet_and_Greet_V1_.php?app_id={$appId}&pet=" . urlencode($petName),
                 ];
@@ -2502,7 +2884,7 @@ function db_get_operational_alerts(): array
                 'type' => 'ready_handover',
                 'category_label' => $isFinalized ? 'Handover Finalized' : 'Ready for Handover',
                 'severity' => 'success',
-                'time_ago' => '3h ago',
+                'time_ago' => db_human_time_ago($recentSec),
                 'pet_name' => $petName,
                 'pet_meta' => $petMeta,
                 'pet_bay' => $petBay,
@@ -2510,11 +2892,12 @@ function db_get_operational_alerts(): array
                 'applicant_email' => $applicantEmail,
                 'applicant_phone' => $applicantPhone,
                 'stage' => 'Facility Pickup',
-                'sla_status' => $isFinalized ? 'Custody Transferred & Finalized' : 'Fee Paid & Health Cleared',
+                'sla_status' => $isFinalized ? 'Custody Transferred & Finalized' : 'Fee Settled & Health Cleared',
                 'details' => $isFinalized
-                    ? "Custody transfer successfully confirmed for {$petName} to verified adopter {$applicantName}. The pet dossier is archived."
-                    : "Adoption fee settled via GCash/Bank Transfer reference verified. Rabies, microchip registered, ready at {$petBay}.",
-                'status' => $isUnread ? 'unread' : 'read',
+                    ? "Custody transfer confirmed for {$petName} to {$applicantName}."
+                    : "Adoption fee settled via GCash/Bank Transfer reference. Ready for handover at {$petBay}.",
+                'status' => $alertStatus,
+                'assigned_to' => $assignedTo,
                 'primary_action' => $isFinalized ? 'View Finalized Record' : 'Generate Release Pass',
                 'action_link' => "READY_FOR_ADOPTION_V1.php?app_id={$appId}",
             ];
@@ -2545,4 +2928,898 @@ function db_get_operational_alert_counts(): array
         }
     }
     return $counts;
+}
+
+/**
+ * Format fee/currency value cleanly in Philippine Pesos (₱).
+ */
+function db_format_peso(string|int|float $amount): string
+{
+    if (is_string($amount)) {
+        $trim = trim($amount);
+        if ($trim === '' || strcasecmp($trim, 'free') === 0) {
+            return '₱0.00';
+        }
+        $cleanNum = (float)preg_replace('/[^0-9.]/', '', $trim);
+        return '₱' . number_format($cleanNum, 2);
+    }
+    return '₱' . number_format((float)$amount, 2);
+}
+
+/**
+ * Normalize legacy US/empty locations into Philippine city/shelter locations.
+ */
+function db_normalize_ph_location(?string $loc): string
+{
+    $loc = trim((string)$loc);
+    if ($loc === '') {
+        return 'Quezon City, Metro Manila';
+    }
+    if (stripos($loc, 'Austin Animal Center') !== false) {
+        return 'Quezon City Shelter';
+    }
+    if (preg_match('/Austin,\s*TX|Sedalia,\s*MO|Warrensburg,\s*MO|Green Ridge,\s*MO|Lee\'s Summit,\s*MO/i', $loc)) {
+        return str_ireplace(
+            ['Austin, TX', 'Sedalia, MO', 'Warrensburg, MO', 'Green Ridge, MO', "Lee's Summit, MO"],
+            ['Quezon City, Metro Manila', 'Makati, Metro Manila', 'Taguig, Metro Manila', 'Pasig, Metro Manila', 'Cebu City, Cebu'],
+            $loc
+        );
+    }
+    return $loc;
+}
+
+/**
+ * Read a user's decoded profile_json map safely.
+ */
+function db_get_user_profile_data(string $email): array
+{
+    $user = db_get_user($email);
+    if (!$user || empty($user['profile_json'])) {
+        return [];
+    }
+    $decoded = json_decode((string)$user['profile_json'], true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+/**
+ * Persist a specific named section (e.g. adoption_information, household_information,
+ * adoption_documents, security_settings, favorites) into users.profile_json without overwriting other sections.
+ */
+function db_save_user_profile_section(string $email, string $section, mixed $data): bool
+{
+    $email = strtolower(trim($email));
+    if ($email === '') {
+        return false;
+    }
+    $pdo = db_get_connection();
+    $user = db_get_user($email);
+    if (!$user) {
+        return false;
+    }
+    $profile = db_get_user_profile_data($email);
+    $profile[$section] = $data;
+    $stmt = $pdo->prepare("UPDATE users SET profile_json = :pj WHERE email = :em");
+    return $stmt->execute([':pj' => json_encode($profile), ':em' => $email]);
+}
+
+/**
+ * Update a user's password hash safely in the users table.
+ */
+function db_update_user_password(string $email, string $newPassword): bool
+{
+    $email = strtolower(trim($email));
+    if ($email === '' || $newPassword === '') {
+        return false;
+    }
+    $pdo = db_get_connection();
+    $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+    $stmt = $pdo->prepare("UPDATE users SET password_hash = :hash WHERE email = :em");
+    return $stmt->execute([':hash' => $hash, ':em' => $email]);
+}
+
+/**
+ * Retrieve all registered adopters with aggregated adoption application stats for Admin portal.
+ */
+function db_get_all_users_with_stats(): array
+{
+    $pdo = db_get_connection();
+    $users = $pdo->query("SELECT id, email, full_name, profile_json, created_at FROM users ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $apps = $pdo->query("SELECT id, user_email, email, reference_id, applicant_name, phone, location, pet_name, status, status_label, stage, created_at FROM adoption_applications ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $appsByEmail = [];
+    foreach ($apps as $a) {
+        $k1 = strtolower(trim((string)($a['user_email'] ?? '')));
+        $k2 = strtolower(trim((string)($a['email'] ?? '')));
+        if ($k1 !== '') $appsByEmail[$k1][] = $a;
+        if ($k2 !== '' && $k2 !== $k1) $appsByEmail[$k2][] = $a;
+    }
+
+    $result = [];
+    foreach ($users as $u) {
+        $em = strtolower(trim((string)$u['email']));
+        $prof = !empty($u['profile_json']) ? json_decode((string)$u['profile_json'], true) : [];
+        if (!is_array($prof)) $prof = [];
+        $userApps = $appsByEmail[$em] ?? [];
+        $latestApp = $userApps[0] ?? null;
+
+        $isBanned = !empty($prof['account_status']) && $prof['account_status'] === 'suspended';
+        $phone = $prof['phone'] ?? ($latestApp['phone'] ?? '+63 917 000 0000');
+        $address = $prof['address'] ?? ($latestApp['location'] ?? 'Metro Manila, Philippines');
+        $docs = $prof['adoption_documents'] ?? [];
+        $isIdVerified = !empty($docs['government_id']) || count($userApps) > 0;
+
+        $result[] = [
+            'id' => (int)$u['id'],
+            'user_code' => '#USR-' . str_pad((string)$u['id'], 4, '0', STR_PAD_LEFT),
+            'full_name' => $u['full_name'] ?: ($latestApp['applicant_name'] ?? 'Adoptly Member'),
+            'email' => $u['email'],
+            'phone' => $phone,
+            'location' => db_normalize_ph_location($address),
+            'created_at' => $u['created_at'],
+            'app_count' => count($userApps),
+            'latest_app' => $latestApp,
+            'apps' => $userApps,
+            'id_verified' => $isIdVerified,
+            'account_status' => $isBanned ? 'Suspended' : 'Active',
+        ];
+    }
+    return $result;
+}
+
+/**
+ * Seed default Philippine staff accounts into staff_accounts when empty.
+ */
+function db_ensure_default_staff_accounts(PDO $pdo): void
+{
+    try {
+        $count = (int)$pdo->query("SELECT COUNT(*) FROM staff_accounts")->fetchColumn();
+        if ($count > 0) {
+            return;
+        }
+        $defaultHash = password_hash('adoptly2026', PASSWORD_DEFAULT);
+        $seeds = [
+            [
+                'username' => 'spmatienzo',
+                'full_name' => 'Sean Matienzo',
+                'email' => 'spmatienzo@adoptly.ph',
+                'phone' => '+63 917 555 0101',
+                'role_level' => 'Super Admin',
+                'shelter_hub' => 'Quezon City Shelter Hub',
+                'status' => 'active',
+                'permissions' => json_encode(['all_modules' => true, 'manage_staff' => true, 'approve_contracts' => true, 'vet_clearance' => true]),
+            ],
+            [
+                'username' => 'mreyes',
+                'full_name' => 'Marco Reyes',
+                'email' => 'mreyes@adoptly.ph',
+                'phone' => '+63 918 555 0142',
+                'role_level' => 'Adoption Coordinator',
+                'shelter_hub' => 'Makati Care Hub',
+                'status' => 'active',
+                'permissions' => json_encode(['review_applications' => true, 'schedule_interviews' => true, 'approve_contracts' => true]),
+            ],
+            [
+                'username' => 'dr.santos',
+                'full_name' => 'Dr. Elena Santos',
+                'email' => 'dr.santos@adoptly.ph',
+                'phone' => '+63 919 555 0188',
+                'role_level' => 'Shelter Veterinarian',
+                'shelter_hub' => 'Manila Veterinary Wing',
+                'status' => 'active',
+                'permissions' => json_encode(['intake_health' => true, 'vet_clearance' => true]),
+            ],
+            [
+                'username' => 'kcruz',
+                'full_name' => 'Katrina Cruz',
+                'email' => 'kcruz@adoptly.ph',
+                'phone' => '+63 920 555 0164',
+                'role_level' => 'Adoption Counselor',
+                'shelter_hub' => 'BGC Intake Center',
+                'status' => 'active',
+                'permissions' => json_encode(['review_applications' => true, 'schedule_interviews' => true]),
+            ],
+        ];
+        $stmt = $pdo->prepare("INSERT INTO staff_accounts (username, full_name, email, phone, role_level, shelter_hub, status, password_hash, permissions_json) VALUES (:u, :fn, :em, :ph, :rl, :hub, :st, :pw, :perm)");
+        foreach ($seeds as $s) {
+            $stmt->execute([
+                ':u' => $s['username'],
+                ':fn' => $s['full_name'],
+                ':em' => $s['email'],
+                ':ph' => $s['phone'],
+                ':rl' => $s['role_level'],
+                ':hub' => $s['shelter_hub'],
+                ':st' => $s['status'],
+                ':pw' => $defaultHash,
+                ':perm' => $s['permissions'],
+            ]);
+        }
+    } catch (Throwable $e) {
+        // Ignore if mid-migration
+    }
+}
+
+/**
+ * Retrieve all staff accounts ordered by id ASC.
+ */
+function db_get_staff_accounts(): array
+{
+    $pdo = db_get_connection();
+    return $pdo->query("SELECT * FROM staff_accounts ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+/**
+ * Find staff account by username or email.
+ */
+function db_get_staff_by_identifier(string $identifier): ?array
+{
+    $ident = strtolower(trim($identifier));
+    if ($ident === '') return null;
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("SELECT * FROM staff_accounts WHERE LOWER(username) = :id OR LOWER(email) = :id LIMIT 1");
+    $stmt->execute([':id' => $ident]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/**
+ * Verify staff username/email and password, updating last_login on success.
+ */
+function db_authenticate_staff(string $identifier, string $password): ?array
+{
+    $staff = db_get_staff_by_identifier($identifier);
+    if (!$staff || strtolower(trim((string)($staff['status'] ?? ''))) !== 'active') {
+        return null;
+    }
+    if (empty($staff['password_hash']) || !password_verify($password, (string)$staff['password_hash'])) {
+        return null;
+    }
+    $pdo = db_get_connection();
+    $pdo->prepare("UPDATE staff_accounts SET last_login = CURRENT_TIMESTAMP WHERE id = :id")->execute([':id' => $staff['id']]);
+    return $staff;
+}
+
+/**
+ * Retrieve strictly verified (active) staff/admin accounts only.
+ */
+function db_get_verified_staff_accounts(): array
+{
+    $pdo = db_get_connection();
+    $rows = $pdo->query("SELECT * FROM staff_accounts WHERE LOWER(TRIM(COALESCE(status, ''))) = 'active' ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    return $rows;
+}
+
+/**
+ * Look up a strictly verified (active) staff/admin by numeric ID, username, email, or full name.
+ * Returns null if the account is suspended or does not exist in staff_accounts.
+ */
+function db_get_verified_staff_by_identifier(int|string $identifier): ?array
+{
+    $raw = trim((string)$identifier);
+    if ($raw === '') {
+        return null;
+    }
+    $pdo = db_get_connection();
+    if (ctype_digit($raw)) {
+        $stmt = $pdo->prepare("SELECT * FROM staff_accounts WHERE id = :id AND LOWER(TRIM(COALESCE(status, ''))) = 'active' LIMIT 1");
+        $stmt->execute([':id' => (int)$raw]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            return $row;
+        }
+    }
+    $identLower = strtolower($raw);
+    $stmt = $pdo->prepare("SELECT * FROM staff_accounts WHERE (LOWER(TRIM(username)) = :id OR LOWER(TRIM(email)) = :id OR LOWER(TRIM(full_name)) = :id) AND LOWER(TRIM(COALESCE(status, ''))) = 'active' LIMIT 1");
+    $stmt->execute([':id' => $identLower]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/**
+ * Resolve canonical metadata for a verified active administrator/staff member.
+ * Unverified, suspended, or legacy placeholder names fall back strictly to a verified active account.
+ */
+function db_resolve_verified_staff_meta(?string $preferredIdentifier = null): array
+{
+    $row = ($preferredIdentifier !== null && trim($preferredIdentifier) !== '')
+        ? db_get_verified_staff_by_identifier($preferredIdentifier)
+        : null;
+
+    if (!$row) {
+        $verifiedList = db_get_verified_staff_accounts();
+        foreach ($verifiedList as $cand) {
+            $rLow = strtolower(trim((string)($cand['role_level'] ?? '')));
+            if (str_contains($rLow, 'coordinator') || str_contains($rLow, 'screener') || str_contains($rLow, 'counselor')) {
+                $row = $cand;
+                break;
+            }
+        }
+        if (!$row && !empty($verifiedList)) {
+            $row = $verifiedList[0];
+        }
+    }
+
+    if ($row) {
+        $name = trim((string)($row['full_name'] ?? 'Adoptly Verified Admin'));
+        $parts = preg_split('/\s+/', preg_replace('/[^A-Za-z\s]/', '', $name)) ?: ['V', 'A'];
+        $initials = strtoupper(substr($parts[0] ?? 'V', 0, 1) . substr($parts[1] ?? ($parts[0] ?? 'A'), 0, 1));
+        if ($initials === '') {
+            $initials = 'VA';
+        }
+        return [
+            'id' => (int)($row['id'] ?? 0),
+            'username' => trim((string)($row['username'] ?? '')),
+            'email' => trim((string)($row['email'] ?? '')),
+            'name' => $name,
+            'position' => trim((string)($row['role_level'] ?? 'Adoption Coordinator')),
+            'hub' => trim((string)($row['shelter_hub'] ?? 'Quezon City Shelter Hub')),
+            'initials' => $initials,
+            'verified' => true,
+        ];
+    }
+
+    return [
+        'id' => 0,
+        'username' => 'spmatienzo',
+        'email' => 'spmatienzo@adoptly.ph',
+        'name' => 'Sean Matienzo',
+        'position' => 'Super Admin',
+        'hub' => 'Quezon City Shelter Hub',
+        'initials' => 'SM',
+        'verified' => true,
+    ];
+}
+
+/**
+ * Save a personalized rejection decision and verified admin attribution on an application.
+ * Rejects any attempt to attribute a note to an unverified/suspended/non-existent admin.
+ */
+function db_save_application_rejection(int|string $appIdentifier, array $payload): array
+{
+    $pdo = db_get_connection();
+    $app = db_get_application((string)$appIdentifier) ?: db_get_user_application((string)$appIdentifier);
+    if (!$app) {
+        return ['success' => false, 'error' => 'Target application could not be found.'];
+    }
+
+    $adminLookup = $payload['admin_identifier'] ?? $payload['verified_admin_id'] ?? $payload['admin_id'] ?? $payload['admin_email'] ?? '';
+    $verifiedStaff = ($adminLookup !== '' && $adminLookup !== null)
+        ? db_get_verified_staff_by_identifier($adminLookup)
+        : null;
+    if (!$verifiedStaff) {
+        return [
+            'success' => false,
+            'error' => 'Only verified active administrators from the staff registry can reject or sign a rejection note.',
+        ];
+    }
+
+    $note = trim((string)($payload['note'] ?? ''));
+    if ($note === '') {
+        return [
+            'success' => false,
+            'error' => 'Please write a personalized note explaining the decision for this applicant.',
+        ];
+    }
+
+    $verifiedName = trim((string)$verifiedStaff['full_name']);
+    $verifiedPosition = trim((string)($payload['admin_position'] ?? ''));
+    if ($verifiedPosition === '') {
+        $verifiedPosition = trim((string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator'));
+    }
+    $verifiedHub = trim((string)($verifiedStaff['shelter_hub'] ?? 'Quezon City Shelter Hub'));
+    $reasonCategory = trim((string)($payload['reason_category'] ?? 'Pet & Household Compatibility'));
+    if ($reasonCategory === '') {
+        $reasonCategory = 'Pet & Household Compatibility';
+    }
+    $headline = trim((string)($payload['headline'] ?? ''));
+    if ($headline === '') {
+        $headline = 'Application reviewed by ' . $verifiedName . ' (' . $verifiedPosition . ').';
+    }
+
+    $formData = [];
+    if (!empty($app['form_data'])) {
+        $decoded = is_array($app['form_data']) ? $app['form_data'] : json_decode((string)$app['form_data'], true);
+        if (is_array($decoded)) {
+            $formData = $decoded;
+        }
+    }
+
+    $feedback = [
+        'reason_category' => $reasonCategory,
+        'headline' => $headline,
+        'note' => $note,
+        'admin_id' => (int)$verifiedStaff['id'],
+        'admin_username' => trim((string)($verifiedStaff['username'] ?? '')),
+        'admin_email' => trim((string)($verifiedStaff['email'] ?? '')),
+        'admin_name' => $verifiedName,
+        'admin_position' => $verifiedPosition,
+        'admin_hub' => $verifiedHub,
+        'admin_verified' => true,
+        'is_customized' => true,
+        'updated_at' => date('M d, Y g:i A') . ' PHT',
+    ];
+    $formData['rejection_feedback'] = $feedback;
+
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET
+        tab_category = 'record_adoptions',
+        stage = 4,
+        status = 'rejected',
+        status_label = 'Application Rejected',
+        reviewer = :reviewer,
+        form_data = :form_data,
+        finalized_at = COALESCE(finalized_at, CURRENT_TIMESTAMP),
+        updated_at = CURRENT_TIMESTAMP
+        WHERE id = :id");
+    $ok = $stmt->execute([
+        ':reviewer' => $verifiedName,
+        ':form_data' => json_encode($formData, JSON_UNESCAPED_UNICODE),
+        ':id' => (int)$app['id'],
+    ]);
+
+    return [
+        'success' => $ok,
+        'error' => $ok ? '' : 'Database update failed while saving rejection details.',
+        'rejection_feedback' => $feedback,
+    ];
+}
+
+/**
+ * Retrieve normalized rejection note and verified admin author details for an application.
+ * Guarantees only verified active staff accounts are ever attributed.
+ */
+function db_get_application_rejection_data(array $app): array
+{
+    $formData = [];
+    if (!empty($app['form_data'])) {
+        $decoded = is_array($app['form_data']) ? $app['form_data'] : json_decode((string)$app['form_data'], true);
+        if (is_array($decoded)) {
+            $formData = $decoded;
+        }
+    }
+
+    $rawFb = is_array($formData['rejection_feedback'] ?? null) ? $formData['rejection_feedback'] : [];
+    $note = trim((string)($rawFb['note'] ?? ''));
+
+    // Strictly verify stored admin identity against active staff_accounts
+    $staffRow = null;
+    foreach (['admin_id', 'admin_email', 'admin_username', 'admin_name'] as $k) {
+        if (!empty($rawFb[$k])) {
+            $staffRow = db_get_verified_staff_by_identifier($rawFb[$k]);
+            if ($staffRow) {
+                break;
+            }
+        }
+    }
+    if (!$staffRow && !empty($app['reviewer'])) {
+        $staffRow = db_get_verified_staff_by_identifier((string)$app['reviewer']);
+    }
+
+    if ($staffRow) {
+        $adminMeta = db_resolve_verified_staff_meta((string)$staffRow['email']);
+        $savedPosition = trim((string)($rawFb['admin_position'] ?? ''));
+        if ($savedPosition !== '') {
+            $adminMeta['position'] = $savedPosition;
+        }
+    } else {
+        $adminMeta = db_resolve_verified_staff_meta(null);
+    }
+
+    $petName = trim((string)($app['pet_name'] ?? 'your chosen rescue')) ?: 'your chosen rescue';
+    $firstName = trim(explode(' ', trim((string)($app['applicant_name'] ?? 'Applicant')))[0]) ?: 'Adopter';
+    $hasCustomNote = ($note !== '');
+    if (!$hasCustomNote) {
+        $note = "{$firstName}, thank you for taking the time to apply for {$petName}. After careful review by our verified shelter team, we are unable to move forward with this specific match at this time. Your account remains active and verified—please feel free to review other companions suited to your home environment.";
+    }
+
+    $reasonCategory = trim((string)($rawFb['reason_category'] ?? 'Shelter Screening Review')) ?: 'Shelter Screening Review';
+    $headline = trim((string)($rawFb['headline'] ?? ''));
+    if ($headline === '') {
+        $headline = $hasCustomNote
+            ? "Application reviewed by {$adminMeta['name']} ({$adminMeta['position']})."
+            : "Shelter committee screening concluded for {$petName}.";
+    }
+
+    $updatedAt = trim((string)($rawFb['updated_at'] ?? ''));
+    if ($updatedAt === '' && !empty($app['finalized_at'] ?? $app['updated_at'])) {
+        $ts = strtotime((string)($app['finalized_at'] ?: $app['updated_at']));
+        if ($ts !== false) {
+            $updatedAt = date('M d, Y g:i A', $ts) . ' PHT';
+        }
+    }
+
+    return [
+        'has_custom_note' => $hasCustomNote,
+        'reason_category' => $reasonCategory,
+        'headline' => $headline,
+        'note' => $note,
+        'admin_id' => $adminMeta['id'],
+        'admin_email' => $adminMeta['email'],
+        'admin_name' => $adminMeta['name'],
+        'admin_position' => $adminMeta['position'],
+        'admin_hub' => $adminMeta['hub'],
+        'admin_initials' => $adminMeta['initials'],
+        'admin_verified' => true,
+        'updated_at' => $updatedAt !== '' ? $updatedAt : 'Updated Today (PHT)',
+    ];
+}
+
+/**
+ * Create or update a staff account cleanly.
+ */
+function db_save_staff_account(array $data): int|bool
+{
+    $pdo = db_get_connection();
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+    $fullName = trim((string)($data['full_name'] ?? ''));
+    $username = strtolower(trim((string)($data['username'] ?? '')));
+    if ($username === '' && $email !== '') {
+        $username = preg_replace('/[^a-z0-9._-]/', '', explode('@', $email)[0]);
+    }
+    if ($email === '' || $fullName === '' || $username === '') {
+        return false;
+    }
+
+    $roleLevel = trim((string)($data['role_level'] ?? 'Adoption Counselor'));
+    $shelterHub = trim((string)($data['shelter_hub'] ?? 'Quezon City Shelter Hub'));
+    $phone = trim((string)($data['phone'] ?? '+63 917 000 0000'));
+    $status = trim((string)($data['status'] ?? 'active'));
+    $perms = isset($data['permissions_json']) ? (is_array($data['permissions_json']) ? json_encode($data['permissions_json']) : (string)$data['permissions_json']) : '{}';
+    $rawPassword = (string)($data['password'] ?? '');
+
+    $existing = db_get_staff_by_identifier($email) ?: db_get_staff_by_identifier($username);
+    if ($existing) {
+        $fields = "username = :u, full_name = :fn, email = :em, phone = :ph, role_level = :rl, shelter_hub = :hub, status = :st, permissions_json = :perm, updated_at = CURRENT_TIMESTAMP";
+        $params = [
+            ':u' => $username,
+            ':fn' => $fullName,
+            ':em' => $email,
+            ':ph' => $phone,
+            ':rl' => $roleLevel,
+            ':hub' => $shelterHub,
+            ':st' => $status,
+            ':perm' => $perms,
+            ':id' => $existing['id'],
+        ];
+        if ($rawPassword !== '') {
+            $fields .= ", password_hash = :pw";
+            $params[':pw'] = password_hash($rawPassword, PASSWORD_DEFAULT);
+        }
+        $pdo->prepare("UPDATE staff_accounts SET {$fields} WHERE id = :id")->execute($params);
+        return (int)$existing['id'];
+    }
+
+    $hash = password_hash($rawPassword !== '' ? $rawPassword : 'adoptly2026', PASSWORD_DEFAULT);
+    $stmt = $pdo->prepare("INSERT INTO staff_accounts (username, full_name, email, phone, role_level, shelter_hub, status, password_hash, permissions_json) VALUES (:u, :fn, :em, :ph, :rl, :hub, :st, :pw, :perm)");
+    $stmt->execute([
+        ':u' => $username,
+        ':fn' => $fullName,
+        ':em' => $email,
+        ':ph' => $phone,
+        ':rl' => $roleLevel,
+        ':hub' => $shelterHub,
+        ':st' => $status,
+        ':pw' => $hash,
+        ':perm' => $perms,
+    ]);
+    return (int)$pdo->lastInsertId();
+}
+
+/**
+ * Update a staff account active/suspended status.
+ */
+function db_update_staff_status(int $id, string $status): bool
+{
+    $pdo = db_get_connection();
+    $allowed = in_array($status, ['active', 'suspended'], true) ? $status : 'active';
+    return $pdo->prepare("UPDATE staff_accounts SET status = :st, updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute([':st' => $allowed, ':id' => $id]);
+}
+
+/**
+ * Save a newsletter email subscriber idempotently.
+ */
+function db_save_newsletter_subscriber(string $email): bool
+{
+    $email = strtolower(trim($email));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $pdo = db_get_connection();
+    $check = $pdo->prepare("SELECT id FROM newsletter_subscribers WHERE email = :em LIMIT 1");
+    $check->execute([':em' => $email]);
+    if ($check->fetchColumn()) {
+        return true;
+    }
+    return $pdo->prepare("INSERT INTO newsletter_subscribers (email) VALUES (:em)")->execute([':em' => $email]);
+}
+
+/**
+ * Store a privacy policy / DPO inquiry submitted via Privacy.html.
+ */
+function db_save_privacy_inquiry(array $data): int
+{
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("INSERT INTO privacy_inquiries (name, email, request_type, message) VALUES (:n, :e, :rt, :m)");
+    $stmt->execute([
+        ':n' => trim((string)($data['name'] ?? '')),
+        ':e' => strtolower(trim((string)($data['email'] ?? ''))),
+        ':rt' => trim((string)($data['request_type'] ?? 'General Privacy Inquiry')),
+        ':m' => trim((string)($data['message'] ?? '')),
+    ]);
+    return (int)$pdo->lastInsertId();
+}
+
+/**
+ * Load persisted alert triage states indexed by alert_id.
+ */
+function db_get_alert_states(): array
+{
+    try {
+        $pdo = db_get_connection();
+        $rows = $pdo->query("SELECT * FROM alert_states")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $map = [];
+        foreach ($rows as $r) {
+            $map[$r['alert_id']] = $r;
+        }
+        return $map;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/**
+ * Persist an alert triage state (read, resolved, snoozed, or assignment) into alert_states.
+ */
+function db_set_alert_state(string $alertId, string $state, ?string $assignedTo = null, ?string $note = null): bool
+{
+    if (trim($alertId) === '') return false;
+    $pdo = db_get_connection();
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'mysql') {
+        $sql = "INSERT INTO alert_states (alert_id, state, assigned_to, note) VALUES (:id, :st, :at, :nt)
+                ON DUPLICATE KEY UPDATE state = VALUES(state), assigned_to = COALESCE(NULLIF(VALUES(assigned_to), ''), assigned_to), note = COALESCE(NULLIF(VALUES(note), ''), note), updated_at = CURRENT_TIMESTAMP";
+    } else {
+        $sql = "INSERT INTO alert_states (alert_id, state, assigned_to, note) VALUES (:id, :st, :at, :nt)
+                ON CONFLICT(alert_id) DO UPDATE SET state = excluded.state, assigned_to = COALESCE(NULLIF(excluded.assigned_to, ''), assigned_to), note = COALESCE(NULLIF(excluded.note, ''), note), updated_at = CURRENT_TIMESTAMP";
+    }
+    return $pdo->prepare($sql)->execute([
+        ':id' => $alertId,
+        ':st' => $state,
+        ':at' => (string)($assignedTo ?? ''),
+        ':nt' => (string)($note ?? ''),
+    ]);
+}
+
+/**
+ * One-time idempotent data migration converting legacy US addresses, shelter names,
+ * and USD amounts in live DB tables into Philippine locations and Philippine Peso (₱).
+ */
+function db_migrate_legacy_ph_data(PDO $pdo): void
+{
+    try {
+        // Update pet_listings legacy fees and Austin/lbs strings
+        $pets = $pdo->query("SELECT id, fee, location, size FROM pet_listings")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $updPet = $pdo->prepare("UPDATE pet_listings SET fee = :fee, location = :loc, size = :sz WHERE id = :id");
+        foreach ($pets as $p) {
+            $origFee = trim((string)($p['fee'] ?? ''));
+            $origLoc = trim((string)($p['location'] ?? ''));
+            $origSize = trim((string)($p['size'] ?? ''));
+
+            $newFee = $origFee;
+            if ($origFee === '' || strpos($origFee, '$') !== false || (strpos($origFee, '₱') === false && is_numeric($origFee))) {
+                if ($origFee === '$10.00') $newFee = '₱500.00';
+                elseif ($origFee === '$150.00') $newFee = '₱1,500.00';
+                elseif ($origFee === '$1700' || $origFee === '$1,700.00') $newFee = '₱1,700.00';
+                else $newFee = db_format_peso($origFee);
+            }
+            $newLoc = db_normalize_ph_location($origLoc);
+            $newLoc = str_replace(' - Central Shelter Branch APR-8812', ' - Central Shelter Branch', $newLoc);
+            $newSize = str_ireplace(['Medium (9 lbs)', 'Small (6-10 lbs)'], ['Medium (4 kg)', 'Small (3–5 kg)'], $origSize);
+            if ($newSize === 'medium') $newSize = 'Medium';
+
+            if ($newFee !== $origFee || $newLoc !== $origLoc || $newSize !== $origSize) {
+                $updPet->execute([':fee' => $newFee, ':loc' => $newLoc, ':sz' => $newSize, ':id' => $p['id']]);
+            }
+        }
+
+        // Update adoption_applications legacy shelter_location, location, income_range, phone
+        $apps = $pdo->query("SELECT id, location, shelter_location, income_range, phone FROM adoption_applications")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $updApp = $pdo->prepare("UPDATE adoption_applications SET location = :loc, shelter_location = :sh, income_range = :inc, phone = :ph WHERE id = :id");
+        foreach ($apps as $a) {
+            $origLoc = (string)($a['location'] ?? '');
+            $origSh = (string)($a['shelter_location'] ?? '');
+            $origInc = (string)($a['income_range'] ?? '');
+            $origPh = (string)($a['phone'] ?? '');
+
+            $newLoc = db_normalize_ph_location($origLoc);
+            $newSh = stripos($origSh, 'Austin') !== false ? 'Quezon City Shelter' : $origSh;
+            $newInc = str_replace('$', '₱', $origInc);
+            $newPh = ($origPh === '(512) 555-0199') ? '+63 917 555 0199' : $origPh;
+
+            if ($newLoc !== $origLoc || $newSh !== $origSh || $newInc !== $origInc || $newPh !== $origPh) {
+                $updApp->execute([':loc' => $newLoc, ':sh' => $newSh, ':inc' => $newInc, ':ph' => $newPh, ':id' => $a['id']]);
+            }
+        }
+    } catch (Throwable $e) {
+        // Non-fatal migration guard
+    }
+}
+
+/**
+ * Check whether an adopter account is currently suspended or blacklisted/fraud-flagged.
+ */
+function db_is_user_suspended(string $email): array
+{
+    $email = strtolower(trim($email));
+    if ($email === '') {
+        return ['blocked' => false, 'status' => 'Active', 'reason' => '', 'message' => ''];
+    }
+
+    $user = db_get_user($email);
+    if (!$user) {
+        return ['blocked' => false, 'status' => 'Active', 'reason' => '', 'message' => ''];
+    }
+
+    $prof = [];
+    if (!empty($user['profile_json'])) {
+        $dec = json_decode((string)$user['profile_json'], true);
+        if (is_array($dec)) {
+            $prof = $dec;
+        }
+    }
+
+    $acctRaw = strtolower(trim((string)($prof['account_status'] ?? 'active')));
+    $audit = isset($prof['admin_audit']) && is_array($prof['admin_audit']) ? $prof['admin_audit'] : [];
+    $verStatus = strtolower(trim((string)($audit['verification_status'] ?? '')));
+    $auditNotes = trim((string)($audit['audit_note'] ?? ($audit['notes'] ?? '')));
+
+    if ($verStatus === 'fraud') {
+        $msg = 'Your Adoptly account has been blacklisted by shelter administration.';
+        if ($auditNotes !== '') {
+            $msg .= ' Reason: ' . $auditNotes;
+        } else {
+            $msg .= ' Please contact shelter support if you believe this is an error.';
+        }
+        return [
+            'blocked' => true,
+            'status' => 'Banned',
+            'reason' => $auditNotes,
+            'message' => $msg,
+        ];
+    }
+
+    if ($acctRaw === 'suspended') {
+        $msg = 'Your Adoptly account is currently suspended.';
+        if ($auditNotes !== '') {
+            $msg .= ' Note: ' . $auditNotes;
+        } else {
+            $msg .= ' Please contact shelter administration for assistance.';
+        }
+        return [
+            'blocked' => true,
+            'status' => 'Suspended',
+            'reason' => $auditNotes,
+            'message' => $msg,
+        ];
+    }
+
+    return ['blocked' => false, 'status' => 'Active', 'reason' => '', 'message' => ''];
+}
+
+/**
+ * Clear public adopter session keys without disturbing unrelated admin session state.
+ */
+function db_clear_user_session_keys(): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    $keys = [
+        'loggedInUser',
+        'full_name',
+        'adopter_profile',
+        'adopter_profile_draft',
+        'profile_photo',
+        'adoption_information',
+        'household_information',
+        'adoption_documents',
+        'security_settings',
+        'favorites',
+        'profile_complete',
+        'account_password_hash',
+        'account_password_strength',
+        'adoption_submitted',
+        'current_app_ref',
+        'target_pet',
+        'adoption_milestone_stage',
+        'adoption_decision',
+        'adoptly',
+        'selected_app_ref',
+    ];
+    foreach ($keys as $k) {
+        unset($_SESSION[$k]);
+    }
+}
+
+/**
+ * If a logged-in adopter has been suspended or blacklisted by an admin, sign them out
+ * immediately and redirect to the login page with the suspension notice.
+ */
+function db_enforce_active_user_session(string $loginUrl = 'php/log_in.php'): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
+    }
+    $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+    if ($loggedInUser === '') {
+        return;
+    }
+
+    $susp = db_is_user_suspended($loggedInUser);
+    if (!empty($susp['blocked'])) {
+        db_clear_user_session_keys();
+        $_SESSION['login_required_notice'] = (string)$susp['message'];
+        $sep = str_contains($loginUrl, '?') ? '&' : '?';
+        header('Location: ' . $loginUrl . $sep . 'msg=account_suspended');
+        exit;
+    }
+}
+
+/**
+ * Safely delete an adopter user account and non-finalized records, blocking deletion
+ * if the user has an approved/finalized adoption custody record.
+ */
+function db_delete_user_account(string $email): array
+{
+    $email = strtolower(trim($email));
+    if ($email === '') {
+        return ['ok' => false, 'error' => 'Invalid user email.'];
+    }
+
+    $pdo = db_get_connection();
+    $user = db_get_user($email);
+
+    $stmtApps = $pdo->prepare("SELECT id, status, stage FROM adoption_applications WHERE LOWER(TRIM(user_email)) = :em OR LOWER(TRIM(email)) = :em");
+    $stmtApps->execute([':em' => $email]);
+    $apps = $stmtApps->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    if (!$user && empty($apps)) {
+        return ['ok' => false, 'error' => 'User account not found.'];
+    }
+
+    $appIds = [];
+    foreach ($apps as $app) {
+        $st = strtolower(trim((string)($app['status'] ?? '')));
+        $stage = (int)($app['stage'] ?? 0);
+        if ((in_array($st, ['adopted', 'completed', 'finalized', 'approved'], true) && $st !== 'rejected') || $stage >= 4) {
+            return [
+                'ok' => false,
+                'error' => 'Cannot delete this user because they have a finalized or approved adoption contract. Suspend the account instead to preserve custody history.',
+            ];
+        }
+        $appIds[] = (int)$app['id'];
+    }
+
+    $startedTx = !$pdo->inTransaction();
+    if ($startedTx) {
+        $pdo->beginTransaction();
+    }
+
+    try {
+        $pdo->prepare("DELETE FROM meet_greet_evaluations WHERE LOWER(TRIM(adopter_email)) = :em")->execute([':em' => $email]);
+        if (!empty($appIds)) {
+            $placeholders = implode(',', array_fill(0, count($appIds), '?'));
+            $pdo->prepare("DELETE FROM adoption_applications WHERE id IN ({$placeholders})")->execute($appIds);
+        }
+
+        $pdo->prepare("DELETE FROM users WHERE LOWER(TRIM(email)) = :em")->execute([':em' => $email]);
+
+        if ($startedTx) {
+            $pdo->commit();
+        }
+        return ['ok' => true, 'deleted_apps' => count($appIds)];
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return ['ok' => false, 'error' => 'Database error while deleting user account.'];
+    }
 }

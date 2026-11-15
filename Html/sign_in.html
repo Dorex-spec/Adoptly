@@ -72,7 +72,7 @@
                             <svg class="w-3.5 h-3.5 stroke-[2.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path d="M4.5 12.75l6 6 9-13.5" stroke-linecap="round" stroke-linejoin="round"></path>
                             </svg>
-                            <span>100% Certified 501(c)(3) Shelters</span>
+                            <span>100% SEC &amp; PAWS-Verified Shelters</span>
                         </div>
                     </div>
 
@@ -134,7 +134,7 @@
                             <label class="block text-[13px] font-bold text-[#334155] uppercase tracking-wide mb-2" for="full-name">
                                 Full Name <span class="text-brand-coral">*</span>
                             </label>
-                            <input class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-[12px] px-4 py-3 text-[15px] text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-coral/20 focus:border-brand-coral transition" id="full-name" name="full_name" autocomplete="name" placeholder="e.g. Sarah Jenkins" required type="text">
+                            <input class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-[12px] px-4 py-3 text-[15px] text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-coral/20 focus:border-brand-coral transition" id="full-name" name="full_name" autocomplete="name" placeholder="e.g. Maria Santos" required type="text">
                         </div>
 
                         <!-- Email Input -->
@@ -143,7 +143,7 @@
                                 Email Address <span class="text-brand-coral">*</span>
                             </label>
                             <div class="relative">
-                                <input class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-[12px] px-4 py-3 text-[15px] text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-coral/20 focus:border-brand-coral transition" id="email" name="email" placeholder="e.g. sarah.jenkins@example.com" required type="email">
+                                <input class="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-[12px] px-4 py-3 text-[15px] text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-coral/20 focus:border-brand-coral transition" id="email" name="email" placeholder="e.g. maria.santos@adoptly.ph" required type="email">
                                 <div class="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
                                     <svg class="h-5 w-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                                 </div>
@@ -177,7 +177,7 @@
                                 <input class="w-[18px] h-[18px] rounded text-brand-coral border-gray-300 focus:ring-brand-coral" type="checkbox">
                                 <span class="text-[15px] text-[#475569]">Remember me on this device</span>
                             </label>
-                            <a class="text-[15px] font-semibold text-brand-coral hover:underline" href="#">Forgot password?</a>
+                            <a class="text-[15px] font-semibold text-brand-coral hover:underline" href="mailto:support@adoptly.ph?subject=Adoptly%20Password%20Reset" onclick="event.preventDefault(); showPopup('info', 'Password Reset', 'Please email support@adoptly.ph from your registered account email to request a password reset.');">Forgot password?</a>
                         </div>
 
                         <!-- Submit Button -->
@@ -193,7 +193,7 @@
                     <div class="mt-10 pt-8 border-t border-gray-100 text-center">
                         <p class="text-[15px] text-[#64748b]">
                             Don't have an account yet? 
-                            <a href="#" class="font-bold text-brand-coral hover:underline">Create a free account →</a>
+                            <a href="#full-name" onclick="var fn=document.getElementById('full-name'); if(fn){fn.focus();}" class="font-bold text-brand-coral hover:underline">Create a free account →</a>
                         </p>
                     </div>
 
@@ -211,7 +211,9 @@
             <h3 id="socialPromptTitle" style="font-size: 20px; font-weight: 800; color: #1c1917; margin: 0 0 8px 0;">Sign in with Google</h3>
             <p id="socialPromptMessage" style="font-size: 14px; color: #6b7280; margin: 0 0 16px 0;">Please enter your Google account to continue:</p>
             <form action="../php/sign_in.php" method="POST">
+                <input type="text" name="full_name" id="socialNameInput" class="prompt-input" placeholder="Full Name (e.g. Maria Santos)" required>
                 <input type="email" name="email" id="socialEmailInput" class="prompt-input" placeholder="e.g. user@gmail.com" required>
+                <input type="password" name="password" id="socialPasswordInput" class="prompt-input" placeholder="Password (min. 6 characters)" minlength="6" required>
                 <div style="display: flex; justify-content: flex-end; gap: 12px;">
                     <button type="button" class="popup-cancel-btn" onclick="closeSocialPrompt()">Cancel</button>
                     <button type="submit" class="popup-submit-btn">OK</button>
@@ -277,8 +279,12 @@
 
         function openSocialPrompt(provider) {
             document.getElementById('socialPromptTitle').innerText = 'Sign in with ' + provider;
-            document.getElementById('socialPromptMessage').innerText = 'Please enter your ' + provider + ' account to continue:';
-            document.getElementById('socialEmailInput').value = ''; 
+            document.getElementById('socialPromptMessage').innerText = 'Please enter your ' + provider + ' account details to continue:';
+            var nameEl = document.getElementById('socialNameInput');
+            if (nameEl) nameEl.value = '';
+            document.getElementById('socialEmailInput').value = '';
+            var pwdEl = document.getElementById('socialPasswordInput');
+            if (pwdEl) pwdEl.value = '';
             document.getElementById('socialPromptPopup').style.display = 'flex';
         }
 

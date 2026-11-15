@@ -100,6 +100,10 @@ function adoption_flow_guard(string $step): void
         exit;
     }
 
+    require_once __DIR__ . '/database/db.php';
+    $loginPrefix = (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/php/') ? '' : 'php/');
+    db_enforce_active_user_session($loginPrefix . 'log_in.php');
+
     $previous = [
         'adoption' => ['profile', '../Resume_profile.php'],
         'household' => ['adoption', 'php/Adoption_information.php'],
@@ -116,7 +120,7 @@ function adoption_flow_guard(string $step): void
 function adoption_flow_is_complete(string $step): bool
 {
     if ($step === 'profile') {
-        return !empty($_SESSION['profile_complete']) && adoption_flow_percent('profile') === 100;
+        return adoption_flow_percent('profile') === 100;
     }
     return adoption_flow_percent($step) === 100;
 }
@@ -134,33 +138,6 @@ function get_adoption_milestone_state(): array
 {
     if (session_status() === PHP_SESSION_NONE) {
         session_start();
-    }
-
-    // Support query parameter overrides for quick testing & demonstration
-    if (isset($_GET['stage'])) {
-        $st = (string)$_GET['stage'];
-        if ($st === '0' || $st === 'locked' || $st === 'none' || $st === 'reset') {
-            $_SESSION['adoption_submitted'] = false;
-            $_SESSION['adoption_milestone_stage'] = 0;
-            if (isset($_SESSION['adoptly'])) {
-                $_SESSION['adoptly']['submitted'] = false;
-                $_SESSION['adoptly']['page'] = 0;
-            }
-        } elseif ($st === '1' || $st === 'review') {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 1;
-        } elseif ($st === '2' || $st === 'meet' || $st === 'meet_and_greet') {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 2;
-        } elseif ($st === '3_approved' || $st === 'approved' || $st === '3') {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 3;
-            $_SESSION['adoption_decision'] = 'approved';
-        } elseif ($st === '3_rejected' || $st === 'rejected') {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 3;
-            $_SESSION['adoption_decision'] = 'rejected';
-        }
     }
 
     $isSubmitted = !empty($_SESSION['adoption_submitted'])
@@ -181,15 +158,15 @@ function get_adoption_milestone_state(): array
         $stage = max(1, (int)($_SESSION['adoption_milestone_stage'] ?? 1));
     }
 
-    $decision = $_SESSION['adoption_decision'] ?? 'approved';
+    $decision = $_SESSION['adoption_decision'] ?? 'pending';
 
     return [
         'is_submitted' => $isSubmitted,
         'stage' => $stage, // 0 = locked/not applied, 1 = review, 2 = meet & greet, 3 = home match / handover
-        'decision' => $decision, // 'approved' or 'rejected'
+        'decision' => $decision, // 'pending', 'approved', or 'rejected'
         'stage1_unlocked' => $isSubmitted && $stage >= 1,
         'stage2_unlocked' => $isSubmitted && $stage >= 2,
-        'stage3_unlocked' => $isSubmitted && $stage >= 3,
+        'stage3_unlocked' => $isSubmitted && $stage >= 3 && in_array($decision, ['approved', 'rejected'], true),
         'stage3_url' => ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php',
     ];
 }

@@ -99,7 +99,7 @@ $morePets = [
         'name' => 'Ellie',
         'type' => 'Dog',
         'img' => 'images/Dogs/Aspin/Ellie/aspin-breed-v0-bgr9yitmad1d1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
@@ -112,7 +112,7 @@ $morePets = [
         'name' => 'Kitty',
         'type' => 'Cat',
         'img' => 'images/Cats/Puspin/Kitty/2ed5a3da-39ea-4575-bd74-2943d4910b76.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Puspin (Pusang Pinoy)',
         'age' => 'Kitten',
         'lifeStage' => 'Baby / Juvenile',
@@ -125,7 +125,7 @@ $morePets = [
         'name' => 'Des',
         'type' => 'Cat',
         'img' => 'images/Cats/Calico - Tortoiseshell/Des/calico-pattern-example.jpg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Calico / Tortoiseshell',
         'age' => 'Old',
         'lifeStage' => 'Senior',
@@ -138,7 +138,7 @@ $morePets = [
         'name' => 'Luna',
         'type' => 'Dog',
         'img' => 'images/Dogs/Pug - French Bulldog/Luna/first-frenchie-pug-mix-v0-c0ha6cjuzlce1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Pug / French Bulldog',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
@@ -151,7 +151,7 @@ $morePets = [
         'name' => 'Sophie',
         'type' => 'Dog',
         'img' => 'images/Dogs/Shih Tzu - Shih Tzu Mix/Sophie/mixed-breed-or-full-shih-tzu-v0-dzftnvhm1mpd1.jpg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Shih Tzu / Shih Tzu Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -255,7 +255,7 @@ $morePets = [
         'name' => 'Mary',
         'type' => 'Dog',
         'img' => 'images/Dogs/Aspin/Mary/103118815_3251143828270612_7380936319192119132_n.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
@@ -268,7 +268,7 @@ $morePets = [
         'name' => 'Snow',
         'type' => 'Cat',
         'img' => 'images/Cats/Siamese Mix/Snow/0jkuy2asmb6b1.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Siamese Mix',
         'age' => 'Kitten',
         'lifeStage' => 'Baby / Juvenile',
@@ -281,7 +281,7 @@ $morePets = [
         'name' => 'Kiki',
         'type' => 'Cat',
         'img' => 'images/Cats/Siamese Mix/Kiki/is-she-siamese-or-mixed-breed-v0-0k10xmuzu8id1.jpg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Siamese Mix',
         'age' => '(2-3 Years Old)',
         'lifeStage' => 'Adult',
@@ -294,7 +294,7 @@ $morePets = [
         'name' => 'Lucy',
         'type' => 'Dog',
         'img' => 'images/Dogs/Pug - French Bulldog/Lucy/just-wanted-to-show-off-our-new-family-addition-reddit-i-v0-48hnpdqlkzvh1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Pug / French Bulldog',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
@@ -307,7 +307,7 @@ $morePets = [
         'name' => 'Zoey',
         'type' => 'Dog',
         'img' => 'images/Dogs/Shih Tzu - Shih Tzu Mix/Zoey/our-newly-adopted-pup-v0-j4a9rh7jftyh1.jpeg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Shih Tzu / Shih Tzu Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -411,7 +411,7 @@ $morePets = [
         'name' => 'Chase',
         'type' => 'Dog',
         'img' => 'images/Dogs/Aspin/Chase/ang-hirap-nila-kuhanan-ng-picture-v0-bg3yxzly2ulh1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
@@ -424,7 +424,7 @@ $morePets = [
         'name' => 'Stefan',
         'type' => 'Cat',
         'img' => 'images/Cats/Siamese Mix/Stefan/can-cats-look-like-this-without-having-siamese-in-their-v0-ajdau9jhtjbd1.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Siamese Mix',
         'age' => '4 Years Old',
         'lifeStage' => 'Adult',
@@ -437,7 +437,7 @@ $morePets = [
         'name' => 'Zyn',
         'type' => 'Cat',
         'img' => 'images/Cats/Siamese Mix/Zyn/is-my-kitten-siamese-mixed-v0-9iqgk7di3wle1.jpeg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Siamese Mix',
         'age' => '3 Years Old',
         'lifeStage' => 'Adult',
@@ -450,7 +450,7 @@ $morePets = [
         'name' => 'Ginger',
         'type' => 'Dog',
         'img' => 'images/Dogs/Chihuahua - Chihuahua Mix/Ginger/remembering-bella-my-forever-best-friend-9-11-2011-3-20-2026-v0-a0sgrho9k4yh1.jpeg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Chihuahua / Chihuahua Mix',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
@@ -463,7 +463,7 @@ $morePets = [
         'name' => 'Ferscia',
         'type' => 'Dog',
         'img' => 'images/Dogs/Chihuahua - Chihuahua Mix/Ferscia/buhlkg923wyh1.jpeg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Chihuahua / Chihuahua Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -567,7 +567,7 @@ $morePets = [
         'name' => 'Nightmare',
         'type' => 'Dog',
         'img' => 'images/Dogs/Chihuahua - Chihuahua Mix/Nightmare/found-black-chihuahua-v0-5jhtpyi36uz51.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Chihuahua / Chihuahua Mix',
         'age' => '(3-8 Years Old)',
         'lifeStage' => 'Adult',
@@ -580,7 +580,7 @@ $morePets = [
         'name' => 'Orange',
         'type' => 'Cat',
         'img' => 'images/Cats/Persian - Persian Mix/Orange/is-this-beautiful-boy-a-persian-v0-503ne22skq1c1.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Persian / Persian Mix',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
@@ -593,7 +593,7 @@ $morePets = [
         'name' => 'Stella',
         'type' => 'Cat',
         'img' => 'images/Cats/Calico - Tortoiseshell/Stella/Closeup-portrait-of-old-calico-cat-lying-down-by-kitchen-on-tiled-floor-in-home-Kristi-Blokhin-Shutterstock.jpg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Calico / Tortoiseshell',
         'age' => '5 Years Old',
         'lifeStage' => 'Adult',
@@ -606,7 +606,7 @@ $morePets = [
         'name' => 'Coco',
         'type' => 'Dog',
         'img' => 'images/Dogs/Beagle - Beagle Mix/Coco/beagle-pups-are-the-cutest-v0-1kxwyuem6pie1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Beagle / Beagle Mix',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
@@ -619,7 +619,7 @@ $morePets = [
         'name' => 'Daisy',
         'type' => 'Dog',
         'img' => 'images/Dogs/Beagle - Beagle Mix/Daisy/happy-16th-birthday-v0-jg0e0itorvyh1.png',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Beagle / Beagle Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -723,7 +723,7 @@ $morePets = [
         'name' => 'Mango',
         'type' => 'Rabbit',
         'img' => 'images/Rabbits/Lionhead - Lionhead Mix/Mango/how-do-you-groom-your-lionhead-v0-4gkc61uo68nc1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Lionhead / Lionhead Mix',
         'age' => 'Senior',
         'lifeStage' => 'Senior',
@@ -736,7 +736,7 @@ $morePets = [
         'name' => 'Ruby',
         'type' => 'Rabbit',
         'img' => 'images/Rabbits/Californian Rabbit Mix/Ruby/himalayan-or-californian-rabbit-v0-75mu7v14amzg1.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Californian Rabbit Mix',
         'age' => 'Baby',
         'lifeStage' => 'Baby / Juvenile',
@@ -749,7 +749,7 @@ $morePets = [
         'name' => 'Pipe',
         'type' => 'Rabbit',
         'img' => 'images/Rabbits/Dutch Rabbit/Pipe/Picture/1000099812.jpg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Dutch Rabbit',
         'age' => 'Young',
         'lifeStage' => 'Young',
@@ -762,7 +762,7 @@ $morePets = [
         'name' => 'Cinna',
         'type' => 'Rabbit',
         'img' => 'images/Rabbits/Holland Lop - Lop Mix/Cinna/holland-lop-or-mini-lop-v0-0jk2dsa6677f1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Holland Lop / Lop Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -775,7 +775,7 @@ $morePets = [
         'name' => 'Louie',
         'type' => 'Rabbit',
         'img' => 'images/Rabbits/New Zealand White/Louie/are-these-bunnies-new-zealand-whites-help-with-rescued-v0-mc19w579znk91.jpg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'New Zealand White Mix',
         'age' => 'Senior',
         'lifeStage' => 'Senior',
@@ -879,7 +879,7 @@ $morePets = [
         'name' => 'Ducky',
         'type' => 'Bird',
         'img' => 'images/Birds/Green-cheeked Conure/Ducky/looking-to-rehome-my-precious-green-cheek-conure-details-in-v0-ck2gb22m81ba1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Green-cheeked Conure',
         'age' => 'Young',
         'lifeStage' => 'Young',
@@ -892,7 +892,7 @@ $morePets = [
         'name' => 'Abby',
         'type' => 'Bird',
         'img' => 'images/Birds/Budgerigar (Budgie)/Abby/unexpectedly-adopted-my-first-budgie-looking-for-advice-v0-gfcakpd2ywn91.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Budgerigar (Budgie)',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -905,7 +905,7 @@ $morePets = [
         'name' => 'Mebo',
         'type' => 'Bird',
         'img' => 'images/Birds/Cockatiel/Mebo/are-my-cockatiels-male-or-female-v0-b1x8zdcmr7zh1.jpeg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Cockatiel',
         'age' => 'Senior',
         'lifeStage' => 'Senior',
@@ -918,7 +918,7 @@ $morePets = [
         'name' => 'Nolla',
         'type' => 'Bird',
         'img' => 'images/Birds/African Lovebird/Nolla/my-beautiful-lovebird-v0-3wereoeb6qog1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'African Lovebird',
         'age' => 'Baby',
         'lifeStage' => 'Baby / Juvenile',
@@ -931,7 +931,7 @@ $morePets = [
         'name' => 'Oliver',
         'type' => 'Bird',
         'img' => 'images/Birds/Eurasian Tree Sparrow/Oliver/eurasian-tree-sparrow-v0-435siu8fusnc1.jpg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Eurasian Tree Sparrow (Maya)',
         'age' => 'Young',
         'lifeStage' => 'Young',
@@ -1035,7 +1035,7 @@ $morePets = [
         'name' => 'Peanut',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Syrian Hamster/Peanut/which-type-of-syrian-hamster-v0-h7t1cd2i85ag1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Syrian Hamster',
         'age' => 'Young',
         'lifeStage' => 'Young',
@@ -1048,7 +1048,7 @@ $morePets = [
         'name' => 'Mochi',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Winter White Dwarf Hamster/Mochi/is-she-a-winter-white-or-a-campbell-v0-61btcmdarrzb1.jpg',
-        'location' => 'Sedalia, MO',
+        'location' => 'Manila',
         'breed' => 'Winter White Dwarf Hamster',
         'age' => 'Baby',
         'lifeStage' => 'Baby / Juvenile',
@@ -1061,7 +1061,7 @@ $morePets = [
         'name' => 'Biscuit',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Campbell_s Dwarf Hamster/Biscuit/what-type-of-dwarf-hamster-is-this-v0-7zrovh3cupzf1.jpg',
-        'location' => 'Green Ridge, MO',
+        'location' => 'Makati',
         'breed' => 'Campbell\'s Dwarf Hamster',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -1074,7 +1074,7 @@ $morePets = [
         'name' => 'Hazel',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Roborovski Dwarf Hamster/Hazel/ancient-2-5-year-old-robo-with-tumor-v0-is2e5v2xm92d1.jpg',
-        'location' => 'Warrensburg, MO',
+        'location' => 'Cebu City',
         'breed' => 'Roborovski Dwarf Hamster',
         'age' => 'Young',
         'lifeStage' => 'Young',
@@ -1087,7 +1087,7 @@ $morePets = [
         'name' => 'Pebble',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Chinese Hamster/Pebble/chinese-dwarf-appreciation-post-v0-2h8qhi73xufe1.jpg',
-        'location' => 'Lee’s Summit, MO',
+        'location' => 'Davao City',
         'breed' => 'Chinese Hamster',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
@@ -1191,7 +1191,7 @@ $morePets = [
         'name' => 'Acorn',
         'type' => 'Hamster',
         'img' => 'images/Hamster/Campbell_s Dwarf Hamster/Acorn/would-anyone-be-able-to-tell-me-what-kind-of-hamster-my-v0-197rfvjg5qkb1.jpg',
-        'location' => 'Austin, TX',
+        'location' => 'Quezon City',
         'breed' => 'Campbell\'s Dwarf Hamster',
         'age' => 'Senior',
         'lifeStage' => 'Senior',
@@ -1215,11 +1215,17 @@ $philippinePetLocations = [
 $nextPhilippineLocation = 0;
 $normalizePetLocation = static function ($location) use ($philippinePetLocations, &$nextPhilippineLocation) {
     $location = is_string($location) ? trim($location) : '';
-    if (in_array($location, $philippinePetLocations, true)) {
-        return $location;
+    if (function_exists('db_normalize_ph_location') && $location !== '') {
+        $normalized = db_normalize_ph_location($location);
+        if ($normalized !== '') {
+            return $normalized;
+        }
     }
-    $location = $philippinePetLocations[$nextPhilippineLocation % count($philippinePetLocations)];
-    $nextPhilippineLocation++;
+    if ($location === '' || preg_match('/\b(Austin|Sedalia|Warrensburg|Green Ridge|Lee.?s Summit|TX|MO|USA)\b/i', $location)) {
+        $chosen = $philippinePetLocations[$nextPhilippineLocation % count($philippinePetLocations)];
+        $nextPhilippineLocation++;
+        return $chosen;
+    }
     return $location;
 };
 foreach ($morePets as &$pet) {
@@ -1237,6 +1243,9 @@ function getAvailablePetImagePaths() {
         $photosRoot . DIRECTORY_SEPARATOR . 'extra phto',
         $photosRoot . DIRECTORY_SEPARATOR . 'cats',
         $photosRoot . DIRECTORY_SEPARATOR . 'dogs',
+        $photosRoot . DIRECTORY_SEPARATOR . 'rabbits',
+        $photosRoot . DIRECTORY_SEPARATOR . 'birds',
+        $photosRoot . DIRECTORY_SEPARATOR . 'hamster',
     ];
     foreach ($dirs as $petImageDirectory) {
         if (!is_dir($petImageDirectory)) {
@@ -1261,6 +1270,204 @@ function getAvailablePetImagePaths() {
 }
 }
 
+if (!function_exists('browse_normalize_asset_path')) {
+function browse_normalize_asset_path(?string $rawImg, string $name, ?string $breed = null, ?string $type = null, string $assetPrefix = '../'): string {
+    $projectRoot = dirname(__DIR__);
+    $clean = str_replace('\\', '/', rawurldecode(trim((string)$rawImg)));
+    $clean = preg_replace('/^(?:\.\.\/)+/', '', ltrim($clean, '/'));
+
+    if ($clean !== '') {
+        $relPath = '';
+        if (str_starts_with($clean, 'uploads/')) {
+            $parts = array_values(array_filter(explode('/', $clean), static fn($seg) => $seg !== '' && $seg !== '..'));
+            if (!empty($parts) && is_file($projectRoot . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts))) {
+                $relPath = implode('/', array_map('rawurlencode', $parts));
+            }
+        } else {
+            $sub = preg_replace('/^photos\//', '', $clean);
+            $parts = array_values(array_filter(explode('/', $sub), static fn($seg) => $seg !== '' && $seg !== '..'));
+            if (!empty($parts) && is_file($projectRoot . DIRECTORY_SEPARATOR . 'photos' . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts))) {
+                $relPath = 'photos/' . implode('/', array_map('rawurlencode', $parts));
+            }
+        }
+        if ($relPath !== '') {
+            return $assetPrefix . $relPath;
+        }
+    }
+
+    if (function_exists('db_resolve_pet_photo')) {
+        $resolved = (string)db_resolve_pet_photo($name, false, $breed, $type);
+        $resolvedClean = preg_replace('/^(?:\.\.\/)+/', '', ltrim(str_replace('\\', '/', $resolved), '/'));
+        $rParts = array_values(array_filter(explode('/', $resolvedClean), static fn($seg) => $seg !== '' && $seg !== '..'));
+        if (!empty($rParts)) {
+            return $assetPrefix . implode('/', array_map('rawurlencode', $rParts));
+        }
+    }
+
+    return $assetPrefix . 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+}
+}
+
+if (!function_exists('browse_get_merged_pets_catalog')) {
+/**
+ * Build a unified, deduplicated pet catalog combining $morePets, pet_listings DB overrides/additions,
+ * and adopted status from pet_listings + adoption_applications.
+ */
+function browse_get_merged_pets_catalog(array $options = []): array {
+    global $morePets, $normalizePetLocation;
+
+    $includeDrafts = (bool)($options['include_drafts'] ?? false);
+    $resolvePaths = (bool)($options['resolve_paths'] ?? false);
+    $assetPrefix = (string)($options['asset_prefix'] ?? '../');
+
+    $catalogMap = [];
+    foreach (($morePets ?? []) as $basePet) {
+        $pName = trim((string)($basePet['name'] ?? ''));
+        if ($pName === '') {
+            continue;
+        }
+        $pKey = strtolower($pName);
+        if (isset($catalogMap[$pKey])) {
+            continue;
+        }
+        $entry = $basePet;
+        $entry['name'] = $pName;
+        $entry['status'] = strtolower(trim((string)($entry['status'] ?? 'available'))) ?: 'available';
+        $entry['location'] = is_callable($normalizePetLocation)
+            ? $normalizePetLocation($entry['location'] ?? '')
+            : trim((string)($entry['location'] ?? 'Quezon City, Metro Manila'));
+        $catalogMap[$pKey] = $entry;
+    }
+
+    $newDbEntries = [];
+    $goodWithAliases = [
+        'dogs' => 'dog', 'cats' => 'cat', 'birds' => 'bird',
+        'rabbits' => 'rabbit', 'bunny' => 'rabbit', 'bunnies' => 'rabbit',
+        'hamsters' => 'hamster', 'none' => 'alone', 'solitary' => 'alone',
+    ];
+
+    try {
+        if (function_exists('db_get_all_pet_listings')) {
+            $dbPets = db_get_all_pet_listings();
+            foreach ($dbPets as $dbp) {
+                $dbName = trim((string)($dbp['name'] ?? ''));
+                if ($dbName === '') {
+                    continue;
+                }
+                $dbKey = strtolower($dbName);
+                $existing = $catalogMap[$dbKey] ?? null;
+
+                $dbStatus = strtolower(trim((string)($dbp['status'] ?? '')));
+                $resolvedStatus = $dbStatus !== '' ? $dbStatus : ($existing['status'] ?? 'available');
+
+                $rawPhoto = trim((string)($dbp['photo'] ?? ''));
+                $imgVal = $rawPhoto !== ''
+                    ? preg_replace('/^(?:\.\.\/)+/', '', ltrim(str_replace('\\', '/', $rawPhoto), '/'))
+                    : (string)($existing['img'] ?? 'images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg');
+
+                $rawLoc = trim((string)($dbp['location'] ?? ''));
+                $locVal = $rawLoc !== ''
+                    ? (is_callable($normalizePetLocation) ? $normalizePetLocation($rawLoc) : $rawLoc)
+                    : (string)($existing['location'] ?? 'Quezon City, Metro Manila');
+
+                $rawType = trim((string)($dbp['type'] ?? ''));
+                $typeMap = [
+                    'cats' => 'Cat', 'cat' => 'Cat',
+                    'dogs' => 'Dog', 'dog' => 'Dog',
+                    'rabbits' => 'Rabbit', 'rabbit' => 'Rabbit',
+                    'birds' => 'Bird', 'bird' => 'Bird',
+                    'hamsters' => 'Hamster', 'hamster' => 'Hamster',
+                    'small pets' => 'Other', 'small animals' => 'Other', 'other' => 'Other',
+                ];
+                $resolvedType = $typeMap[strtolower($rawType)] ?? ($rawType !== '' ? $rawType : ($existing['type'] ?? 'Dog'));
+
+                $merged = [
+                    'name' => $dbName,
+                    'type' => $resolvedType,
+                    'img' => $imgVal,
+                    'location' => $locVal,
+                    'breed' => trim((string)($dbp['breed'] ?? '')) ?: ($existing['breed'] ?? 'Mixed Breed'),
+                    'age' => trim((string)($dbp['age'] ?? '')) ?: ($existing['age'] ?? 'Adult'),
+                    'gender' => trim((string)($dbp['gender'] ?? '')) ?: ($existing['gender'] ?? 'Female'),
+                    'color' => trim((string)($dbp['color'] ?? '')) ?: ($existing['color'] ?? 'mixed'),
+                    'size' => trim((string)($dbp['size'] ?? '')) ?: ($existing['size'] ?? 'medium'),
+                    'status' => $resolvedStatus,
+                    'from_db' => true,
+                    'db_added' => ($existing === null),
+                    'db_id' => (int)($dbp['id'] ?? 0),
+                ];
+
+                $dbGoodWith = $dbp['goodWith'] ?? ($dbp['good_with'] ?? '');
+                if (!empty($dbGoodWith)) {
+                    $goodWithItems = is_array($dbGoodWith) ? $dbGoodWith : preg_split('/[,|]/', (string)$dbGoodWith);
+                    $goodWithValues = [];
+                    foreach ($goodWithItems as $goodWithItem) {
+                        $goodWithItem = is_scalar($goodWithItem) ? strtolower(trim((string)$goodWithItem)) : '';
+                        if ($goodWithItem === '') {
+                            continue;
+                        }
+                        $goodWithValues[] = $goodWithAliases[$goodWithItem] ?? $goodWithItem;
+                    }
+                    $goodWithValues = array_values(array_unique($goodWithValues));
+                    $merged['goodWith'] = !empty($goodWithValues) ? $goodWithValues : ($existing['goodWith'] ?? ['cat', 'dog']);
+                } else {
+                    $merged['goodWith'] = $existing['goodWith'] ?? ['cat', 'dog'];
+                }
+
+                if ($existing !== null) {
+                    $catalogMap[$dbKey] = array_merge($existing, $merged);
+                } elseif (!isset($newDbEntries[$dbKey])) {
+                    $newDbEntries[$dbKey] = $merged;
+                }
+            }
+        }
+    } catch (Throwable $e) {}
+
+    $mergedList = array_merge(array_values($newDbEntries), array_values($catalogMap));
+
+    $adoptedLookup = [];
+    if (function_exists('db_get_adopted_pet_names')) {
+        $adoptedLookup = array_fill_keys(
+            array_map('strtolower', db_get_adopted_pet_names()),
+            true
+        );
+    }
+
+    $availablePets = [];
+    $adoptedPets = [];
+    foreach ($mergedList as $pet) {
+        $key = strtolower(trim((string)$pet['name']));
+        $status = strtolower(trim((string)($pet['status'] ?? 'available'))) ?: 'available';
+        if (isset($adoptedLookup[$key])) {
+            $status = 'adopted';
+        }
+        $pet['status'] = $status;
+
+        if (!$includeDrafts && $status === 'draft') {
+            continue;
+        }
+
+        if ($resolvePaths) {
+            $pet['img'] = browse_normalize_asset_path(
+                (string)($pet['img'] ?? ''),
+                (string)$pet['name'],
+                (string)($pet['breed'] ?? ''),
+                (string)($pet['type'] ?? ''),
+                $assetPrefix
+            );
+        }
+
+        if ($status === 'adopted') {
+            $adoptedPets[] = $pet;
+        } else {
+            $availablePets[] = $pet;
+        }
+    }
+
+    return array_merge($availablePets, $adoptedPets);
+}
+}
+
 if (defined('ADOPTLY_PET_DATA_ONLY') && ADOPTLY_PET_DATA_ONLY === true) {
     return;
 }
@@ -1270,6 +1477,9 @@ if (defined('ADOPTLY_PET_DATA_ONLY') && ADOPTLY_PET_DATA_ONLY === true) {
 if (isset($_GET['action']) && $_GET['action'] === 'get_adopted_pets') {
     $adoptedList = function_exists('db_get_adopted_pet_names') ? db_get_adopted_pet_names() : [];
     header('Content-Type: application/json');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
     echo json_encode(['adopted' => $adoptedList], JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -1277,113 +1487,16 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_adopted_pets') {
 // API endpoint requested by Browse_page.html.
 if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
     $availableImages = getAvailablePetImagePaths();
-    $pets = $morePets;
-    foreach ($pets as &$pet) {
-        $pet['status'] = 'available';
-    }
-    unset($pet);
-
-    // Connect to database to include admin-added or updated listings
-    try {
-        $dbPets = db_get_all_pet_listings();
-        $nameIndex = [];
-        foreach ($pets as $k => $p) {
-            $nameIndex[strtolower(trim($p['name']))] = $k;
-        }
-        foreach ($dbPets as $dbp) {
-            $dbName = trim($dbp['name'] ?? '');
-            if ($dbName === '') continue;
-            $dbNameLower = strtolower($dbName);
-            $entry = [
-                'name' => $dbp['name'],
-                'type' => $dbp['type'] ?? 'Dog',
-                'img' => preg_replace('/^(?:\.\.\/)*photos\//', '', $dbp['photo'] ?: 'images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'),
-                'location' => $normalizePetLocation($dbp['location'] ?? ''),
-                'breed' => $dbp['breed'] ?: 'Mixed Breed',
-                'age' => $dbp['age'] ?: 'Adult',
-                'gender' => $dbp['gender'] ?: 'Female',
-                'color' => !empty($dbp['color']) ? $dbp['color'] : (isset($nameIndex[$dbNameLower]) ? ($pets[$nameIndex[$dbNameLower]]['color'] ?? 'mixed') : 'mixed'),
-                'size' => isset($nameIndex[$dbNameLower]) && !empty($pets[$nameIndex[$dbNameLower]]['size']) ? $pets[$nameIndex[$dbNameLower]]['size'] : (!empty($dbp['size']) ? $dbp['size'] : 'medium'),
-                'status' => strtolower(trim((string)($dbp['status'] ?? 'available'))),
-            ];
-            $dbGoodWith = $dbp['goodWith'] ?? ($dbp['good_with'] ?? '');
-            if (!empty($dbGoodWith)) {
-                $goodWithAliases = ['dogs' => 'dog', 'cats' => 'cat', 'birds' => 'bird', 'rabbits' => 'rabbit', 'bunny' => 'rabbit', 'bunnies' => 'rabbit', 'hamsters' => 'hamster', 'none' => 'alone', 'solitary' => 'alone'];
-                $goodWithItems = is_array($dbGoodWith) ? $dbGoodWith : preg_split('/[,|]/', (string) $dbGoodWith);
-                $goodWithValues = [];
-                foreach ($goodWithItems as $goodWithItem) {
-                    $goodWithItem = is_scalar($goodWithItem) ? strtolower(trim((string) $goodWithItem)) : '';
-                    if ($goodWithItem === '') continue;
-                    $goodWithValues[] = $goodWithAliases[$goodWithItem] ?? $goodWithItem;
-                }
-                $goodWithValues = array_values(array_unique($goodWithValues));
-                if ($goodWithValues) {
-                    $entry['goodWith'] = $goodWithValues;
-                }
-            } else {
-                $entry['goodWith'] = ['cat', 'dog'];
-            }
-            if (isset($nameIndex[$dbNameLower])) {
-                $idx = $nameIndex[$dbNameLower];
-                $pets[$idx] = array_merge($pets[$idx], $entry);
-            } else {
-                array_unshift($pets, $entry);
-                $nameIndex[$dbNameLower] = 0;
-            }
-        }
-    } catch (Throwable $e) {}
-
-    $adoptedPetNames = array_fill_keys(array_map('strtolower', function_exists('db_get_adopted_pet_names') ? db_get_adopted_pet_names() : []), true);
-    foreach ($pets as &$pet) {
-        if (isset($adoptedPetNames[strtolower(trim($pet['name']))])) {
-            $pet['status'] = 'adopted';
-        }
-    }
-    unset($pet);
-
-    // Ensure all available pets come first, and adopted pets are placed at the very end
-    $availablePets = [];
-    $adoptedPets = [];
-    foreach ($pets as $p) {
-        if (($p['status'] ?? '') === 'adopted') {
-            $adoptedPets[] = $p;
-        } else {
-            $availablePets[] = $p;
-        }
-    }
-    $pets = array_merge($availablePets, $adoptedPets);
-
-    $availableImageLookup = array_fill_keys(array_map('strtolower', $availableImages), true);
-    foreach ($pets as &$pet) {
-        $imgClean = preg_replace('/^(?:\.\.\/)*photos\//', '', $pet['img']);
-        $imagePath = '../photos/' . implode('/', array_map('rawurlencode', explode('/', $imgClean)));
-        if (isset($availableImageLookup[strtolower($imagePath)])) {
-            $pet['img'] = $imagePath;
-        } else {
-            // Fallback resolution using db_resolve_pet_photo if available
-            if (function_exists('db_resolve_pet_photo')) {
-                $resolved = db_resolve_pet_photo($pet['name'], true, $pet['breed'] ?? null, $pet['type'] ?? null);
-                $pet['img'] = $resolved;
-            } else {
-                $pet['img'] = '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
-            }
-        }
-    }
-    unset($pet);
-
-    // Ensure all available pets come first, and adopted pets are placed at the very end
-    $availablePets = [];
-    $adoptedPets = [];
-    foreach ($pets as $p) {
-        if (($p['status'] ?? '') === 'adopted') {
-            $adoptedPets[] = $p;
-        } else {
-            $availablePets[] = $p;
-        }
-    }
-    $pets = array_merge($availablePets, $adoptedPets);
+    $pets = browse_get_merged_pets_catalog([
+        'include_drafts' => false,
+        'resolve_paths' => true,
+        'asset_prefix' => '../',
+    ]);
 
     header('Content-Type: application/json');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
     echo json_encode([
         'pets' => $pets,
         'availableImages' => $availableImages

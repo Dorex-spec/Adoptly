@@ -13,6 +13,8 @@ $profileSaved = !empty($_SESSION['profile_saved']);
 unset($_SESSION['profile_saved']);
 require_once __DIR__ . '/profile_data.php';
 require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+db_enforce_active_user_session('php/log_in.php');
 $fullName = trim($user['first'] . ' ' . $user['last']);
 $profileReadiness = adoption_flow_percent('profile');
 ?>
@@ -301,7 +303,7 @@ $profileReadiness = adoption_flow_percent('profile');
     const bg = 'url("' + lastUrl + '")';
     const box = $('photo-box'); box.classList.remove('wireframe'); box.classList.add('has-photo'); box.style.backgroundImage = bg;
     $('photo-ph').hidden = true;
-    const av = $('hdr-avatar'); av.classList.add('has-photo'); av.style.backgroundImage = bg; av.textContent = '';
+    const av = $('hdr-avatar'); if (av) { av.classList.add('has-photo'); av.style.backgroundImage = bg; av.textContent = ''; }
     status('Photo selected. It will be saved when you click Save Changes.');
     update();
   }
@@ -348,7 +350,7 @@ $profileReadiness = adoption_flow_percent('profile');
     const bg = 'url("' + savedPhoto + '")';
     const box = $('photo-box'); box.classList.remove('wireframe'); box.classList.add('has-photo'); box.style.backgroundImage = bg;
     $('photo-ph').hidden = true;
-    const av = $('hdr-avatar'); av.classList.add('has-photo'); av.style.backgroundImage = bg; av.textContent = '';
+    const av = $('hdr-avatar'); if (av) { av.classList.add('has-photo'); av.style.backgroundImage = bg; av.textContent = ''; }
   }
   syncHeader(); update();
 })();

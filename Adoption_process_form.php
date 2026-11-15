@@ -27,18 +27,30 @@ if (!defined('ADOPTLY_PET_DATA_ONLY')) {
 }
 require_once __DIR__ . '/php/Browse_page.php';
 require_once __DIR__ . '/adoption_flow.php';
+require_once __DIR__ . '/database/db.php';
+db_enforce_active_user_session('php/log_in.php');
 
 $petIntentForType = static function (?string $type): string {
     $t = strtolower(trim((string)$type));
-    if ($t === 'dog' || $t === 'dogs') return 'dog';
-    if ($t === 'cat' || $t === 'cats') return 'cat';
+    if (in_array($t, ['dog', 'dogs', 'puppy', 'puppies', 'canine'], true)) return 'dog';
+    if (in_array($t, ['cat', 'cats', 'kitten', 'kittens', 'feline'], true)) return 'cat';
     return 'other';
 };
 
 $resolvePetImgForForm = static function (string $name, ?string $rawImg = null, ?string $breed = null, ?string $type = null): string {
-    $clean = preg_replace('/^(?:\.\.\/)*photos\//', '', str_replace('\\', '/', ltrim((string)$rawImg, '/')));
+    if (function_exists('browse_normalize_asset_path')) {
+        return browse_normalize_asset_path($rawImg, $name, $breed, $type, '');
+    }
+    $clean = preg_replace('/^(?:\.\.\/)+/', '', str_replace('\\', '/', ltrim((string)$rawImg, '/')));
     if ($clean !== '') {
-        $parts = array_values(array_filter(explode('/', $clean), static fn($p) => $p !== '' && $p !== '..'));
+        if (str_starts_with($clean, 'uploads/')) {
+            $uParts = array_values(array_filter(explode('/', $clean), static fn($p) => $p !== '' && $p !== '..'));
+            if (!empty($uParts) && is_file(__DIR__ . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $uParts))) {
+                return implode('/', array_map('rawurlencode', $uParts));
+            }
+        }
+        $cleanPhoto = preg_replace('/^photos\//', '', $clean);
+        $parts = array_values(array_filter(explode('/', $cleanPhoto), static fn($p) => $p !== '' && $p !== '..'));
         if (!empty($parts)) {
             $fs = __DIR__ . DIRECTORY_SEPARATOR . 'photos' . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
             if (is_file($fs)) {
@@ -53,39 +65,13 @@ $resolvePetImgForForm = static function (string $name, ?string $rawImg = null, ?
         : 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
 };
 
-// Build full pet lookup + adoptable pet catalog
-$allPetsRaw = $morePets;
-try {
-    $dbPetsList = db_get_all_pet_listings();
-    $rawIdx = [];
-    foreach ($allPetsRaw as $idx => $pItem) {
-        $rawIdx[strtolower(trim((string)$pItem['name']))] = $idx;
-    }
-    foreach ($dbPetsList as $dbp) {
-        $dbName = trim((string)($dbp['name'] ?? ''));
-        if ($dbName === '') continue;
-        $dbKey = strtolower($dbName);
-        $mergedEntry = [
-            'name' => $dbName,
-            'type' => $dbp['type'] ?? 'Dog',
-            'img' => $dbp['photo'] ?? '',
-            'location' => $dbp['location'] ?? 'Manila',
-            'breed' => $dbp['breed'] ?: 'Mixed Breed',
-            'status' => strtolower(trim((string)($dbp['status'] ?? 'available'))),
-        ];
-        if (isset($rawIdx[$dbKey])) {
-            $allPetsRaw[$rawIdx[$dbKey]] = array_merge($allPetsRaw[$rawIdx[$dbKey]], $mergedEntry);
-        } else {
-            array_unshift($allPetsRaw, $mergedEntry);
-            $rawIdx[$dbKey] = 0;
-        }
-    }
-} catch (Throwable $e) {}
-
-$adoptedPetLookup = array_fill_keys(
-    array_map('strtolower', function_exists('db_get_adopted_pet_names') ? db_get_adopted_pet_names() : []),
-    true
-);
+// Build full pet lookup + adoptable pet catalog from the unified Browse/DB source of truth
+$allPetsRaw = function_exists('browse_get_merged_pets_catalog')
+    ? browse_get_merged_pets_catalog([
+        'include_drafts' => true,
+        'resolve_paths' => false,
+    ])
+    : ($morePets ?? []);
 
 $allPetsByName = [];
 $adoptableCatalog = [];
@@ -93,22 +79,27 @@ foreach ($allPetsRaw as $item) {
     $pName = trim((string)($item['name'] ?? ''));
     if ($pName === '') continue;
     $pKey = strtolower($pName);
+    if (isset($allPetsByName[$pKey])) continue;
+
     $pType = trim((string)($item['type'] ?? 'Dog'));
     $pBreed = trim((string)($item['breed'] ?? 'Mixed Breed'));
-    $pStatus = strtolower(trim((string)($item['status'] ?? 'available')));
-    $isAdopted = ($pStatus === 'adopted' || isset($adoptedPetLookup[$pKey]));
+    $pStatus = strtolower(trim((string)($item['status'] ?? 'available'))) ?: 'available';
+    $isAdopted = ($pStatus === 'adopted');
+    $isDraft = ($pStatus === 'draft');
 
     $normalized = [
         'name' => $pName,
         'type' => $pType,
         'intent' => $petIntentForType($pType),
         'breed' => $pBreed,
-        'location' => trim((string)($item['location'] ?? 'Manila')),
+        'location' => trim((string)($item['location'] ?? 'Quezon City, Metro Manila')),
         'img' => $resolvePetImgForForm($pName, (string)($item['img'] ?? ''), $pBreed, $pType),
+        'status' => $pStatus,
         'adopted' => $isAdopted,
+        'draft' => $isDraft,
     ];
     $allPetsByName[$pKey] = $normalized;
-    if (!$isAdopted) {
+    if (!$isAdopted && !$isDraft) {
         $adoptableCatalog[] = $normalized;
     }
 }
@@ -158,7 +149,8 @@ $isCleanStartAppVisit = (
 if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']) || $isCleanStartAppVisit)) {
     $petParam = trim((string)($_GET['pet'] ?? ''));
     $matchedPetObj = ($petParam !== '') ? ($allPetsByName[strtolower($petParam)] ?? null) : null;
-    $resolvedPetName = $matchedPetObj ? $matchedPetObj['name'] : $petParam;
+    $isAdoptableMatch = ($matchedPetObj !== null && empty($matchedPetObj['adopted']) && empty($matchedPetObj['draft']));
+    $resolvedPetName = $isAdoptableMatch ? $matchedPetObj['name'] : '';
     $resolvedIntent = $matchedPetObj ? $matchedPetObj['intent'] : '';
 
     if ($resolvedPetName !== '') {
@@ -245,6 +237,7 @@ $sections = [
           ['other', 'Other Income Source'],
         ]
       ],
+      ['income_source_other', 'Specify Source of Income / Job', 'text', null, 'Type the Source of income here...', true],
       [
         'income',
         'Monthly Income / Allowance Range',
@@ -704,6 +697,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
       }
     }
+    if ($page >= 2 && $page <= 10 && isset($sections[$page - 2])) {
+      $stepFieldKeys = array_column($sections[$page - 2]['fields'], 0);
+      if (in_array('income_source', $stepFieldKeys, true)) {
+        $incSrcAns = $_SESSION['adoptly']['answers']['income_source'] ?? [];
+        $otherSelected = is_array($incSrcAns)
+          ? in_array('other', $incSrcAns, true)
+          : ($incSrcAns === 'other');
+        if (!$otherSelected) {
+          $_SESSION['adoptly']['answers']['income_source_other'] = '';
+        }
+      }
+    }
     // Process uploaded files and save to disk
     $uploadDir = __DIR__ . '/uploads/application-photos';
     if (!is_dir($uploadDir)) {
@@ -802,11 +807,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           $appRef = $_SESSION['current_app_ref'];
 
           $householdParts = [];
-          if (!empty($ans['housing_type'])) $householdParts[] = 'Type: ' . $ans['housing_type'];
-          if (!empty($ans['ownership'])) $householdParts[] = 'Ownership: ' . $ans['ownership'];
-          if (!empty($ans['adults_count'])) $householdParts[] = $ans['adults_count'] . ' Adults';
-          if (!empty($ans['children_count'])) $householdParts[] = $ans['children_count'] . ' Children';
-          $householdInfo = !empty($householdParts) ? implode(' • ', $householdParts) : ($appAddress ?: 'Detached Residence');
+          $resType = trim((string)($ans['residence_type'] ?? ($ans['housing_type'] ?? '')));
+          $resOwn = trim((string)($ans['residence'] ?? ($ans['ownership'] ?? '')));
+          $hhMembers = trim((string)($ans['household_members'] ?? ($ans['household_count'] ?? '')));
+          $hhPeople = trim((string)($ans['household_people'] ?? ''));
+          if ($resType !== '') $householdParts[] = 'Type: ' . $resType;
+          if ($resOwn !== '') $householdParts[] = 'Ownership: ' . $resOwn;
+          if ($hhMembers !== '') $householdParts[] = $hhMembers . ' Household Members';
+          if ($hhPeople !== '') $householdParts[] = $hhPeople;
+          $householdInfo = !empty($householdParts) ? implode(' • ', $householdParts) : ($appAddress ?: 'Residential Home');
+
+          $shelterRaw = strtolower((string)($ans['shelter'] ?? ''));
+          $shelterLabel = 'Quezon City Shelter';
+          if ($shelterRaw === 'bacolod') {
+            $shelterLabel = 'Bacolod Sanctuary';
+          } elseif ($shelterRaw === 'bulacan') {
+            $shelterLabel = 'Bulacan Rescue Haven';
+          }
+
+          $careParts = array_values(array_filter([
+            (string)($ans['prior_experience'] ?? ''),
+            (string)($ans['care_experience'] ?? ''),
+          ]));
+          $careSummary = !empty($careParts) ? implode(' • ', $careParts) : 'Experienced pet guardian';
+
+          $reasonText = trim((string)($ans['reason'] ?? ($ans['adoption_reason'] ?? '')));
+          $interviewPrefs = trim(implode(' ', array_filter([
+            (string)($ans['date'] ?? ''),
+            (string)($ans['time'] ?? ''),
+            (string)($ans['platform'] ?? ''),
+          ])));
 
           db_save_or_update_application([
             'user_email' => $loggedInUser,
@@ -814,13 +844,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'applicant_name' => $appApplicant,
             'email' => $appEmail,
             'phone' => $appPhone,
-            'location' => $appAddress ?: 'Austin, TX',
+            'location' => $appAddress !== '' ? $appAddress : 'Quezon City, Metro Manila',
             'pet_name' => $appPet,
             'pet_type' => $resolvedPetType,
             'pet_breed' => $resolvedPetBreed,
             'pet_id' => '#' . strtoupper(substr($resolvedPetType, 0, 3)) . '-' . rand(1000, 9999),
             'pet_photo' => $appPhoto,
-            'shelter_location' => (strtolower((string)($ans['shelter'] ?? '')) === 'bacolod') ? 'Bacolod Sanctuary' : 'Bulacan Rescue Haven',
+            'shelter_location' => $shelterLabel,
             'tab_category' => 'review_applications',
             'stage' => 1,
             'status' => 'pending_review',
@@ -829,11 +859,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'sla_badge' => 'Just Now',
             'sla_type' => 'normal',
             'household_info' => $householdInfo,
-            'care_experience' => (string)($ans['prior_experience'] ?? 'Experienced pet guardian.'),
+            'care_experience' => $careSummary,
             'income_range' => (string)($ans['income'] ?? ''),
             'documents_status' => 'Pending Initial Review',
-            'interview_slot' => 'Not Scheduled',
-            'notes' => (string)($ans['adoption_reason'] ?? 'Submitted through Adoptly process form.'),
+            'interview_slot' => $interviewPrefs !== '' ? $interviewPrefs : 'Not Scheduled',
+            'notes' => $reasonText !== '' ? $reasonText : 'Submitted through Adoptly process form.',
             'form_data' => json_encode(array_merge($ans, [
               'uploaded_files' => $_SESSION['adoptly']['uploaded_files'] ?? [],
               'files_summary' => $_SESSION['adoptly']['files'] ?? []
@@ -1124,6 +1154,25 @@ if (!function_exists('labelFor')) {
       margin: 0;
       padding: 0;
       border: 0
+    }
+
+    .field[hidden] {
+      display: none !important;
+    }
+
+    .field-income_source_other:not([hidden]) {
+      animation: adoptlyFieldFadeIn .22s ease-out;
+    }
+
+    @keyframes adoptlyFieldFadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(-4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
     }
 
     .field>span,
@@ -1920,7 +1969,17 @@ if (!function_exists('labelFor')) {
     .faq a {
       color: #2e2a27;
       font-weight: 700;
-      text-underline-offset: 3px
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: pointer;
+      transition: color .18s ease
+    }
+
+    .process-undecided a:hover,
+    .process-undecided a:focus-visible,
+    .faq a:hover,
+    .faq a:focus-visible {
+      color: var(--coral)
     }
 
     .process aside {
@@ -2383,17 +2442,17 @@ if (!function_exists('labelFor')) {
               <p><strong>Step 2: Virtual interview</strong> with one of our adoption specialists.</p>
             </div>
             <div class="process-row">
-              <p><strong>Step 3: Once approved</strong>, visit our shelter, settle the adoption fee of Php 1,000 per
+              <p><strong>Step 3: Once approved</strong>, visit our shelter, settle the adoption fee of ₱1,000 per
                 rescue, and welcome love home through your chosen rescue.</p>
             </div>
             <aside><strong>Important reminders:</strong>
               <p>Our shelters are located in Bulacan and Bacolod. Adopters must be willing to travel to meet and pick up
                 their chosen rescue.</p>
               <p>In some cases, adopters may also pick up their rescue during scheduled adoption events.</p>
-              <p>The Php 1,000 adoption fee supports rehabilitation and shelter upkeep while ensuring adopters are ready
+              <p>The ₱1,000 adoption fee supports rehabilitation and shelter upkeep while ensuring adopters are ready
                 to meet their new family member’s lifelong needs.</p>
             </aside>
-            <p class="faq">For more details, please check our <a href="#faqs">FAQs</a>.</p>
+            <p class="faq">For more details, please check our <a href="Html/Adoption_process.html#faq">FAQs</a>.</p>
           </div>
           <form method="post" class="actions"><input type="hidden" name="page" value="1"><button class="secondary"
               name="action" value="back" formnovalidate>Back</button><button class="primary" name="action"
@@ -2464,17 +2523,12 @@ if (!function_exists('labelFor')) {
                   return $selectedIntent === '' || $p['intent'] === $selectedIntent;
                 }));
                 $selectedPetObj = ($selectedPetVal !== '') ? ($allPetsByName[strtolower($selectedPetVal)] ?? null) : null;
-                if ($selectedPetObj !== null && ($selectedIntent === '' || $selectedPetObj['intent'] === $selectedIntent)) {
-                  $foundInFiltered = false;
-                  foreach ($filteredPets as $fp) {
-                    if (strcasecmp($fp['name'], $selectedPetObj['name']) === 0) {
-                      $foundInFiltered = true;
-                      break;
-                    }
-                  }
-                  if (!$foundInFiltered) {
-                    array_unshift($filteredPets, $selectedPetObj);
-                  }
+                if ($selectedPetObj === null || !empty($selectedPetObj['adopted']) || !empty($selectedPetObj['draft'])) {
+                  $selectedPetObj = null;
+                  $selectedPetVal = '';
+                } elseif ($selectedIntent !== '' && $selectedPetObj['intent'] !== $selectedIntent) {
+                  $selectedPetObj = null;
+                  $selectedPetVal = '';
                 }
                 $intentNoun = match ($selectedIntent) {
                   'dog' => 'dog',
@@ -2550,9 +2604,12 @@ if (!function_exists('labelFor')) {
                   </div>
                   <small class="pet-picker-error" id="petPickerError" hidden>Please select the pet you want to adopt.</small>
                 </div>
-              <?php else: ?>
-                <label class="field field-<?= e($key) ?>"><span><?= e($label) ?>
-                    <?php if (!$optional): ?><em>*</em><?php endif; ?></span>
+              <?php else:
+                $isOtherIncomeField = ($key === 'income_source_other');
+                $isOtherIncomeActive = $isOtherIncomeField && selected('income_source', 'other');
+              ?>
+                <label class="field field-<?= e($key) ?>"<?= ($isOtherIncomeField && !$isOtherIncomeActive) ? ' hidden' : '' ?>><span><?= e($label) ?>
+                    <?php if (!$optional || $isOtherIncomeField): ?><em>*</em><?php endif; ?></span>
                   <?php if ($type === 'select'): ?><select name="<?= e($key) ?>" <?= !$optional ? 'required' : '' ?>>
                       <option value="" disabled <?= answer($key) === '' ? 'selected' : '' ?>>Select an option</option>
                       <?php foreach ($options as $option): ?>
@@ -2564,7 +2621,7 @@ if (!function_exists('labelFor')) {
                   <?php elseif ($type === 'file'): ?><input type="file" name="<?= ($key === 'home_photos') ? 'home_photos[]' : e($key) ?>" accept="image/*,.pdf"
                       <?= $key === 'home_photos' ? 'multiple' : '' ?> <?= empty($files[$key]) ? 'required' : '' ?>><?php if (!empty($files[$key])): ?><small>Uploaded: <?= e(is_array($files[$key]) ? implode(', ', $files[$key]) : $files[$key]) ?></small><?php endif; ?>
                   <?php else: ?><input type="<?= e($type) ?>" name="<?= e($key) ?>" value="<?= e(answer($key)) ?>"
-                      placeholder="<?= e($placeholder) ?>" <?= !$optional ? 'required' : '' ?>><?php endif; ?>
+                      placeholder="<?= e($placeholder) ?>" <?= ($isOtherIncomeField ? ($isOtherIncomeActive ? 'required' : 'disabled') : (!$optional ? 'required' : '')) ?>><?php endif; ?>
                 </label>
               <?php endif; ?>
             <?php endforeach; ?>
@@ -2754,6 +2811,31 @@ if (!function_exists('labelFor')) {
           }
         });
       });
+
+      var incomeSourceFieldset = document.querySelector('fieldset.field-income_source');
+      var otherIncomeField = document.querySelector('.field-income_source_other');
+      var otherIncomeInput = otherIncomeField ? otherIncomeField.querySelector('input[name="income_source_other"]') : null;
+
+      function syncOtherIncomeField(shouldFocus) {
+        if (!incomeSourceFieldset || !otherIncomeField || !otherIncomeInput) return;
+        var otherCb = incomeSourceFieldset.querySelector('input[type="checkbox"][value="other"]');
+        var show = Boolean(otherCb && otherCb.checked);
+        otherIncomeField.hidden = !show;
+        otherIncomeInput.disabled = !show;
+        otherIncomeInput.required = show;
+        if (show && shouldFocus) {
+          setTimeout(function () { otherIncomeInput.focus(); }, 20);
+        }
+      }
+
+      if (incomeSourceFieldset && otherIncomeField && otherIncomeInput) {
+        syncOtherIncomeField(false);
+        incomeSourceFieldset.addEventListener('change', function (e) {
+          if (e.target && e.target.matches('input[type="checkbox"]')) {
+            syncOtherIncomeField(e.target.value === 'other' && e.target.checked);
+          }
+        });
+      }
 
       document.querySelectorAll('fieldset.field:not([data-exclusive]) .options').forEach(function (group) {
         group.addEventListener('change', function (e) {

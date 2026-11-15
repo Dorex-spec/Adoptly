@@ -15,7 +15,6 @@
 
   <!-- Google Fonts & External CSS -->
   <link rel="stylesheet" href="../Css/index.css">
-  <link rel="stylesheet" href="../php/index.php">
   <link href="https://fonts.googleapis.com" rel="preconnect">
   <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&amp;display=swap"
@@ -121,7 +120,7 @@
               id="heroPetLocation"
               name="location"
               class="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-lg py-2.5 px-3 text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-brand"
-              placeholder="Enter City, State or Zip" type="text">
+              placeholder="Enter City or Province (e.g. Quezon City)" type="text">
           </div>
 
           <!-- Search Submit Button -->
@@ -270,7 +269,7 @@
       </h2>
 
       <!-- Adoptable Pet Cards Grid -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div id="adoptablePetsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
 
         <!-- Pet Card 1: Bobs (Rabbit) -->
         <article data-species="rabbit"
@@ -386,7 +385,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Cinna</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Warrensburg, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Cebu City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Holland Lop / Lop Mix</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Adult</span> <span>♀ Female</span></p>
               </div>
@@ -482,7 +481,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Ducky</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Austin, TX</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Quezon City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Green-cheeked Conure</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♂ Male</span></p>
               </div>
@@ -546,7 +545,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Peanut</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Austin, TX</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Quezon City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Syrian Hamster</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♂ Male</span></p>
               </div>
@@ -578,7 +577,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Mochi</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Sedalia, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Manila, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Winter White Dwarf Hamster</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Baby</span> <span>♀ Female</span></p>
               </div>
@@ -610,7 +609,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Biscuit</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Green Ridge, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Makati, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Campbell's Dwarf Hamster</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Adult</span> <span>♂ Male</span></p>
               </div>
@@ -642,7 +641,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Hazel</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Warrensburg, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Cebu City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Roborovski Dwarf Hamster</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Young</span> <span>♀ Female</span></p>
               </div>
@@ -770,7 +769,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Snow</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Sedalia, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Manila, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Siamese Mix</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Kitten</span> <span>♀ Female</span></p>
               </div>
@@ -898,7 +897,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Ellie</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Austin, TX</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Quezon City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Aspin (Asong Pinoy)</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Puppy</span> <span>♂ Male</span></p>
               </div>
@@ -930,7 +929,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Coco</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Warrensburg, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Cebu City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Beagle / Beagle Mix</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 Puppy</span> <span>♀ Female</span></p>
               </div>
@@ -962,7 +961,7 @@
             <div>
               <h3 class="text-lg font-bold text-gray-900 mb-2">Ginger</h3>
               <div class="space-y-1.5 text-xs">
-                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Warrensburg, MO</p>
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> Cebu City, PH</p>
                 <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> Chihuahua / Chihuahua Mix</p>
                 <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 (3-8 years)</span> <span>♀ Female</span></p>
               </div>
@@ -1228,18 +1227,83 @@
   <div id="footer-placeholder"></div>
   <!-- END: MainFooter -->
   <script src="../Js/lazy-load.js"></script>
+  <script src="../Js/favorites.js"></script>
   <script src="../Js/Components.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       const categoryBtns = document.querySelectorAll('.pet-category-btn');
-      const petCards = document.querySelectorAll('.adoptable-pet-card');
+      const petsGridContainer = document.getElementById('adoptablePetsGrid') || document.querySelector('.adoptable-pet-card')?.parentElement;
 
       // Tailwind classes for active and inactive states
       const activeClasses = ['bg-brand', 'border-brand', 'text-white', 'shadow-md', 'hover:bg-brand-hover'];
       const inactiveClasses = ['bg-white', 'border-gray-200', 'text-brand', 'hover:shadow-md'];
 
+      function escapeHtml(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function normalizeHomeSpecies(type) {
+        const t = String(type || '').toLowerCase().trim();
+        if (t === 'dogs' || t === 'dog') return 'dog';
+        if (t === 'cats' || t === 'cat') return 'cat';
+        if (t === 'rabbits' || t === 'rabbit') return 'rabbit';
+        if (t === 'birds' || t === 'bird') return 'bird';
+        if (t === 'hamsters' || t === 'hamster') return 'hamster';
+        return t || 'other';
+      }
+
+      function resolveHomePetImg(rawImg) {
+        const s = String(rawImg || '').trim();
+        if (!s) return '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+        if (s.startsWith('../') || s.startsWith('http') || s.startsWith('data:')) return s;
+        if (s.startsWith('photos/') || s.startsWith('uploads/')) return '../' + s;
+        return '../photos/' + s.replace(/^\/+/, '');
+      }
+
+      function buildHomePetCard(pet) {
+        const species = normalizeHomeSpecies(pet.type);
+        const encName = encodeURIComponent(pet.name || '');
+        const imgSrc = resolveHomePetImg(pet.img);
+        const isFemale = String(pet.gender || '').toLowerCase() === 'female';
+        const genderIcon = isFemale ? '♀' : '♂';
+        const genderText = isFemale ? 'Female' : 'Male';
+        const article = document.createElement('article');
+        article.setAttribute('data-species', species);
+        article.className = 'adoptable-pet-card hidden bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex-col';
+        article.innerHTML = `
+          <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(pet.name)} - ${escapeHtml(pet.breed)}" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
+            <button type="button" aria-label="Favorite" class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
+              <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between text-xs text-gray-600 space-y-2">
+            <div>
+              <h3 class="text-lg font-bold text-gray-900 mb-2">${escapeHtml(pet.name)}</h3>
+              <div class="space-y-1.5 text-xs">
+                <p class="flex items-center gap-1.5"><span class="text-red-500">📍</span> ${escapeHtml(pet.location || 'Quezon City, PH')}</p>
+                <p class="flex items-center gap-1.5"><span class="text-gray-500">🐾</span> ${escapeHtml(pet.breed || 'Mixed Breed')}</p>
+                <p class="flex items-center gap-2 text-[11px] text-gray-500 font-medium"><span>🎂 ${escapeHtml(pet.age || 'Adult')}</span> <span>${genderIcon} ${genderText}</span></p>
+              </div>
+            </div>
+            <div class="pt-3 flex items-center gap-2">
+              <a href="../Pet_details.php?pet=${encName}" class="flex-1 py-2 bg-brand text-white font-semibold rounded-lg text-xs hover:bg-brand-hover transition text-center inline-block">Adopt Me</a>
+              <a href="../Pet_details.php?pet=${encName}" class="px-2.5 py-2 border border-brand text-brand font-semibold rounded-lg text-xs hover:bg-brand-light transition text-center inline-block">More About Me</a>
+            </div>
+          </div>
+        `;
+        return article;
+      }
+
       function applyFilter(filterValue) {
-        petCards.forEach(card => {
+        document.querySelectorAll('.adoptable-pet-card').forEach(card => {
           if (card.dataset.adopted === 'true') {
             card.classList.remove('flex');
             card.classList.add('hidden');
@@ -1251,18 +1315,16 @@
           if (filterValue === 'all') {
             shouldShow = true;
           } else if (filterValue === 'other') {
-            // "Other pets" filters and shows rabbits and birds
+            // "Other pets" filters and shows rabbits, birds, hamsters, and other exotics
             shouldShow = (species === 'rabbit' || species === 'bird' || species === 'hamster' || species === 'other');
           } else {
             shouldShow = (species === filterValue);
           }
 
           if (shouldShow) {
-            // Show card: remove hidden, restore flex layout
             card.classList.remove('hidden');
             card.classList.add('flex');
           } else {
-            // Hide card: remove flex to allow hidden to work properly
             card.classList.remove('flex');
             card.classList.add('hidden');
           }
@@ -1271,17 +1333,14 @@
 
       categoryBtns.forEach(btn => {
         btn.addEventListener('click', () => {
-          // 1. Reset all category buttons to inactive state
           categoryBtns.forEach(c => {
             c.classList.remove(...activeClasses);
             c.classList.add(...inactiveClasses);
           });
 
-          // 2. Set the clicked button to active state
           btn.classList.remove(...inactiveClasses);
           btn.classList.add(...activeClasses);
 
-          // 3. Filter the pet cards
           const filterValue = btn.getAttribute('data-filter');
           applyFilter(filterValue);
         });
@@ -1290,25 +1349,53 @@
       // Default filter is 'other' (showing rabbits and birds)
       applyFilter('other');
 
-      // Do not add or display pets adopted by verified users in the browsing section
-      fetch('../php/Browse_page.php?action=get_adopted_pets')
+      // Synchronize home grid live with published pets, admin updates, drafts, and adoptions
+      fetch('../php/Browse_page.php?action=get_pets&_=' + Date.now(), { cache: 'no-store' })
         .then(res => res.json())
         .then(data => {
-          if (data && Array.isArray(data.adopted)) {
-            const adoptedSet = new Set(data.adopted.map(n => n.toLowerCase().trim()));
-            document.querySelectorAll('.adoptable-pet-card').forEach(card => {
-              const name = (card.querySelector('h3')?.textContent || '').toLowerCase().trim();
-              if (adoptedSet.has(name)) {
-                card.dataset.adopted = 'true';
-                card.classList.remove('flex');
-                card.classList.add('hidden');
-                card.remove();
+          if (!data || !Array.isArray(data.pets) || !petsGridContainer) return;
+          const byName = new Map();
+          data.pets.forEach(p => {
+            if (p && p.name) byName.set(String(p.name).toLowerCase().trim(), p);
+          });
+
+          const existingCardsByName = new Map();
+          document.querySelectorAll('.adoptable-pet-card').forEach(card => {
+            const nameKey = (card.querySelector('h3')?.textContent || '').toLowerCase().trim();
+            const livePet = byName.get(nameKey);
+            const liveStatus = (livePet?.status || '').toLowerCase();
+            if (!livePet || liveStatus === 'adopted' || liveStatus === 'draft') {
+              card.dataset.adopted = 'true';
+              card.classList.remove('flex');
+              card.classList.add('hidden');
+              card.remove();
+            } else {
+              existingCardsByName.set(nameKey, card);
+              if (livePet.from_db) {
+                card.setAttribute('data-species', normalizeHomeSpecies(livePet.type));
+                const imgEl = card.querySelector('img');
+                if (imgEl && livePet.img) imgEl.src = resolveHomePetImg(livePet.img);
               }
-            });
-            const activeBtn = document.querySelector('.pet-category-btn.bg-brand') || document.querySelector('.pet-category-btn[data-filter="other"]');
-            if (activeBtn) {
-              applyFilter(activeBtn.getAttribute('data-filter'));
             }
+          });
+
+          // Prepend newly published admin-created pets so they appear right away in their species tab
+          const dbNewPets = data.pets.filter(p => {
+            if (!p || !p.name || !p.db_added) return false;
+            const st = (p.status || '').toLowerCase();
+            if (st === 'adopted' || st === 'draft') return false;
+            return !existingCardsByName.has(String(p.name).toLowerCase().trim());
+          });
+          for (let i = dbNewPets.length - 1; i >= 0; i--) {
+            petsGridContainer.prepend(buildHomePetCard(dbNewPets[i]));
+          }
+
+          const activeBtn = document.querySelector('.pet-category-btn.bg-brand') || document.querySelector('.pet-category-btn[data-filter="other"]');
+          if (activeBtn) {
+            applyFilter(activeBtn.getAttribute('data-filter'));
+          }
+          if (typeof window.syncHomeFavoriteHearts === 'function') {
+            window.syncHomeFavoriteHearts();
           }
         })
         .catch(() => {});
@@ -1431,6 +1518,53 @@
           const qs = params.toString();
           window.location.href = qs ? `Browse_page.html?${qs}` : 'Browse_page.html';
         });
+      }
+      // Wire home page Favorite heart buttons with shared AdoptlyFavorites store
+      function cardPetSnapshot(card) {
+        var name = (card.querySelector('h3') ? card.querySelector('h3').textContent : '').trim();
+        var speciesRaw = (card.getAttribute('data-species') || '').trim();
+        var type = speciesRaw ? speciesRaw.charAt(0).toUpperCase() + speciesRaw.slice(1) : 'Pet';
+        var imgEl = card.querySelector('img');
+        var img = imgEl ? (imgEl.getAttribute('src') || '') : '';
+        var rows = card.querySelectorAll('p.flex');
+        var location = rows[0] ? rows[0].textContent.replace('📍', '').trim() : '';
+        var breed = rows[1] ? rows[1].textContent.replace('🐾', '').trim() : '';
+        var metaSpans = rows[2] ? rows[2].querySelectorAll('span') : [];
+        var age = metaSpans[0] ? metaSpans[0].textContent.replace('🎂', '').trim() : '';
+        var genderRaw = metaSpans[1] ? metaSpans[1].textContent.trim() : '';
+        var gender = genderRaw.indexOf('Female') !== -1 || genderRaw.indexOf('♀') !== -1 ? 'Female' : (genderRaw ? 'Male' : '');
+        return { name: name, type: type, img: img, location: location, breed: breed, age: age, gender: gender, status: 'available' };
+      }
+
+      function syncHomeFavoriteHearts() {
+        if (!window.AdoptlyFavorites) return;
+        document.querySelectorAll('.adoptable-pet-card').forEach(function (card) {
+          var btn = card.querySelector('button[aria-label="Favorite"]');
+          var name = (card.querySelector('h3') ? card.querySelector('h3').textContent : '').trim();
+          var svg = btn ? btn.querySelector('svg') : null;
+          if (!btn || !svg || !name) return;
+          var isFav = window.AdoptlyFavorites.has(name);
+          svg.classList.toggle('fill-current', isFav);
+          svg.classList.toggle('fill-none', !isFav);
+          btn.setAttribute('aria-pressed', String(isFav));
+          btn.title = isFav ? 'Remove from favorites' : 'Add to favorites';
+        });
+      }
+      window.syncHomeFavoriteHearts = syncHomeFavoriteHearts;
+
+      document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.adoptable-pet-card button[aria-label="Favorite"]') : null;
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var card = btn.closest('.adoptable-pet-card');
+        if (!card || !window.AdoptlyFavorites) return;
+        window.AdoptlyFavorites.toggle(cardPetSnapshot(card));
+        syncHomeFavoriteHearts();
+      });
+      syncHomeFavoriteHearts();
+      if (window.AdoptlyFavorites) {
+        window.AdoptlyFavorites.onChange(syncHomeFavoriteHearts);
       }
     });
   </script>

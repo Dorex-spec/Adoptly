@@ -1,6 +1,40 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+$pdoDash = db_get_connection();
+$dashAdminProfile = get_logged_in_admin_profile();
+$dashApps = $pdoDash->query("SELECT * FROM adoption_applications ORDER BY id DESC")->fetchAll();
+$dashPetsTotal = (int)$pdoDash->query("SELECT COUNT(*) FROM pet_listings")->fetchColumn();
+$dashTotalTasks = count($dashApps);
+$dashPendingCount = 0;
+$dashInterviewApps = [];
+foreach ($dashApps as $da) {
+    if (in_array((string)($da['status'] ?? ''), ['new', 'verify_docs', 'interview_scheduled'], true)) {
+        $dashPendingCount++;
+    }
+    if (($da['tab_category'] ?? '') === 'schedule_interviews') {
+        $dashInterviewApps[] = $da;
+    }
+}
+$dashTaskFilter = trim((string)($_GET['task'] ?? 'all'));
+$dashStatusFilter = trim((string)($_GET['status'] ?? 'all'));
+$dashFilteredApps = array_values(array_filter($dashApps, static function (array $row) use ($dashTaskFilter, $dashStatusFilter): bool {
+    if ($dashTaskFilter !== 'all' && ($row['tab_category'] ?? '') !== $dashTaskFilter) {
+        return false;
+    }
+    if ($dashStatusFilter !== 'all' && ($row['status'] ?? '') !== $dashStatusFilter) {
+        return false;
+    }
+    return true;
+}));
+$dashPage = max(1, (int)($_GET['page'] ?? 1));
+$dashPerPage = 5;
+$dashFilteredTotal = count($dashFilteredApps);
+$dashTotalPages = max(1, (int)ceil($dashFilteredTotal / $dashPerPage));
+$dashPage = min($dashPage, $dashTotalPages);
+$dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $dashPerPage);
 ?>
 <!DOCTYPE html>
 
@@ -123,28 +157,28 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 <div>
 <div class="flex items-center gap-3">
-<h1 class="text-2xl font-bold tracking-tight text-slate-900">Welcome back, Admin</h1>
+<h1 class="text-2xl font-bold tracking-tight text-slate-900">Welcome back, <?= htmlspecialchars($dashAdminProfile['name']) ?></h1>
 <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200/60 font-mono text-slate-700 text-[11px]">
 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               LIVE PORTAL
             </span>
 </div>
 <p class="text-xs text-slate-500 mt-1">
-            Here is what requires your attention across shelters and adopter queues today. • <span class="text-slate-600 font-medium">Last updated 2 mins ago</span>
+            Here is what requires your attention across Philippine shelters and adopter queues today. • <span class="text-slate-600 font-medium"><?= $dashPendingCount ?> active queues • <?= $dashPetsTotal ?> live pets</span>
 </p>
 </div>
 <!-- Action Bar: Date selector, Refresh button, + Add New Pet -->
 <div class="flex items-center gap-2.5">
 <div class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold shadow-sm cursor-pointer hover:bg-slate-50 transition-colors">
 <span class="material-symbols-outlined text-slate-500 text-[16px]">calendar_today</span>
-<span>Today: Oct 24, 2026</span>
+<span>Today: <?= date('M d, Y') ?></span>
 <span class="material-symbols-outlined text-slate-400 text-[16px]">arrow_drop_down</span>
 </div>
 <button onclick="window.location.reload()" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" title="Refresh data" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">refresh</span>
 <span>Refresh</span>
 </button>
-<button class="px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-600 transition-all flex items-center gap-1.5 shadow-sm" type="button" onclick="window.location.href='ADD_PET_LISTING.php'">
+<button class="px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-600 transition-all flex items-center gap-1.5 shadow-sm" type="button" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=new'">
 <span class="material-symbols-outlined text-white text-[18px]">add</span>
 <span>+ Add New Pet</span>
 </button>
@@ -161,7 +195,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <p class="text-xs text-slate-500 mt-0.5">High-priority operational queue items across intake, licensing, and screening</p>
 </div>
 <a class="text-xs font-semibold text-brand hover:underline flex items-center gap-1 self-start sm:self-center" href="ADOPTION_REVIEW_V1.php">
-<span>View All 24 Tasks</span>
+<span>View All <?= $dashTotalTasks ?> Tasks</span>
 <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
 </a>
 </div>
@@ -173,17 +207,22 @@ require_once __DIR__ . '/admin_helpers.php';
 <input name="search" class="w-full h-9 pl-9 pr-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search tasks, applicants, pet IDs..." type="text"/>
 </form>
 <!-- Task filter dropdown -->
-<div class="flex items-center gap-1 px-3 h-9 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer hover:bg-slate-50 transition-colors">
-<span class="text-slate-400">Task:</span>
-<span class="font-medium">All Types</span>
-<span class="material-symbols-outlined text-slate-400 text-[16px]">arrow_drop_down</span>
-</div>
-<!-- Status filter dropdown -->
-<div class="flex items-center gap-1 px-3 h-9 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer hover:bg-slate-50 transition-colors">
-<span class="text-slate-400">Status:</span>
-<span class="font-medium">All Active</span>
-<span class="material-symbols-outlined text-slate-400 text-[16px]">arrow_drop_down</span>
-</div>
+<form method="GET" class="flex items-center gap-2">
+<select name="task" onchange="this.form.submit()" class="h-9 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium text-xs outline-none cursor-pointer">
+<option value="all" <?= $dashTaskFilter === 'all' ? 'selected' : '' ?>>Task: All Types</option>
+<option value="review_applications" <?= $dashTaskFilter === 'review_applications' ? 'selected' : '' ?>>Task: New Review</option>
+<option value="verify_documents" <?= $dashTaskFilter === 'verify_documents' ? 'selected' : '' ?>>Task: Doc Verification</option>
+<option value="schedule_interviews" <?= $dashTaskFilter === 'schedule_interviews' ? 'selected' : '' ?>>Task: Meet &amp; Greet</option>
+<option value="record_adoptions" <?= $dashTaskFilter === 'record_adoptions' ? 'selected' : '' ?>>Task: Finalized Record</option>
+</select>
+<select name="status" onchange="this.form.submit()" class="h-9 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium text-xs outline-none cursor-pointer">
+<option value="all" <?= $dashStatusFilter === 'all' ? 'selected' : '' ?>>Status: All Active</option>
+<option value="new" <?= $dashStatusFilter === 'new' ? 'selected' : '' ?>>Status: New / Pending</option>
+<option value="verify_docs" <?= $dashStatusFilter === 'verify_docs' ? 'selected' : '' ?>>Status: Docs in Review</option>
+<option value="interview_scheduled" <?= $dashStatusFilter === 'interview_scheduled' ? 'selected' : '' ?>>Status: Interview Scheduled</option>
+<option value="approved" <?= $dashStatusFilter === 'approved' ? 'selected' : '' ?>>Status: Approved</option>
+</select>
+</form>
 </div>
 <!-- Data Table styled identically to SCREEN_3 -->
 <div class="overflow-x-auto">
@@ -197,239 +236,125 @@ require_once __DIR__ . '/admin_helpers.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-slate-100 text-slate-700">
-<!-- Row 1: Marcus Vance -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='ADOPTION_REVIEW_V1.php'">
+<?php if (empty($dashPageRows)): ?>
+<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">No applications match the current filter.</td></tr>
+<?php else: foreach ($dashPageRows as $row):
+    $appName = trim((string)($row['applicant_name'] ?? 'Applicant'));
+    $nameParts = preg_split('/\s+/', preg_replace('/[^A-Za-z\s]/', '', $appName)) ?: ['A', 'P'];
+    $initials = strtoupper(substr($nameParts[0] ?? 'A', 0, 1) . substr($nameParts[1] ?? ($nameParts[0] ?? 'P'), 0, 1));
+    $petName = trim((string)($row['pet_name'] ?? 'Bella'));
+    $petId = trim((string)($row['pet_id'] ?? '#A8492'));
+    $petImg = get_admin_pet_image($petName);
+    $tabCat = (string)($row['tab_category'] ?? 'review_applications');
+    $st = (string)($row['status'] ?? 'new');
+    $stLabel = (string)($row['status_label'] ?? 'Pending Review');
+    $targetHref = $tabCat === 'schedule_interviews' ? 'Meet_and_Greet_V1_.php' : ('ADOPTION_REVIEW_V1.php?tab=' . urlencode($tabCat) . '&search=' . urlencode((string)($row['reference_id'] ?? $appName)));
+    if ($st === 'approved') {
+        $badgeCls = 'bg-emerald-50 text-emerald-700 border-emerald-200'; $dotCls = 'bg-emerald-500';
+    } elseif ($st === 'rejected') {
+        $badgeCls = 'bg-rose-50 text-rose-700 border-rose-200'; $dotCls = 'bg-rose-500';
+    } elseif ($st === 'interview_scheduled') {
+        $badgeCls = 'bg-blue-50 text-blue-700 border-blue-200'; $dotCls = 'bg-blue-500';
+    } elseif ($st === 'verify_docs') {
+        $badgeCls = 'bg-purple-50 text-purple-700 border-purple-200'; $dotCls = 'bg-purple-500';
+    } else {
+        $badgeCls = 'bg-amber-50 text-amber-700 border-amber-200'; $dotCls = 'bg-amber-500';
+    }
+    $taskTitle = $tabCat === 'verify_documents' ? 'Document Verification' : ($tabCat === 'schedule_interviews' ? 'Meet & Greet Evaluation' : ($tabCat === 'record_adoptions' ? 'Placement Record' : 'Adoption Application'));
+    $taskSub = db_normalize_ph_location((string)($row['location'] ?? 'Quezon City, Metro Manila')) . ' • ' . ($row['reference_id'] ?? '#APP');
+    $submittedAt = !empty($row['created_at']) ? date('M d, Y', strtotime((string)$row['created_at'])) : date('M d, Y');
+?>
+<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='<?= htmlspecialchars($targetHref, ENT_QUOTES, 'UTF-8') ?>'">
 <td class="px-4 py-3.5 align-middle">
 <div class="flex items-center gap-3">
 <div class="w-9 h-9 rounded-full bg-slate-100 text-slate-700 font-mono font-bold text-xs flex items-center justify-center border border-slate-200 flex-shrink-0">
-                        MV
-                      </div>
+<?= htmlspecialchars($initials) ?>
+</div>
 <div class="flex flex-col">
-<span class="font-bold text-slate-900 text-[13px]">Marcus Vance</span>
+<span class="font-bold text-slate-900 text-[13px]"><?= htmlspecialchars($appName) ?></span>
 <span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
-  <img src="<?= get_admin_pet_image('Bella') ?>" alt="Bella" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
-  Target: <span class="font-medium text-slate-600">Bella (Cat #A8921)</span>
+<img src="<?= htmlspecialchars($petImg) ?>" alt="<?= htmlspecialchars($petName) ?>" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+Target: <span class="font-medium text-slate-600"><?= htmlspecialchars($petName) ?> (<?= htmlspecialchars($petId) ?>)</span>
 </span>
 </div>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
 <div class="flex flex-col">
-<span class="font-medium text-slate-900">Adoption Application</span>
-<span class="text-slate-400 text-[11px]">Primary Questionnaire</span>
+<span class="font-medium text-slate-900"><?= htmlspecialchars($taskTitle) ?></span>
+<span class="text-slate-400 text-[11px]"><?= htmlspecialchars($taskSub) ?></span>
 </div>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<span class="font-mono text-[11px] font-medium text-slate-900">Today, 09:15 AM</span>
+<span class="font-mono text-[11px] font-medium text-slate-900"><?= htmlspecialchars($submittedAt) ?></span>
 </td>
 <td class="px-3 py-3.5 align-middle">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium text-[11px]">
-<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                      Pending Review
-                    </span>
-</td>
-</tr>
-<!-- Row 2: Oakridge Animal Rescue -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'">
-<td class="px-4 py-3.5 align-middle">
-<div class="flex items-center gap-3">
-<div class="w-9 h-9 rounded-full bg-brand-50 text-brand font-mono font-bold text-xs flex items-center justify-center border border-brand-200 flex-shrink-0">
-                        OA
-                      </div>
-<div class="flex flex-col">
-<span class="font-bold text-slate-900 text-[13px]">Oakridge Animal Rescue</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1 mt-0.5">
-                          Partner • Dallas, TX
-                        </span>
-</div>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-medium text-slate-900">Shelter Partnership</span>
-<span class="text-slate-400 text-[11px]">501(c)(3) State License</span>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="font-mono text-[11px] font-medium text-slate-900">Yesterday, 4:40 PM</span>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium text-[11px]">
-<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                      Action Required
-                    </span>
-</td>
-</tr>
-<!-- Row 3: Elena Rostova -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='Meet_and_Greet_V1_.php'">
-<td class="px-4 py-3.5 align-middle">
-<div class="flex items-center gap-3">
-<div class="w-9 h-9 rounded-full bg-blue-50 text-blue-600 font-mono font-bold text-xs flex items-center justify-center border border-blue-200 flex-shrink-0">
-                        ER
-                      </div>
-<div class="flex flex-col">
-<span class="font-bold text-slate-900 text-[13px]">Elena Rostova</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1 mt-0.5">
-                          Target: <span class="font-medium text-slate-600">Beau (Dog #D402)</span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium text-[11px] <?= $badgeCls ?>">
+<span class="w-1.5 h-1.5 rounded-full <?= $dotCls ?>"></span>
+<?= htmlspecialchars($stLabel) ?>
 </span>
-</div>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-medium text-slate-900">Virtual Home Check</span>
-<span class="text-slate-400 text-[11px]">Assigned: Sarah K. (Coordinator)</span>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="font-mono text-[11px] font-medium text-slate-900">Oct 23, 2026</span>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">
-<span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                      Interview Scheduled
-                    </span>
 </td>
 </tr>
-<!-- Row 4: David & Clara Lin -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='ADOPTION_REVIEW_V1.php?tab=verify_documents'">
-<td class="px-4 py-3.5 align-middle">
-<div class="flex items-center gap-3">
-<div class="w-9 h-9 rounded-full bg-purple-50 text-purple-700 font-mono font-bold text-xs flex items-center justify-center border border-purple-200 flex-shrink-0">
-                        DL
-                      </div>
-<div class="flex flex-col">
-<span class="font-bold text-slate-900 text-[13px]">David &amp; Clara Lin</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
-  <img src="<?= get_admin_pet_image('Polly') ?>" alt="Polly" class="w-4 h-4 rounded-full object-cover inline-block" onerror="this.src='../photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg'"/>
-  Target: <span class="font-medium text-slate-600">Polly (Cat #A9011)</span>
-</span>
-</div>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-medium text-slate-900">Document Verification</span>
-<span class="text-slate-400 text-[11px]">Proof of Income &amp; Lease Approval</span>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="font-mono text-[11px] font-medium text-slate-900">Oct 22, 2026</span>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-medium text-[11px]">
-<span class="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
-                      Documents Uploaded
-                    </span>
-</td>
-</tr>
-<!-- Row 5: Silver Springs Shelter -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'">
-<td class="px-4 py-3.5 align-middle">
-<div class="flex items-center gap-3">
-<div class="w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 font-mono font-bold text-xs flex items-center justify-center border border-emerald-200 flex-shrink-0">
-                        SS
-                      </div>
-<div class="flex flex-col">
-<span class="font-bold text-slate-900 text-[13px]">Silver Springs Shelter</span>
-<span class="text-slate-400 text-[11px] flex items-center gap-1 mt-0.5">
-                          Partner • 12 Pets Batch Intake
-                        </span>
-</div>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<div class="flex flex-col">
-<span class="font-medium text-slate-900">Medical Clearance Sync</span>
-<span class="text-slate-400 text-[11px]">Rabies &amp; Microchip Registry</span>
-</div>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="font-mono text-[11px] font-medium text-slate-900">Oct 21, 2026</span>
-</td>
-<td class="px-3 py-3.5 align-middle">
-<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium text-[11px]">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                      Completed / Approved
-                    </span>
-</td>
-</tr>
+<?php endforeach; endif; ?>
 </tbody>
 </table>
 </div>
 <!-- Table Footer Pagination -->
 <div class="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 mt-auto">
-<span>Showing <strong class="text-slate-800">5</strong> of 24 urgent items</span>
+<span>Showing <strong class="text-slate-800"><?= count($dashPageRows) ?></strong> of <?= $dashFilteredTotal ?> operational items</span>
 <div class="flex items-center gap-3">
-<span class="font-mono">Page 1 of 5</span>
+<span class="font-mono">Page <?= $dashPage ?> of <?= $dashTotalPages ?></span>
 <div class="flex items-center gap-1">
-<button class="p-1.5 rounded bg-slate-100 text-slate-400 cursor-not-allowed" disabled="" type="button">
+<a href="?task=<?= urlencode($dashTaskFilter) ?>&status=<?= urlencode($dashStatusFilter) ?>&page=<?= max(1, $dashPage - 1) ?>" class="p-1.5 rounded <?= $dashPage <= 1 ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
 <span class="material-symbols-outlined text-[16px]">chevron_left</span>
-</button>
-<button class="p-1.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors shadow-sm" type="button">
+</a>
+<a href="?task=<?= urlencode($dashTaskFilter) ?>&status=<?= urlencode($dashStatusFilter) ?>&page=<?= min($dashTotalPages, $dashPage + 1) ?>" class="p-1.5 rounded <?= $dashPage >= $dashTotalPages ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
 <span class="material-symbols-outlined text-[16px]">chevron_right</span>
-</button>
+</a>
 </div>
 </div>
 </div>
 </div>
 <!-- RIGHT COLUMN: Tactical Action Widgets (Col 4) -->
 <div class="col-span-12 xl:col-span-4 flex flex-col gap-6">
-<!-- Card 1: Upcoming Interviews (3 Today) -->
+<!-- Card 1: Upcoming Interviews -->
 <div class="bg-white rounded-xl border border-slate-200/80 shadow-sm p-5 flex flex-col">
 <div class="flex items-center justify-between pb-3 border-b border-slate-100">
 <div class="flex items-center gap-2">
 <h3 class="text-sm font-bold text-slate-900">Upcoming Interviews</h3>
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 font-mono">3 Today</span>
+<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 font-mono"><?= count($dashInterviewApps) ?> Active</span>
 </div>
 <a class="text-xs font-semibold text-brand hover:underline" href="Meet_and_Greet_V1_.php">Calendar</a>
 </div>
 <div class="flex flex-col gap-3 mt-3.5">
-<!-- Item 1: Jordan Lee -->
+<?php if (empty($dashInterviewApps)): ?>
+<div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-500">
+No upcoming Meet &amp; Greet interviews queued right now. <a href="Meet_and_Greet_V1_.php" class="text-brand font-semibold hover:underline">Open Meet &amp; Greet Hub →</a>
+</div>
+<?php else: foreach (array_slice($dashInterviewApps, 0, 3) as $idx => $iv):
+    $ivSlot = str_ireplace(['CST', 'EST'], 'PHT', trim((string)($iv['interview_slot'] ?? 'Tomorrow, 2:30 PM PHT')));
+    $ivHostMeta = function_exists('db_resolve_verified_staff_meta')
+        ? db_resolve_verified_staff_meta((string)($iv['reviewer'] ?? ''))
+        : ['name' => 'Marco Reyes'];
+    $ivHost = $ivHostMeta['name'];
+?>
 <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col gap-2">
 <div class="flex items-center justify-between">
-<span class="px-2 py-0.5 rounded bg-brand text-white font-mono text-[10px] font-bold">2:30 PM (in 45m)</span>
+<span class="px-2 py-0.5 rounded <?= $idx === 0 ? 'bg-brand text-white' : 'bg-slate-200 text-slate-700' ?> font-mono text-[10px] font-bold"><?= htmlspecialchars($ivSlot) ?></span>
 <a class="text-brand font-semibold text-xs flex items-center gap-0.5 hover:underline" href="Meet_and_Greet_V1_.php">
-                    Join <span class="material-symbols-outlined text-[14px]">videocam</span>
+Join <span class="material-symbols-outlined text-[14px]">videocam</span>
 </a>
 </div>
 <div>
-<span class="font-bold text-slate-900 text-xs block">Jordan Lee</span>
-<span class="text-[11px] text-slate-500">Applicant for <span class="font-medium text-slate-700">Max (Labrador)</span></span>
+<span class="font-bold text-slate-900 text-xs block"><?= htmlspecialchars((string)($iv['applicant_name'] ?? 'Adopter')) ?></span>
+<span class="text-[11px] text-slate-500">Applicant for <span class="font-medium text-slate-700"><?= htmlspecialchars((string)($iv['pet_name'] ?? 'Pet')) ?> (<?= htmlspecialchars((string)($iv['pet_id'] ?? '#PET')) ?>)</span></span>
 </div>
 <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-200/60">
-<span>Host: Sarah K.</span>
-<span class="font-mono text-[10px]">ID: #IV-8821</span>
+<span>Host: <?= htmlspecialchars($ivHost) ?></span>
+<span class="font-mono text-[10px]"><?= htmlspecialchars((string)($iv['reference_id'] ?? '#APP')) ?></span>
 </div>
 </div>
-<!-- Item 2: Amara Chen -->
-<div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col gap-2">
-<div class="flex items-center justify-between">
-<span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">4:00 PM</span>
-<a class="text-slate-600 font-semibold text-xs flex items-center gap-0.5 hover:text-slate-900" href="ADOPTION_REVIEW_V1.php?tab=verify_documents">
-                    Prep <span class="material-symbols-outlined text-[14px]">description</span>
-</a>
-</div>
-<div>
-<span class="font-bold text-slate-900 text-xs block">Amara Chen</span>
-<span class="text-[11px] text-slate-500">Applicant for <span class="font-medium text-slate-700">Luna (Siamese)</span></span>
-</div>
-<div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-200/60">
-<span>Host: Marcus T.</span>
-<span class="font-mono text-[10px]">ID: #IV-8824</span>
-</div>
-</div>
-<!-- Item 3: Robert Evans -->
-<div class="p-3 rounded-lg bg-slate-50/60 border border-slate-200/60 flex flex-col gap-2">
-<div class="flex items-center justify-between">
-<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-mono text-[10px] font-semibold">Tomorrow, 10:00 AM</span>
-<span class="material-symbols-outlined text-[16px] text-slate-400">schedule</span>
-</div>
-<div>
-<span class="font-bold text-slate-800 text-xs block">Robert Evans</span>
-<span class="text-[11px] text-slate-500">Foster Assessment • <span class="text-amber-700 font-medium">Pending Docs</span></span>
-</div>
-</div>
+<?php endforeach; endif; ?>
 </div>
 </div>
 <!-- Card 2: System Health & Sync (ALL OK) -->

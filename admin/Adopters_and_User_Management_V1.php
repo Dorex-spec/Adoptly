@@ -1,6 +1,602 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+// Helper to enrich db_get_all_users_with_stats() rows with full profile_json inspection fields
+$buildUserDirectory = static function (): array {
+    $rawUsers = function_exists('db_get_all_users_with_stats') ? db_get_all_users_with_stats() : [];
+    $enriched = [];
+    foreach ($rawUsers as $u) {
+        $email = (string)($u['email'] ?? '');
+        $prof = function_exists('db_get_user_profile_data') ? db_get_user_profile_data($email) : [];
+        $audit = is_array($prof['admin_audit'] ?? null) ? $prof['admin_audit'] : [];
+        $household = is_array($prof['household_information'] ?? null) ? $prof['household_information'] : [];
+        $adoptInfo = is_array($prof['adoption_information'] ?? null) ? $prof['adoption_information'] : [];
+        $docs = is_array($prof['adoption_documents'] ?? null) ? $prof['adoption_documents'] : [];
+        $latestApp = is_array($u['latest_app'] ?? null) ? $u['latest_app'] : null;
+
+        // Assigned Role
+        $assignedRole = trim((string)($audit['assigned_role'] ?? ''));
+        if ($assignedRole === '') {
+            $expLevel = strtolower((string)($adoptInfo['experience_level'] ?? ''));
+            $assignedRole = ($expLevel === 'experienced' || count($u['apps'] ?? []) > 1)
+                ? 'Adopter - Experienced'
+                : 'Adopter - First Time';
+        }
+        $roleShort = str_replace(['Adopter - Experienced', 'Adopter - First Time', 'Shelter Partner Admin'], ['Adopter - Exp', 'Adopter - First', 'Shelter Admin'], $assignedRole);
+
+        // Verification Status
+        $verification = strtolower(trim((string)($audit['verification_status'] ?? '')));
+        if ($verification === '') {
+            if (!empty($docs['government_id']['relative_path'])) {
+                $verification = 'verified';
+            } elseif (!empty($u['app_count']) || !empty($household) || !empty($adoptInfo)) {
+                $verification = 'pending';
+            } else {
+                $verification = 'unverified';
+            }
+        }
+
+        // Housing Summary
+        $ownership = trim((string)($household['residence_ownership'] ?? ''));
+        $resType = trim((string)($household['residence_type'] ?? ''));
+        $agreement = trim((string)($household['household_agreement'] ?? ''));
+        $features = is_array($household['property_features'] ?? null) ? $household['property_features'] : [];
+
+        if ($ownership !== '') {
+            $housingPrimary = str_contains(strtolower($ownership), 'own') ? 'Owns Home' : 'Renting';
+            if ($resType === 'Condominium / Townhouse' && $housingPrimary === 'Owns Home') {
+                $housingPrimary = 'Owns Condo';
+            } elseif ($resType === 'Apartment / Studio Unit' && $housingPrimary !== 'Owns Home') {
+                $housingPrimary = 'Apartment';
+            }
+            $housingSub = !empty($features) ? ucwords(str_replace('_', ' ', (string)$features[0])) : ($agreement !== '' ? $agreement : $ownership);
+        } else {
+            $housingPrimary = 'Not Specified';
+            $housingSub = 'Awaiting Household Form';
+        }
+
+        // Account & Risk State
+        $acctRaw = strtolower((string)($prof['account_status'] ?? 'active'));
+        if ($acctRaw === 'suspended' || $verification === 'fraud') {
+            $accountStatus = ($verification === 'fraud') ? 'Banned' : 'Suspended';
+            $riskLevel = 'blacklisted';
+        } elseif ($verification === 'resubmit') {
+            $accountStatus = 'Active';
+            $riskLevel = 'audit';
+        } elseif ($verification === 'pending') {
+            $accountStatus = 'Pending';
+            $riskLevel = (string)($audit['risk_level'] ?? 'clear');
+        } else {
+            $accountStatus = 'Active';
+            $riskLevel = (string)($audit['risk_level'] ?? 'clear');
+        }
+
+        // Address normalization for PH
+        $streetParts = array_filter([
+            trim((string)($prof['address'] ?? '')),
+            trim((string)($prof['city'] ?? '')),
+            trim((string)($prof['state'] ?? '')),
+            trim((string)($prof['zip'] ?? '')),
+        ], static fn($p) => $p !== '');
+        $rawAddress = !empty($streetParts) ? implode(', ', $streetParts) : (string)($u['location'] ?? 'Quezon City, Metro Manila');
+        $phAddress = function_exists('db_normalize_ph_location') ? db_normalize_ph_location($rawAddress) : $rawAddress;
+
+        $cityName = trim((string)($prof['city'] ?? ''));
+        $hubLabel = $cityName !== '' ? (db_normalize_ph_location($cityName) . ' Hub') : 'Quezon City Regional Hub';
+
+        $fullName = trim((string)($u['full_name'] ?? 'Adoptly Member'));
+        $parts = preg_split('/\s+/', $fullName) ?: ['A'];
+        $initials = strtoupper(substr($parts[0], 0, 1) . (isset($parts[1]) ? substr($parts[1], 0, 1) : substr($parts[0], 1, 1)));
+
+        $enriched[] = array_merge($u, [
+            'initials' => $initials !== '' ? $initials : 'AD',
+            'full_address' => $phAddress,
+            'hub_label' => $hubLabel,
+            'role' => $assignedRole,
+            'role_short' => $roleShort,
+            'verification' => $verification,
+            'housing_primary' => $housingPrimary,
+            'housing_sub' => $housingSub,
+            'risk' => $riskLevel,
+            'account_status' => $accountStatus,
+            'profile' => $prof,
+            'household' => $household,
+            'adopt_info' => $adoptInfo,
+            'docs' => $docs,
+            'audit' => $audit,
+        ]);
+    }
+    return $enriched;
+};
+
+// Handle POST Actions (Register, Edit, Password Reset, Batch/Bulk Actions, Audit, Reactivate, Suspend, Delete)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = trim((string)($_POST['action'] ?? ''));
+    $adminName = function_exists('get_current_admin_name') ? get_current_admin_name() : 'Admin Staff';
+    $nowPht = date('Y-m-d H:i') . ' PHT';
+
+    $buildKeepQs = static function (array $extra = []): array {
+        $qs = [];
+        foreach (['q', 'role', 'verification', 'housing', 'page'] as $keep) {
+            if (!empty($_POST['keep_' . $keep])) {
+                $qs[$keep] = (string)$_POST['keep_' . $keep];
+            }
+        }
+        return array_merge($qs, $extra);
+    };
+
+    if ($action === 'batch_verify' && function_exists('db_save_user_profile_section')) {
+        $allForBatch = $buildUserDirectory();
+        $verifiedBatchCount = 0;
+        foreach ($allForBatch as $bu) {
+            if (in_array($bu['verification'], ['pending', 'unverified'], true) && $bu['account_status'] !== 'Banned') {
+                $audit = $bu['audit'];
+                $audit['verification_status'] = 'verified';
+                $audit['risk_level'] = 'clear';
+                if (empty($audit['audit_note'])) {
+                    $audit['audit_note'] = 'Cleared via batch PhilSys/government ID verification.';
+                }
+                $audit['updated_by'] = $adminName;
+                $audit['updated_at'] = $nowPht;
+                db_save_user_profile_section($bu['email'], 'admin_audit', $audit);
+                db_save_user_profile_section($bu['email'], 'account_status', 'active');
+                $verifiedBatchCount++;
+            }
+        }
+        $qs = $buildKeepQs(['notice' => 'batch_done', 'count' => $verifiedBatchCount]);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+        exit;
+    }
+
+    if ($action === 'bulk_action' && function_exists('db_save_user_profile_section')) {
+        $bulkOp = trim((string)($_POST['bulk_op'] ?? ''));
+        $rawEmails = isset($_POST['selected_emails']) && is_array($_POST['selected_emails']) ? $_POST['selected_emails'] : [];
+        $uniqueEmails = [];
+        foreach ($rawEmails as $rawEm) {
+            $em = strtolower(trim((string)$rawEm));
+            if ($em !== '' && !in_array($em, $uniqueEmails, true)) {
+                $uniqueEmails[] = $em;
+            }
+        }
+
+        if (empty($uniqueEmails) || !in_array($bulkOp, ['verify', 'suspend', 'reactivate'], true)) {
+            $qs = $buildKeepQs(['error' => 'bulk_empty']);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+            exit;
+        }
+
+        $processedCount = 0;
+        foreach ($uniqueEmails as $em) {
+            if (!db_get_user($em)) {
+                continue;
+            }
+            $prof = db_get_user_profile_data($em);
+            $audit = is_array($prof['admin_audit'] ?? null) ? $prof['admin_audit'] : [];
+            if ($bulkOp === 'verify') {
+                $audit['verification_status'] = 'verified';
+                $audit['risk_level'] = 'clear';
+                if (empty($audit['audit_note'])) {
+                    $audit['audit_note'] = 'ID verified via bulk admin action.';
+                }
+                db_save_user_profile_section($em, 'account_status', 'active');
+            } elseif ($bulkOp === 'suspend') {
+                $audit['risk_level'] = 'blacklisted';
+                if (empty($audit['audit_note'])) {
+                    $audit['audit_note'] = 'Account suspended via bulk admin action.';
+                }
+                db_save_user_profile_section($em, 'account_status', 'suspended');
+            } elseif ($bulkOp === 'reactivate') {
+                if (($audit['verification_status'] ?? '') === 'fraud') {
+                    $audit['verification_status'] = 'pending';
+                }
+                $audit['risk_level'] = 'clear';
+                $audit['audit_note'] = 'Account reactivated via bulk admin action (' . $nowPht . ').';
+                db_save_user_profile_section($em, 'account_status', 'active');
+            }
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($em, 'admin_audit', $audit);
+            $processedCount++;
+        }
+
+        $qs = $buildKeepQs(['notice' => 'bulk_done', 'op' => $bulkOp, 'count' => $processedCount]);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+        exit;
+    }
+
+    if ($action === 'register_user' && function_exists('db_save_user')) {
+        $regName = trim((string)($_POST['full_name'] ?? ''));
+        $regEmail = strtolower(trim((string)($_POST['email'] ?? '')));
+        $regPass = (string)($_POST['password'] ?? '');
+        $regPassConfirm = (string)($_POST['confirm_password'] ?? '');
+        $regPhone = trim((string)($_POST['phone'] ?? ''));
+        $regAddress = trim((string)($_POST['address'] ?? ''));
+        $regCity = trim((string)($_POST['city'] ?? ''));
+        $regState = trim((string)($_POST['state'] ?? ''));
+        $regZip = trim((string)($_POST['zip'] ?? ''));
+        $regRole = trim((string)($_POST['assigned_role'] ?? 'New Adopter'));
+        $regVerif = trim((string)($_POST['initial_verification'] ?? 'pending'));
+        $regStatus = trim((string)($_POST['initial_status'] ?? 'active'));
+
+        if ($regName === '' || !filter_var($regEmail, FILTER_VALIDATE_EMAIL)) {
+            $qs = $buildKeepQs(['error' => 'reg_invalid']);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+            exit;
+        }
+        if (strlen($regPass) < 6) {
+            $qs = $buildKeepQs(['error' => 'reg_password_short']);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+            exit;
+        }
+        if ($regPassConfirm !== '' && $regPass !== $regPassConfirm) {
+            $qs = $buildKeepQs(['error' => 'reg_password_mismatch']);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+            exit;
+        }
+        if (db_get_user($regEmail)) {
+            $qs = $buildKeepQs(['error' => 'reg_email_exists', 'email' => $regEmail]);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+            exit;
+        }
+
+        $nameParts = preg_split('/\s+/', $regName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $firstName = count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 0, -1)) : ($nameParts[0] ?? $regName);
+        $lastName = count($nameParts) > 1 ? end($nameParts) : '';
+        $locationStr = trim($regCity . ($regState !== '' ? ($regCity !== '' ? ', ' : '') . $regState : ''));
+        $safeVerif = in_array($regVerif, ['verified', 'pending'], true) ? $regVerif : 'pending';
+        $safeStatus = in_array($regStatus, ['active', 'suspended'], true) ? $regStatus : 'active';
+
+        db_save_user($regEmail, $regName, $regPass, [
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'email' => $regEmail,
+            'phone' => $regPhone,
+            'address' => $regAddress,
+            'city' => $regCity,
+            'state' => $regState,
+            'zip' => $regZip,
+            'location' => $locationStr !== '' ? $locationStr : 'Metro Manila',
+            'account_status' => $safeStatus,
+            'admin_audit' => [
+                'verification_status' => $safeVerif,
+                'assigned_role' => $regRole !== '' ? $regRole : 'New Adopter',
+                'risk_level' => ($safeStatus === 'suspended') ? 'blacklisted' : 'clear',
+                'audit_note' => trim((string)($_POST['audit_note'] ?? '')) ?: 'Account registered by administrator (' . $nowPht . ').',
+                'updated_by' => $adminName,
+                'updated_at' => $nowPht,
+            ],
+        ]);
+
+        $qs = $buildKeepQs(['email' => $regEmail, 'notice' => 'registered']);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+        exit;
+    }
+
+    $targetEmail = strtolower(trim((string)($_POST['target_email'] ?? '')));
+    if ($targetEmail !== '' && function_exists('db_save_user_profile_section')) {
+        if ($action === 'delete_user' && function_exists('db_delete_user_account')) {
+            $delResult = db_delete_user_account($targetEmail);
+            if (!empty($delResult['ok'])) {
+                $qs = $buildKeepQs(['notice' => 'deleted']);
+                header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+                exit;
+            }
+            $qs = $buildKeepQs([
+                'email' => $targetEmail,
+                'error' => 'delete_blocked',
+                'error_detail' => (string)($delResult['error'] ?? 'Could not delete user account.'),
+            ]);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+            exit;
+        }
+
+        $prof = db_get_user_profile_data($targetEmail);
+        $audit = is_array($prof['admin_audit'] ?? null) ? $prof['admin_audit'] : [];
+        $notice = 'updated';
+
+        if ($action === 'quick_verify') {
+            $audit['verification_status'] = 'verified';
+            $audit['risk_level'] = 'clear';
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
+            db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            $notice = 'verified';
+        } elseif ($action === 'quick_flag' || $action === 'flag_account') {
+            $audit['verification_status'] = 'fraud';
+            $audit['risk_level'] = 'blacklisted';
+            $auditNote = trim((string)($_POST['audit_note'] ?? ''));
+            if ($auditNote !== '') {
+                $audit['audit_note'] = $auditNote;
+            } elseif (empty($audit['audit_note'])) {
+                $audit['audit_note'] = 'Account flagged and blacklisted by administrator.';
+            }
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
+            db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+            $notice = 'flagged';
+        } elseif ($action === 'reactivate_account') {
+            if (($audit['verification_status'] ?? '') === 'fraud') {
+                $audit['verification_status'] = 'pending';
+            }
+            $audit['risk_level'] = 'clear';
+            $auditNote = trim((string)($_POST['audit_note'] ?? ''));
+            $audit['audit_note'] = $auditNote !== '' ? $auditNote : ('Account reactivated by ' . $adminName . ' (' . $nowPht . ').');
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
+            db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            $notice = 'reactivated';
+        } elseif ($action === 'suspend_account') {
+            $audit['risk_level'] = 'blacklisted';
+            $auditNote = trim((string)($_POST['audit_note'] ?? ''));
+            if ($auditNote !== '') {
+                $audit['audit_note'] = $auditNote;
+            } elseif (empty($audit['audit_note'])) {
+                $audit['audit_note'] = 'Account suspended by ' . $adminName . ' (' . $nowPht . ').';
+            }
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
+            db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+            $notice = 'suspended';
+        } elseif ($action === 'edit_user' && function_exists('db_save_user')) {
+            $editName = trim((string)($_POST['full_name'] ?? ''));
+            $editPhone = trim((string)($_POST['phone'] ?? ''));
+            $editAddress = trim((string)($_POST['address'] ?? ''));
+            $editCity = trim((string)($_POST['city'] ?? ''));
+            $editState = trim((string)($_POST['state'] ?? ''));
+            $editZip = trim((string)($_POST['zip'] ?? ''));
+            $editRole = trim((string)($_POST['assigned_role'] ?? ''));
+            $editStatus = trim((string)($_POST['account_status'] ?? 'active'));
+            $newPass = (string)($_POST['new_password'] ?? '');
+            $confirmPass = (string)($_POST['confirm_password'] ?? '');
+
+            if ($editName === '') {
+                $qs = $buildKeepQs(['email' => $targetEmail, 'error' => 'edit_invalid', 'error_detail' => 'Legal full name is required.']);
+                header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+                exit;
+            }
+            if ($newPass !== '') {
+                if (strlen($newPass) < 6) {
+                    $qs = $buildKeepQs(['email' => $targetEmail, 'error' => 'edit_invalid', 'error_detail' => 'New password must be at least 6 characters long.']);
+                    header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+                    exit;
+                }
+                if ($newPass !== $confirmPass) {
+                    $qs = $buildKeepQs(['email' => $targetEmail, 'error' => 'edit_invalid', 'error_detail' => 'New password and confirmation do not match.']);
+                    header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+                    exit;
+                }
+            }
+
+            $nameParts = preg_split('/\s+/', $editName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $firstName = count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 0, -1)) : ($nameParts[0] ?? $editName);
+            $lastName = count($nameParts) > 1 ? end($nameParts) : '';
+            $locationStr = trim($editCity . ($editState !== '' ? ($editCity !== '' ? ', ' : '') . $editState : ''));
+            $safeStatus = in_array($editStatus, ['active', 'suspended'], true) ? $editStatus : 'active';
+
+            if ($editRole !== '') {
+                $audit['assigned_role'] = $editRole;
+            }
+            if ($safeStatus === 'suspended') {
+                $audit['risk_level'] = 'blacklisted';
+            } else {
+                if (($audit['verification_status'] ?? '') === 'fraud') {
+                    $audit['verification_status'] = 'pending';
+                }
+                $audit['risk_level'] = (($audit['verification_status'] ?? '') === 'resubmit') ? 'audit' : 'clear';
+            }
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+
+            db_save_user($targetEmail, $editName, '', [
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                'phone' => $editPhone,
+                'address' => $editAddress,
+                'city' => $editCity,
+                'state' => $editState,
+                'zip' => $editZip,
+                'location' => $locationStr !== '' ? $locationStr : (string)($prof['location'] ?? ''),
+                'account_status' => $safeStatus,
+                'admin_audit' => $audit,
+            ]);
+
+            if ($newPass !== '' && function_exists('db_update_user_password')) {
+                db_update_user_password($targetEmail, $newPass);
+                $notice = 'edited_pw';
+            } else {
+                $notice = 'edited';
+            }
+        } elseif ($action === 'save_audit') {
+            $verifChoice = trim((string)($_POST['verification_decision'] ?? ''));
+            if (in_array($verifChoice, ['verified', 'pending', 'resubmit', 'fraud', 'unverified'], true)) {
+                $audit['verification_status'] = $verifChoice;
+            }
+            $audit['audit_note'] = trim((string)($_POST['audit_note'] ?? ($audit['audit_note'] ?? '')));
+            $roleChoice = trim((string)($_POST['assigned_role'] ?? ''));
+            if ($roleChoice !== '') {
+                $audit['assigned_role'] = $roleChoice;
+            }
+            if (($audit['verification_status'] ?? '') === 'fraud') {
+                $audit['risk_level'] = 'blacklisted';
+                db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+            } elseif (($audit['verification_status'] ?? '') === 'resubmit') {
+                $audit['risk_level'] = 'audit';
+                db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            } else {
+                $audit['risk_level'] = 'clear';
+                db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            }
+            $audit['updated_by'] = $adminName;
+            $audit['updated_at'] = $nowPht;
+            db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
+            $notice = 'saved';
+        }
+
+        $qs = $buildKeepQs(['email' => $targetEmail, 'notice' => $notice]);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
+        exit;
+    }
+}
+
+$allUsers = $buildUserDirectory();
+
+// Handle CSV Export
+if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="adoptly_ph_adopters_directory_' . date('Ymd_His') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['User ID', 'Full Name', 'Email', 'Phone', 'Address', 'Role', 'Verification Status', 'Housing', 'Applications', 'Account Status', 'Joined']);
+    foreach ($allUsers as $u) {
+        fputcsv($out, [
+            $u['user_code'],
+            $u['full_name'],
+            $u['email'],
+            $u['phone'],
+            $u['full_address'],
+            $u['role'],
+            strtoupper($u['verification']),
+            $u['housing_primary'] . ($u['housing_sub'] !== '' ? ' (' . $u['housing_sub'] . ')' : ''),
+            $u['app_count'],
+            $u['account_status'],
+            substr((string)$u['created_at'], 0, 10),
+        ]);
+    }
+    fclose($out);
+    exit;
+}
+
+// Compute Real KPIs
+$totalUsers = count($allUsers);
+$verifiedCount = 0;
+$pendingReviewCount = 0;
+$flaggedCount = 0;
+foreach ($allUsers as $u) {
+    if ($u['verification'] === 'verified') {
+        $verifiedCount++;
+    } elseif (in_array($u['verification'], ['pending', 'resubmit'], true)) {
+        $pendingReviewCount++;
+    }
+    if ($u['risk'] === 'blacklisted' || in_array($u['account_status'], ['Banned', 'Suspended'], true)) {
+        $flaggedCount++;
+    }
+}
+$verifiedRate = $totalUsers > 0 ? round(($verifiedCount / $totalUsers) * 100, 1) : 0;
+
+// Filters
+$searchQ = trim((string)($_GET['q'] ?? ''));
+$roleFilter = trim((string)($_GET['role'] ?? ''));
+$verifFilter = trim((string)($_GET['verification'] ?? ''));
+$housingFilter = trim((string)($_GET['housing'] ?? 'all'));
+
+$filteredUsers = array_values(array_filter($allUsers, static function (array $u) use ($searchQ, $roleFilter, $verifFilter, $housingFilter): bool {
+    if ($searchQ !== '') {
+        $haystack = strtolower($u['full_name'] . ' ' . $u['email'] . ' ' . $u['user_code'] . ' ' . $u['phone'] . ' ' . $u['full_address']);
+        if (!str_contains($haystack, strtolower($searchQ))) {
+            return false;
+        }
+    }
+    if ($roleFilter !== '') {
+        $rLower = strtolower($u['role']);
+        if ($roleFilter === 'adopter-first' && !str_contains($rLower, 'first')) return false;
+        if ($roleFilter === 'adopter-exp' && !str_contains($rLower, 'experienced')) return false;
+        if ($roleFilter === 'inspector' && !str_contains($rLower, 'inspector')) return false;
+        if ($roleFilter === 'shelter-admin' && !str_contains($rLower, 'shelter')) return false;
+    }
+    if ($verifFilter !== '') {
+        if ($verifFilter !== $u['verification']) return false;
+    }
+    if ($housingFilter === 'owns' && !str_contains(strtolower($u['housing_primary']), 'owns')) {
+        return false;
+    }
+    if ($housingFilter === 'renting' && !str_contains(strtolower($u['housing_primary']), 'rent') && !str_contains(strtolower($u['housing_primary']), 'apartment')) {
+        return false;
+    }
+    if ($housingFilter === 'pending' && $u['housing_primary'] !== 'Not Specified' && !str_contains(strtolower($u['housing_sub']), 'pending')) {
+        return false;
+    }
+    return true;
+}));
+
+$perPage = 8;
+$totalFiltered = count($filteredUsers);
+$totalPages = max(1, (int)ceil($totalFiltered / $perPage));
+$currentPage = max(1, min($totalPages, (int)($_GET['page'] ?? 1)));
+$offset = ($currentPage - 1) * $perPage;
+$pagedUsers = array_slice($filteredUsers, $offset, $perPage);
+
+// Determine Inspected User
+$selectedEmail = strtolower(trim((string)($_GET['email'] ?? '')));
+$inspectedUser = null;
+foreach ($allUsers as $u) {
+    if ($selectedEmail !== '' && strtolower($u['email']) === $selectedEmail) {
+        $inspectedUser = $u;
+        break;
+    }
+}
+if ($inspectedUser === null) {
+    $inspectedUser = $pagedUsers[0] ?? ($allUsers[0] ?? null);
+}
+$alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
+$noticeMsg = '';
+if (isset($_GET['notice'])) {
+    $n = (string)$_GET['notice'];
+    if ($n === 'batch_done') {
+        $noticeMsg = 'Batch ID verification completed (' . (int)($_GET['count'] ?? 0) . ' pending user(s) verified).';
+    } elseif ($n === 'bulk_done') {
+        $opLabel = match ((string)($_GET['op'] ?? '')) {
+            'verify' => 'verified',
+            'suspend' => 'suspended',
+            'reactivate' => 'reactivated',
+            default => 'updated',
+        };
+        $noticeMsg = 'Bulk action completed: ' . (int)($_GET['count'] ?? 0) . ' selected account(s) ' . $opLabel . '.';
+    } elseif ($n === 'registered') {
+        $noticeMsg = 'New adopter user account registered and saved to the directory.';
+    } elseif ($n === 'edited') {
+        $noticeMsg = 'Adopter account details updated successfully.';
+    } elseif ($n === 'edited_pw') {
+        $noticeMsg = 'Adopter account details and new password updated successfully.';
+    } elseif ($n === 'reactivated') {
+        $noticeMsg = 'User account reactivated and restored to active status.';
+    } elseif ($n === 'suspended') {
+        $noticeMsg = 'User account suspended; active sign-ins and applications are now blocked.';
+    } elseif ($n === 'deleted') {
+        $noticeMsg = 'User account and non-finalized application drafts permanently deleted.';
+    } elseif ($n === 'verified') {
+        $noticeMsg = 'Adopter PhilSys / Government ID marked as Verified.';
+    } elseif ($n === 'flagged') {
+        $noticeMsg = 'Account flagged and blacklisted in the directory.';
+    } elseif ($n === 'saved') {
+        $noticeMsg = 'Audit log note, verification decision, and role updated in database.';
+    }
+}
+
+$errorMsg = '';
+if (isset($_GET['error'])) {
+    $errCode = (string)$_GET['error'];
+    $errDetail = trim((string)($_GET['error_detail'] ?? ''));
+    if ($errCode === 'reg_invalid') {
+        $errorMsg = 'Registration failed: please provide a valid full name and email address.';
+    } elseif ($errCode === 'reg_email_exists') {
+        $errorMsg = 'Registration failed: an adopter account with that email already exists.';
+    } elseif ($errCode === 'reg_password_short') {
+        $errorMsg = 'Registration failed: temporary password must be at least 6 characters.';
+    } elseif ($errCode === 'reg_password_mismatch') {
+        $errorMsg = 'Registration failed: password and confirm password do not match.';
+    } elseif ($errCode === 'edit_invalid') {
+        $errorMsg = $errDetail !== '' ? $errDetail : 'Update failed: please check the entered fields.';
+    } elseif ($errCode === 'bulk_empty') {
+        $errorMsg = 'Please select at least one user row checkbox before running a bulk action.';
+    } elseif ($errCode === 'delete_blocked') {
+        $errorMsg = $errDetail !== '' ? $errDetail : 'Cannot delete this user because they have a finalized or approved adoption.';
+    }
+}
 ?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8">
@@ -71,11 +667,11 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="text-primary-600">ADOPTERS &amp; USERS</span>
 </div>
 <!-- Search Input -->
-<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative w-80">
+<form action="Adopters_and_User_Management_V1.php" method="GET" class="relative w-80">
 <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </span>
-<input name="search" class="w-full pl-9 pr-10 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-all" placeholder="Search adopters, verification ID, phone..." type="text">
+<input id="global-user-search" name="q" value="<?= htmlspecialchars($searchQ ?? '') ?>" class="w-full pl-9 pr-10 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-all" placeholder="Search adopters, email, phone..." type="text">
 <span class="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
 <kbd class="px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-slate-200/60 border border-slate-300 rounded font-mono">⌘K</kbd>
 </span>
@@ -86,7 +682,9 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- Notification Bell -->
 <button onclick="window.location.href='alert_notif.php'" class="relative p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors" title="Notifications">
 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-primary-600 text-white text-[9px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">4</span>
+<?php if ($alertBadgeCount > 0): ?>
+<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-primary-600 text-white text-[9px] font-bold rounded-full flex items-center justify-center ring-2 ring-white"><?= (int)$alertBadgeCount ?></span>
+<?php endif; ?>
 </button>
 <!-- Help Icon -->
 <button onclick="window.location.href='alert_notif.php'" class="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition-colors" title="Help">
@@ -112,7 +710,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <div>
 <div class="flex items-center gap-2 mb-1">
 <span class="px-2 py-0.5 rounded bg-rose-50 text-[#CA483D] font-mono text-[11px] font-semibold tracking-wide uppercase border border-rose-200">Directory</span>
-<span class="px-2.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px] font-medium tracking-tight">Hub: US-TX-AUS</span>
+<span class="px-2.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px] font-medium tracking-tight">Hub: PH-MNL-QC</span>
 <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[11px] uppercase tracking-wider border border-emerald-200">
 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
       Live Directory
@@ -125,15 +723,18 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <!-- Header CTA Buttons -->
 <div class="flex items-center gap-2.5 shrink-0">
-<button onclick="alert('Exporting verified adopters CSV...'); window.location.href='ADOPTION_METRICS_V1_.php?tab=export';" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
+<button onclick="window.location.href='Adopters_and_User_Management_V1.php?export=csv';" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Export Adopters CSV
   </button>
-<button onclick="alert('Batch ID verification initiated for all pending adopters.');" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
+<form method="POST" action="Adopters_and_User_Management_V1.php" onsubmit="return confirm('Mark all pending non-flagged users with valid profiles as Verified?');" class="inline">
+<input type="hidden" name="action" value="batch_verify">
+<button type="submit" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Run Batch ID Verification
   </button>
-<button onclick="window.location.href='Provision_New_Staff_Account_V1.php';" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors">
+</form>
+<button type="button" onclick="openRegisterUserModal();" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors">
 <svg class="w-3.5 h-3.5 stroke-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
     Register New User
   </button>
@@ -143,6 +744,18 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- END: SubActionBar -->
 <!-- BEGIN: ScrollableMainViewport -->
 <main class="flex-1 overflow-y-auto px-8 py-6 space-y-6">
+<?php if ($noticeMsg !== ''): ?>
+<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+  <span><?= htmlspecialchars($noticeMsg) ?></span>
+  <a href="Adopters_and_User_Management_V1.php<?= $inspectedUser ? ('?email=' . urlencode($inspectedUser['email'])) : '' ?>" class="text-emerald-700 underline">Dismiss</a>
+</div>
+<?php endif; ?>
+<?php if ($errorMsg !== ''): ?>
+<div class="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+  <span><?= htmlspecialchars($errorMsg) ?></span>
+  <a href="Adopters_and_User_Management_V1.php<?= $inspectedUser ? ('?email=' . urlencode($inspectedUser['email'])) : '' ?>" class="text-rose-700 underline">Dismiss</a>
+</div>
+<?php endif; ?>
 <!-- BEGIN: TopKPIs (1. Summary Overview Bar) -->
 <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" data-purpose="kpi-metrics-grid">
 <!-- Card 1: Total Registered Users -->
@@ -154,8 +767,8 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="mt-2 flex items-baseline gap-2">
-<span class="text-2xl font-bold tracking-tight text-slate-900">2,480</span>
-<span class="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded font-mono">+12% mo/mo</span>
+<span class="text-2xl font-bold tracking-tight text-slate-900"><?= number_format($totalUsers) ?></span>
+<span class="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded font-mono">Live DB</span>
 </div>
 <p class="text-[11px] text-slate-400 mt-1 font-medium">Across all role authorizations</p>
 </div>
@@ -168,8 +781,8 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="mt-2 flex items-baseline gap-2">
-<span class="text-2xl font-bold tracking-tight text-slate-900">1,894</span>
-<span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-mono">76.3% Rate</span>
+<span class="text-2xl font-bold tracking-tight text-slate-900"><?= number_format($verifiedCount) ?></span>
+<span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-mono"><?= $verifiedRate ?>% Rate</span>
 </div>
 <p class="text-[11px] text-slate-400 mt-1 font-medium">Gov ID &amp; Housing verified</p>
 </div>
@@ -182,8 +795,8 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="mt-2 flex items-baseline gap-2">
-<span class="text-2xl font-bold tracking-tight text-slate-900">86</span>
-<span class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-mono">Immediate Action</span>
+<span class="text-2xl font-bold tracking-tight text-slate-900"><?= number_format($pendingReviewCount) ?></span>
+<span class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-mono"><?= $pendingReviewCount > 0 ? 'Immediate Action' : 'All Clear' ?></span>
 </div>
 <p class="text-[11px] text-slate-400 mt-1 font-medium">Awaiting manual document check</p>
 </div>
@@ -196,8 +809,8 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 </div>
 <div class="mt-2 flex items-baseline gap-2">
-<span class="text-2xl font-bold tracking-tight text-slate-900">14</span>
-<span class="text-[11px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded font-mono">High Risk</span>
+<span class="text-2xl font-bold tracking-tight text-slate-900"><?= number_format($flaggedCount) ?></span>
+<span class="text-[11px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded font-mono"><?= $flaggedCount > 0 ? 'High Risk' : 'Zero Flags' ?></span>
 </div>
 <p class="text-[11px] text-slate-400 mt-1 font-medium">Violations, fraud alerts, or risks</p>
 </div>
@@ -208,46 +821,69 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- BEGIN: LeftTableSection (7 Cols / 2xl:col-span-7) -->
 <div class="2xl:col-span-7 space-y-4">
 <!-- Filters Toolbar -->
-<div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+<form method="GET" action="Adopters_and_User_Management_V1.php" class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+<input type="hidden" name="housing" id="housing-filter-input" value="<?= htmlspecialchars($housingFilter) ?>">
 <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
 <!-- Search -->
 <div class="relative">
-<input class="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Filter by name, email, or USR ID..." type="text">
+<input name="q" value="<?= htmlspecialchars($searchQ) ?>" class="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500" placeholder="Filter by name, email, or USR ID..." type="text">
 <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </div>
 <!-- Role Filter -->
-<select class="text-xs bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500">
+<select name="role" onchange="this.form.submit()" class="text-xs bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500">
 <option value="">Role: All Roles</option>
-<option value="adopter-first">Adopter - First Time</option>
-<option value="adopter-exp">Adopter - Experienced</option>
-<option value="inspector">Home Inspector</option>
-<option value="shelter-admin">Shelter Admin</option>
+<option value="adopter-first" <?= $roleFilter === 'adopter-first' ? 'selected' : '' ?>>Adopter - First Time</option>
+<option value="adopter-exp" <?= $roleFilter === 'adopter-exp' ? 'selected' : '' ?>>Adopter - Experienced</option>
+<option value="inspector" <?= $roleFilter === 'inspector' ? 'selected' : '' ?>>Home Inspector</option>
+<option value="shelter-admin" <?= $roleFilter === 'shelter-admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>
 </select>
 <!-- Verification Status Filter -->
-<select class="text-xs bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500">
+<select name="verification" onchange="this.form.submit()" class="text-xs bg-slate-50 border border-slate-200 rounded-lg py-1.5 px-3 text-slate-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-500">
 <option value="">Status: All Clearances</option>
-<option value="verified">Verified</option>
-<option value="pending">Pending ID Check</option>
-<option value="unverified">Unverified</option>
-<option value="resubmit">Resubmit Req</option>
+<option value="verified" <?= $verifFilter === 'verified' ? 'selected' : '' ?>>Verified</option>
+<option value="pending" <?= $verifFilter === 'pending' ? 'selected' : '' ?>>Pending ID Check</option>
+<option value="unverified" <?= $verifFilter === 'unverified' ? 'selected' : '' ?>>Unverified</option>
+<option value="resubmit" <?= $verifFilter === 'resubmit' ? 'selected' : '' ?>>Resubmit Req</option>
+<option value="fraud" <?= $verifFilter === 'fraud' ? 'selected' : '' ?>>Flagged / Fraud</option>
 </select>
 </div>
 <!-- Housing Type Filter Row -->
 <div class="flex items-center justify-between pt-1 border-t border-slate-100 text-xs">
 <div class="flex items-center gap-1.5 flex-wrap">
 <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Housing Filter:</span>
-<button class="px-2.5 py-1 rounded bg-slate-800 text-white font-semibold text-[11px]">All</button>
-<button class="px-2.5 py-1 rounded bg-slate-100 text-slate-600 font-medium text-[11px] hover:bg-slate-200 transition-colors">Owns Home</button>
-<button class="px-2.5 py-1 rounded bg-slate-100 text-slate-600 font-medium text-[11px] hover:bg-slate-200 transition-colors">Renting (Landlord Approved)</button>
-<button class="px-2.5 py-1 rounded bg-slate-100 text-slate-600 font-medium text-[11px] hover:bg-slate-200 transition-colors">Pending Approval</button>
+<button type="submit" onclick="document.getElementById('housing-filter-input').value='all';" class="px-2.5 py-1 rounded <?= $housingFilter === 'all' ? 'bg-slate-800 text-white font-semibold' : 'bg-slate-100 text-slate-600 font-medium hover:bg-slate-200' ?> text-[11px] transition-colors">All</button>
+<button type="submit" onclick="document.getElementById('housing-filter-input').value='owns';" class="px-2.5 py-1 rounded <?= $housingFilter === 'owns' ? 'bg-slate-800 text-white font-semibold' : 'bg-slate-100 text-slate-600 font-medium hover:bg-slate-200' ?> text-[11px] transition-colors">Owns Home</button>
+<button type="submit" onclick="document.getElementById('housing-filter-input').value='renting';" class="px-2.5 py-1 rounded <?= $housingFilter === 'renting' ? 'bg-slate-800 text-white font-semibold' : 'bg-slate-100 text-slate-600 font-medium hover:bg-slate-200' ?> text-[11px] transition-colors">Renting (Landlord Approved)</button>
+<button type="submit" onclick="document.getElementById('housing-filter-input').value='pending';" class="px-2.5 py-1 rounded <?= $housingFilter === 'pending' ? 'bg-slate-800 text-white font-semibold' : 'bg-slate-100 text-slate-600 font-medium hover:bg-slate-200' ?> text-[11px] transition-colors">Pending Approval</button>
 </div>
 <div class="flex items-center gap-2">
-<button class="text-[11px] font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+<a href="Adopters_and_User_Management_V1.php" class="text-[11px] font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
         Reset Filters
-      </button>
+      </a>
 </div>
 </div>
+</form>
+<!-- Bulk Selection Toolbar -->
+<div id="bulk-action-bar" class="hidden bg-slate-900 text-white rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+  <div class="flex items-center gap-2 text-xs">
+    <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-[#E05A4F] text-white font-bold font-mono" id="bulk-selected-count">0</span>
+    <span class="font-medium text-slate-200">user(s) selected for bulk management</span>
+  </div>
+  <form id="bulk-action-form" method="POST" action="Adopters_and_User_Management_V1.php" class="flex flex-wrap items-center gap-2">
+    <input type="hidden" name="action" value="bulk_action">
+    <input type="hidden" name="bulk_op" id="bulk-op-input" value="">
+    <input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+    <input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+    <input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+    <input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+    <input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+    <div id="bulk-emails-container"></div>
+    <button type="button" onclick="submitBulkAction('verify');" class="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors">Verify ID</button>
+    <button type="button" onclick="submitBulkAction('reactivate');" class="px-2.5 py-1.5 text-[11px] font-bold bg-sky-600 hover:bg-sky-700 text-white rounded-lg transition-colors">Reactivate</button>
+    <button type="button" onclick="submitBulkAction('suspend');" class="px-2.5 py-1.5 text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-lg transition-colors">Suspend</button>
+    <button type="button" onclick="clearBulkSelection();" class="px-2.5 py-1.5 text-[11px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg transition-colors">Clear</button>
+  </form>
 </div>
 <!-- Adopters Table Container (All 8 Columns) -->
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
@@ -256,7 +892,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <thead>
 <tr class="bg-slate-50 border-b border-slate-200 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
 <th class="py-3 px-3 w-8 text-center">
-<input class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
+<input id="select-all-users" title="Select all rows on this page" class="rounded border-slate-300 text-primary-600 focus:ring-primary-500 cursor-pointer" type="checkbox">
 </th>
 <th class="py-3 px-3">User Information</th>
 <th class="py-3 px-2">Role</th>
@@ -269,304 +905,193 @@ require_once __DIR__ . '/admin_helpers.php';
 </tr>
 </thead>
 <tbody class="divide-y divide-slate-100 text-slate-700">
-<!-- Row 1: Sophia Martinez (Selected Row) -->
-<tr class="bg-red-50/40 border-l-4 border-l-[#E05A4F] hover:bg-red-50/60 transition-colors cursor-pointer">
-<td class="py-3.5 px-3 text-center">
-<input checked="" class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
-</td>
-<td class="py-3.5 px-3">
-<div class="flex items-center gap-2.5">
-<div class="relative w-8 h-8 rounded-full border border-slate-300 bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-xs shrink-0 font-mono">
-                SM
-                <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white"></span>
-</div>
-<div>
-<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="#inspector-panel">
-                  Sophia Martinez
-                  <span class="text-[10px] text-primary-600 font-mono font-semibold">#USR-9024</span>
-</a>
-<div class="text-[11px] text-slate-400">sophia.m@example.com</div>
-</div>
-</div>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-100 whitespace-nowrap">
-              Adopter - Exp
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg>
-              Verified
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="text-[11px] text-slate-700 font-medium block">Owns Home</span>
-<span class="text-[10px] text-slate-400">6ft Fenced Yard</span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">1 Act · 1 Ado</span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Clear
-            </span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Active</span>
-</td>
-<td class="py-3.5 px-3 text-right whitespace-nowrap">
-<div class="inline-flex items-center gap-1">
-<button class="px-2 py-1 text-[11px] font-bold text-primary-600 bg-white border border-primary-200 rounded hover:bg-primary-50">Auditing</button>
-<button class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-<button class="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded" title="Flag / Blacklist">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-</div>
+<?php if (empty($pagedUsers)): ?>
+<tr>
+<td colspan="9" class="py-10 px-4 text-center text-xs text-slate-500">
+No adopters matched your current filters. <a href="Adopters_and_User_Management_V1.php" class="text-primary-600 font-semibold underline ml-1">Clear filters</a>
 </td>
 </tr>
-<!-- Row 2: Marcus Vance -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
+<?php else: ?>
+<?php foreach ($pagedUsers as $row):
+    $isSelected = $inspectedUser && strtolower($inspectedUser['email']) === strtolower($row['email']);
+    $inspectQuery = http_build_query(array_filter([
+        'email' => $row['email'],
+        'q' => $searchQ,
+        'role' => $roleFilter,
+        'verification' => $verifFilter,
+        'housing' => $housingFilter !== 'all' ? $housingFilter : '',
+        'page' => $currentPage > 1 ? $currentPage : '',
+    ]));
+    $rowUrl = 'Adopters_and_User_Management_V1.php?' . $inspectQuery . '#inspector-panel';
+    $activeAppsCount = 0;
+    $adoptedAppsCount = 0;
+    foreach ($row['apps'] as $ra) {
+        $st = strtolower((string)($ra['status'] ?? ''));
+        if (in_array($st, ['approved', 'finalized', 'adopted'], true)) {
+            $adoptedAppsCount++;
+        } elseif ($st !== 'rejected') {
+            $activeAppsCount++;
+        }
+    }
+    $roleBadgeClass = str_contains($row['role'], 'Experienced')
+        ? 'bg-purple-50 text-purple-700 border-purple-100'
+        : (str_contains($row['role'], 'Inspector') ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-blue-50 text-blue-700 border-blue-100');
+?>
+<tr onclick="if(!event.target.closest('button,form,a,input')){window.location.href=<?= htmlspecialchars(json_encode($rowUrl)) ?>;}" class="<?= $isSelected ? 'bg-red-50/40 border-l-4 border-l-[#E05A4F] hover:bg-red-50/60' : 'hover:bg-slate-50' ?> transition-colors cursor-pointer">
 <td class="py-3.5 px-3 text-center">
-<input class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
+<input value="<?= htmlspecialchars($row['email']) ?>" class="user-row-checkbox rounded border-slate-300 text-primary-600 focus:ring-primary-500 cursor-pointer" type="checkbox">
 </td>
 <td class="py-3.5 px-3">
 <div class="flex items-center gap-2.5">
-<div class="w-8 h-8 rounded-full border border-slate-300 bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-xs shrink-0 font-mono">
-                MV
-              </div>
+<div class="relative w-8 h-8 rounded-full border <?= $row['risk'] === 'blacklisted' ? 'border-rose-300 bg-rose-50 text-rose-600' : 'border-slate-300 bg-slate-100 text-slate-600' ?> flex items-center justify-center font-bold text-xs shrink-0 font-mono">
+<?= htmlspecialchars($row['initials']) ?>
+<?php if ($row['verification'] === 'verified'): ?>
+<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full ring-2 ring-white"></span>
+<?php endif; ?>
+</div>
 <div>
-<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="#">
-                  Marcus Vance
-                  <span class="text-[10px] text-slate-400 font-mono">#USR-9018</span>
+<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="<?= htmlspecialchars($rowUrl) ?>">
+<?= htmlspecialchars($row['full_name']) ?>
+<span class="text-[10px] <?= $isSelected ? 'text-primary-600 font-semibold' : 'text-slate-400' ?> font-mono"><?= htmlspecialchars($row['user_code']) ?></span>
 </a>
-<div class="text-[11px] text-slate-400">m.vance@techcorp.io</div>
+<div class="text-[11px] text-slate-400"><?= htmlspecialchars($row['email']) ?></div>
 </div>
 </div>
 </td>
 <td class="py-3.5 px-2">
-<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100 whitespace-nowrap">
-              Adopter - First
-            </span>
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap <?= $roleBadgeClass ?>">
+<?= htmlspecialchars($row['role_short']) ?>
+</span>
 </td>
 <td class="py-3.5 px-2">
+<?php if ($row['verification'] === 'verified'): ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg>
+Verified
+</span>
+<?php elseif ($row['verification'] === 'pending'): ?>
 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-<svg class="w-2.5 h-2.5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" fill="currentColor"></path></svg>
-              Pending ID
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="text-[11px] text-slate-700 font-medium block">Renting</span>
-<span class="text-[10px] text-emerald-600">Landlord Signed</span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">1 Act · 0 Ado</span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Clear
-            </span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Pending</span>
-</td>
-<td class="py-3.5 px-3 text-right whitespace-nowrap">
-<div class="inline-flex items-center gap-1">
-<button class="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100">Inspect</button>
-<button class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-<button class="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded" title="Flag / Blacklist">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-</div>
-</td>
-</tr>
-<!-- Row 3: Elena Rostova -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
-<td class="py-3.5 px-3 text-center">
-<input class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
-</td>
-<td class="py-3.5 px-3">
-<div class="flex items-center gap-2.5">
-<div class="w-8 h-8 rounded-full border border-slate-300 bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-xs shrink-0 font-mono">
-                ER
-              </div>
-<div>
-<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="#">
-                  Elena Rostova
-                  <span class="text-[10px] text-slate-400 font-mono">#USR-8991</span>
-</a>
-<div class="text-[11px] text-slate-400">elena.rostova@design.org</div>
-</div>
-</div>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100 whitespace-nowrap">
-              Home Inspector
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg>
-              Verified
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="text-[11px] text-slate-700 font-medium block">Owns Condo</span>
-<span class="text-[10px] text-slate-400">HOA Approved</span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">0 Act · 3 Ado</span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Clear
-            </span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Active</span>
-</td>
-<td class="py-3.5 px-3 text-right whitespace-nowrap">
-<div class="inline-flex items-center gap-1">
-<button class="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100">Inspect</button>
-<button class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-<button class="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded" title="Flag / Blacklist">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-</div>
-</td>
-</tr>
-<!-- Row 4: David Chen -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
-<td class="py-3.5 px-3 text-center">
-<input class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
-</td>
-<td class="py-3.5 px-3">
-<div class="flex items-center gap-2.5">
-<div class="w-8 h-8 rounded-full border border-slate-300 bg-slate-100 flex items-center justify-center font-bold text-slate-600 text-xs shrink-0 font-mono">
-                DC
-              </div>
-<div>
-<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="#">
-                  David Chen
-                  <span class="text-[10px] text-slate-400 font-mono">#USR-8965</span>
-</a>
-<div class="text-[11px] text-slate-400">dchen_austin@mail.com</div>
-</div>
-</div>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-100 whitespace-nowrap">
-              Adopter - Exp
-            </span>
-</td>
-<td class="py-3.5 px-2">
+Pending ID
+</span>
+<?php elseif ($row['verification'] === 'resubmit'): ?>
 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 whitespace-nowrap">
-              Resubmit Req
-            </span>
-</td>
-<td class="py-3.5 px-2">
-<span class="text-[11px] text-slate-700 font-medium block">Apartment</span>
-<span class="text-[10px] text-amber-600">Pending Addendum</span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">0 Act · 1 Ado</span>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 whitespace-nowrap">
-<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Under Audit
-            </span>
-</td>
-<td class="py-3.5 px-2 text-center">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Suspended</span>
-</td>
-<td class="py-3.5 px-3 text-right whitespace-nowrap">
-<div class="inline-flex items-center gap-1">
-<button class="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100">Inspect</button>
-<button class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-<button class="p-1 text-slate-400 hover:text-rose-600 hover:bg-slate-100 rounded" title="Flag / Blacklist">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-</div>
-</td>
-</tr>
-<!-- Row 5: Tyler Ross (Flagged / Blacklisted Example) -->
-<tr class="hover:bg-slate-50 transition-colors cursor-pointer">
-<td class="py-3.5 px-3 text-center">
-<input class="rounded border-slate-300 text-primary-600 focus:ring-primary-500" type="checkbox">
-</td>
-<td class="py-3.5 px-3">
-<div class="flex items-center gap-2.5">
-<div class="w-8 h-8 rounded-full border border-rose-300 bg-rose-50 flex items-center justify-center font-bold text-rose-600 text-xs shrink-0 font-mono">
-                TR
-              </div>
-<div>
-<a class="font-bold text-slate-900 hover:text-primary-600 flex items-center gap-1" href="#">
-                  Tyler Ross
-                  <span class="text-[10px] text-slate-400 font-mono">#USR-8810</span>
-</a>
-<div class="text-[11px] text-slate-400">tross_99@fakeinbox.io</div>
-</div>
-</div>
-</td>
-<td class="py-3.5 px-2">
-<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100 whitespace-nowrap">
-              Adopter - First
-            </span>
-</td>
-<td class="py-3.5 px-2">
+Resubmit Req
+</span>
+<?php elseif ($row['verification'] === 'fraud'): ?>
 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-              Fraud ID
-            </span>
+Fraud ID
+</span>
+<?php else: ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+Unverified
+</span>
+<?php endif; ?>
 </td>
 <td class="py-3.5 px-2">
-<span class="text-[11px] text-slate-700 font-medium block">Renting</span>
-<span class="text-[10px] text-rose-600">Forged Lease</span>
+<span class="text-[11px] text-slate-700 font-medium block"><?= htmlspecialchars($row['housing_primary']) ?></span>
+<span class="text-[10px] <?= $row['verification'] === 'fraud' ? 'text-rose-600' : ($row['verification'] === 'resubmit' ? 'text-amber-600' : 'text-slate-400') ?>"><?= htmlspecialchars($row['housing_sub']) ?></span>
 </td>
 <td class="py-3.5 px-2 text-center">
-<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">0 Act · 0 Ado</span>
+<span class="font-mono text-[11px] font-semibold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap"><?= $activeAppsCount ?> Act · <?= $adoptedAppsCount ?> Ado</span>
 </td>
 <td class="py-3.5 px-2">
+<?php if ($row['risk'] === 'blacklisted'): ?>
 <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 whitespace-nowrap">
 <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Blacklisted
-            </span>
+</span>
+<?php elseif ($row['risk'] === 'audit'): ?>
+<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 whitespace-nowrap">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Under Audit
+</span>
+<?php else: ?>
+<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Clear
+</span>
+<?php endif; ?>
 </td>
 <td class="py-3.5 px-2 text-center">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">Banned</span>
+<?php
+$acctBadge = match ($row['account_status']) {
+    'Banned' => 'bg-rose-100 text-rose-800',
+    'Suspended', 'Pending' => 'bg-amber-100 text-amber-800',
+    default => 'bg-emerald-100 text-emerald-800',
+};
+?>
+<span class="px-2 py-0.5 rounded text-[10px] font-bold <?= $acctBadge ?>"><?= htmlspecialchars($row['account_status']) ?></span>
 </td>
 <td class="py-3.5 px-3 text-right whitespace-nowrap">
 <div class="inline-flex items-center gap-1">
-<button class="px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100">Inspect</button>
-<button class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
+<a href="<?= htmlspecialchars($rowUrl) ?>" class="<?= $isSelected ? 'px-2 py-1 text-[11px] font-bold text-primary-600 bg-white border border-primary-200 rounded hover:bg-primary-50' : 'px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100' ?>"><?= $isSelected ? 'Auditing' : 'Inspect' ?></a>
+<form method="POST" action="Adopters_and_User_Management_V1.php" class="inline">
+<input type="hidden" name="action" value="quick_verify">
+<input type="hidden" name="target_email" value="<?= htmlspecialchars($row['email']) ?>">
+<input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+<input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+<input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+<input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+<input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+<button type="submit" class="p-1 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded" title="Verify ID">
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </button>
-<button class="p-1 text-rose-600 hover:bg-rose-50 rounded" title="Flag / Blacklist">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</form>
+<?php if (in_array($row['account_status'], ['Suspended', 'Banned'], true)): ?>
+<form method="POST" action="Adopters_and_User_Management_V1.php" onsubmit="return confirm('Reactivate this user account and restore sign-in access?');" class="inline">
+<input type="hidden" name="action" value="reactivate_account">
+<input type="hidden" name="target_email" value="<?= htmlspecialchars($row['email']) ?>">
+<input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+<input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+<input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+<input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+<input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+<button type="submit" class="p-1 text-emerald-600 hover:bg-emerald-50 rounded" title="Reactivate Account">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </button>
+</form>
+<?php else: ?>
+<form method="POST" action="Adopters_and_User_Management_V1.php" onsubmit="return confirm('Flag and suspend this user account?');" class="inline">
+<input type="hidden" name="action" value="quick_flag">
+<input type="hidden" name="target_email" value="<?= htmlspecialchars($row['email']) ?>">
+<input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+<input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+<input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+<input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+<input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+<button type="submit" class="p-1 <?= $row['risk'] === 'blacklisted' ? 'text-rose-600' : 'text-slate-400 hover:text-rose-600' ?> hover:bg-slate-100 rounded" title="Flag / Blacklist">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+</form>
+<?php endif; ?>
 </div>
 </td>
 </tr>
+<?php endforeach; ?>
+<?php endif; ?>
 </tbody>
 </table>
 </div>
 <!-- Pagination Footer -->
+<?php
+$showStart = $totalFiltered > 0 ? ($offset + 1) : 0;
+$showEnd = min($totalFiltered, $offset + $perPage);
+$pageLink = static function (int $p) use ($searchQ, $roleFilter, $verifFilter, $housingFilter, $selectedEmail): string {
+    return 'Adopters_and_User_Management_V1.php?' . http_build_query(array_filter([
+        'q' => $searchQ,
+        'role' => $roleFilter,
+        'verification' => $verifFilter,
+        'housing' => $housingFilter !== 'all' ? $housingFilter : '',
+        'email' => $selectedEmail,
+        'page' => $p,
+    ]));
+};
+?>
 <div class="bg-slate-50 px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-<span class="">Showing <strong class="text-slate-800 font-semibold">1 to 5</strong> of <strong class="text-slate-800 font-semibold">2,480</strong> users</span>
+<span>Showing <strong class="text-slate-800 font-semibold"><?= $showStart ?> to <?= $showEnd ?></strong> of <strong class="text-slate-800 font-semibold"><?= number_format($totalFiltered) ?></strong> users</span>
 <div class="flex items-center gap-1">
-<button class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 disabled:opacity-40" disabled="">&lt;</button>
-<button class="px-2.5 py-1 rounded border border-primary-500 bg-primary-50 text-primary-600 font-bold">1</button>
-<button class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">2</button>
-<button class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">3</button>
-<span class="px-1 text-slate-400">...</span>
-<button class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">496</button>
-<button class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100">&gt;</button>
+<a href="<?= $currentPage > 1 ? htmlspecialchars($pageLink($currentPage - 1)) : '#' ?>" class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 <?= $currentPage <= 1 ? 'opacity-40 pointer-events-none' : 'hover:bg-slate-100' ?>">&lt;</a>
+<?php for ($p = 1; $p <= $totalPages; $p++): ?>
+<a href="<?= htmlspecialchars($pageLink($p)) ?>" class="px-2.5 py-1 rounded border <?= $p === $currentPage ? 'border-primary-500 bg-primary-50 text-primary-600 font-bold' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100' ?>"><?= $p ?></a>
+<?php endfor; ?>
+<a href="<?= $currentPage < $totalPages ? htmlspecialchars($pageLink($currentPage + 1)) : '#' ?>" class="px-2.5 py-1 rounded border border-slate-200 bg-white text-slate-600 <?= $currentPage >= $totalPages ? 'opacity-40 pointer-events-none' : 'hover:bg-slate-100' ?>">&gt;</a>
 </div>
 </div>
 </div>
@@ -574,6 +1099,44 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- END: LeftTableSection -->
 <!-- BEGIN: RightDetailSection (5 Cols - Inspector Panel) -->
 <div class="2xl:col-span-5 space-y-4" id="inspector-panel">
+<?php if (!$inspectedUser): ?>
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm p-8 text-center text-xs text-slate-500">
+Select an adopter from the directory table or register a new user to view their live profile and verification dossier.
+</div>
+<?php else:
+    $insProf = $inspectedUser['profile'];
+    $insHH = $inspectedUser['household'];
+    $insAdopt = $inspectedUser['adopt_info'];
+    $insDocs = $inspectedUser['docs'];
+    $insAudit = $inspectedUser['audit'];
+    $govDoc = is_array($insDocs['government_id'] ?? null) ? $insDocs['government_id'] : null;
+    $govDocPath = !empty($govDoc['relative_path']) ? ('../' . ltrim((string)$govDoc['relative_path'], '/')) : '';
+    $joinedDisplay = !empty($inspectedUser['created_at']) ? date('M d, Y', strtotime((string)$inspectedUser['created_at'])) : 'Registered Member';
+    $resPetsDesc = [];
+    if ((int)($insHH['dogs'] ?? 0) > 0) $resPetsDesc[] = (int)$insHH['dogs'] . ' Dog(s)';
+    if ((int)($insHH['cats'] ?? 0) > 0) $resPetsDesc[] = (int)$insHH['cats'] . ' Cat(s)';
+    foreach ((array)($insHH['additional_pets'] ?? []) as $ap) {
+        if (!empty($ap['type'])) $resPetsDesc[] = (int)($ap['count'] ?? 1) . ' ' . $ap['type'];
+    }
+    $hhAdults = (int)($insHH['adults'] ?? 0);
+    $hhChildren = (int)($insHH['children'] ?? 0);
+    $hhSeniors = (int)($insHH['seniors'] ?? 0);
+    $hhParts = [];
+    if ($hhAdults > 0) $hhParts[] = $hhAdults . ' Adult(s)';
+    if ($hhChildren > 0) $hhParts[] = $hhChildren . ' Child(ren)';
+    if ($hhSeniors > 0) $hhParts[] = $hhSeniors . ' Senior(s)';
+    $hhSummaryText = !empty($hhParts) ? implode(', ', $hhParts) : ((string)($insAdopt['occupants_details'] ?? 'Not specified'));
+    $expRaw = (string)($insAdopt['experience_level'] ?? '');
+    $expDisplay = match ($expRaw) {
+        'experienced' => 'Experienced Pet Owner',
+        'family_pets' => 'Grew Up With Family Pets',
+        'first_time' => 'First-Time Primary Adopter',
+        default => ($inspectedUser['role'] === 'Adopter - Experienced' ? 'Experienced Caregiver' : 'First-Time Adopter'),
+    };
+    $finResp = trim((string)($insAdopt['financial_responsibility'] ?? ''));
+    $budgetText = $finResp !== '' ? ($finResp . ' • ₱30,000+ Emergency Care Reserve') : '₱30,000 Emergency Vet Budget Declared';
+    $auditNoteVal = trim((string)($insAudit['audit_note'] ?? ''));
+?>
 <!-- Profile Audit Inspector Box -->
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
 <!-- Inspector Header -->
@@ -585,212 +1148,240 @@ require_once __DIR__ . '/admin_helpers.php';
 <line stroke="currentColor" x1="0" x2="100" y1="0" y2="100"></line>
 <line stroke="currentColor" x1="0" x2="100" y1="100" y2="0"></line>
 </svg>
-<span class="relative text-xs font-bold text-slate-600">SM</span>
-<span class="absolute bottom-1 right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white"></span>
+<span class="relative text-xs font-bold text-slate-600"><?= htmlspecialchars($inspectedUser['initials']) ?></span>
+<span class="absolute bottom-1 right-1 w-3 h-3 <?= $inspectedUser['verification'] === 'verified' ? 'bg-emerald-500' : 'bg-amber-400' ?> rounded-full border-2 border-white"></span>
 </div>
 <div>
 <div class="flex items-center gap-2">
-<h2 class="text-lg font-bold text-slate-900 tracking-tight">Sophia Martinez</h2>
-<span class="text-[11px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold border border-slate-200">#USR-9024</span>
+<h2 class="text-lg font-bold text-slate-900 tracking-tight"><?= htmlspecialchars($inspectedUser['full_name']) ?></h2>
+<span class="text-[11px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold border border-slate-200"><?= htmlspecialchars($inspectedUser['user_code']) ?></span>
 </div>
-<p class="text-xs text-slate-500 font-normal">Joined June 14, 2025 • Austin Regional Hub</p>
-<div class="flex items-center gap-1.5 mt-1.5">
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wider">Verified Adopter</span>
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wider">Experienced</span>
-<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 uppercase tracking-wider">Risk: Clear</span>
+<p class="text-xs text-slate-500 font-normal">Joined <?= htmlspecialchars($joinedDisplay) ?> • <?= htmlspecialchars($inspectedUser['hub_label']) ?></p>
+<div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
+<span class="px-2 py-0.5 rounded text-[10px] font-bold <?= $inspectedUser['verification'] === 'verified' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200' ?> border uppercase tracking-wider"><?= htmlspecialchars(strtoupper($inspectedUser['verification'])) ?></span>
+<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wider"><?= htmlspecialchars($inspectedUser['role_short']) ?></span>
+<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 uppercase tracking-wider">Risk: <?= htmlspecialchars(ucfirst($inspectedUser['risk'])) ?></span>
 </div>
 </div>
 </div>
-<button class="text-slate-400 hover:text-slate-600 p-1">
-<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
 </div>
 <!-- Tabs: Profile & Housing | Activity & Contracts | Document Auditor -->
 <div class="flex border-b border-slate-200 mt-4 -mb-5 gap-1">
-<button class="pb-2.5 px-3 text-xs font-bold uppercase tracking-wider text-primary-600 border-b-2 border-primary-600">Profile &amp; Housing</button>
-<button class="pb-2.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800">Activity &amp; Contracts</button>
-<button class="pb-2.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800">Document Auditor</button>
+<button type="button" onclick="switchInspectorTab('all')" id="tab-all" class="inspector-tab pb-2.5 px-3 text-xs font-bold uppercase tracking-wider text-primary-600 border-b-2 border-primary-600">Profile &amp; Housing</button>
+<button type="button" onclick="switchInspectorTab('activity')" id="tab-activity" class="inspector-tab pb-2.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800">Activity &amp; Contracts</button>
+<button type="button" onclick="switchInspectorTab('audit')" id="tab-audit" class="inspector-tab pb-2.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800">Document Auditor</button>
 </div>
 </div>
 <!-- Inspector Body Modules -->
+<form method="POST" action="Adopters_and_User_Management_V1.php" id="audit-form">
+<input type="hidden" name="action" id="audit-form-action" value="save_audit">
+<input type="hidden" name="target_email" value="<?= htmlspecialchars($inspectedUser['email']) ?>">
+<input type="hidden" name="verification_decision" id="verification-decision-input" value="<?= htmlspecialchars($inspectedUser['verification']) ?>">
+<input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+<input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+<input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+<input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+<input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
 <div class="p-5 space-y-6">
 <!-- Module A: Personal & Contact Details -->
-<div class="space-y-3">
-<div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+<div class="space-y-3 inspector-mod mod-profile">
+<div class="flex items-center justify-between border-b border-slate-100 pb-1.5 gap-2 flex-wrap">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">A. Personal &amp; Contact Details</span>
-<span class="text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
-<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-          Phone SMS Verified
-        </span>
+<div class="flex items-center gap-2.5">
+  <span class="text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
+    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+    <?= htmlspecialchars($inspectedUser['email']) ?>
+  </span>
+  <button type="button" onclick="openEditUserModal();" class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded transition-colors" title="Edit user details or reset password">
+    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+    Edit / Password
+  </button>
+</div>
 </div>
 <div class="grid grid-cols-2 gap-3 text-xs">
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Legal Full Name</span>
-<span class="text-slate-800 font-medium">Sophia Isabella Martinez</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars($inspectedUser['full_name']) ?></span>
 </div>
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Direct Phone</span>
-<span class="text-slate-800 font-medium font-mono">+1 (512) 892-4410</span>
+<span class="text-slate-800 font-medium font-mono"><?= htmlspecialchars($inspectedUser['phone']) ?></span>
 </div>
 <div class="col-span-2">
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Residential Address</span>
-<span class="text-slate-800 font-medium">4829 Westlake Ridge Dr, Austin, TX 78746</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars($inspectedUser['full_address']) ?></span>
 </div>
 </div>
-<!-- Gov ID Document Box with wireframe preview -->
-<div class="bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between">
-<div class="flex items-center gap-2.5">
+<?php
+    $govExt = $govDocPath !== '' ? strtolower(pathinfo($govDocPath, PATHINFO_EXTENSION)) : '';
+    $isGovImage = in_array($govExt, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+    $isGovPdf = ($govExt === 'pdf');
+?>
+<!-- Gov ID Document Box with preview -->
+<div class="bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
+<div class="flex items-center gap-2.5 min-w-0">
+<?php if ($govDocPath !== '' && $isGovImage): ?>
+<a href="<?= htmlspecialchars($govDocPath) ?>" target="_blank" class="w-12 h-9 bg-white border border-slate-300 rounded overflow-hidden flex items-center justify-center shrink-0 hover:ring-2 hover:ring-[#E05A4F] transition-all" title="Open full Government ID">
+  <img src="<?= htmlspecialchars($govDocPath) ?>" alt="Government ID" class="w-full h-full object-cover">
+</a>
+<?php elseif ($govDocPath !== '' && $isGovPdf): ?>
+<a href="<?= htmlspecialchars($govDocPath) ?>" target="_blank" class="w-12 h-9 bg-rose-50 border border-rose-200 rounded flex items-center justify-center shrink-0 text-[10px] font-bold text-rose-700 font-mono">PDF</a>
+<?php else: ?>
 <div class="w-10 h-7 bg-white border border-slate-300 rounded relative overflow-hidden flex items-center justify-center shrink-0">
 <svg class="absolute inset-0 w-full h-full text-slate-300 stroke-1" preserveAspectRatio="none" viewBox="0 0 100 100">
 <line stroke="currentColor" x1="0" x2="100" y1="0" y2="100"></line>
 <line stroke="currentColor" x1="0" x2="100" y1="100" y2="0"></line>
 </svg>
 </div>
-<div>
-<span class="text-xs font-bold text-slate-800 block">Driver License - Texas</span>
-<span class="text-[10px] text-slate-400">Exp: 2028-11 • Digitally Verified via Stripe Identity</span>
+<?php endif; ?>
+<div class="min-w-0">
+<span class="text-xs font-bold text-slate-800 block truncate"><?= htmlspecialchars($govDoc ? ($govDoc['original_name'] ?? 'PhilSys National ID / Gov ID') : 'PhilSys National ID / Gov ID') ?></span>
+<span class="text-[10px] text-slate-400"><?= $govDocPath !== '' ? 'Uploaded Document • Verified via Adoptly PH Review' : 'No ID file uploaded by user yet' ?></span>
 </div>
 </div>
-<button class="text-xs font-semibold text-primary-600 hover:underline">View File</button>
+<?php if ($govDocPath !== ''): ?>
+<a href="<?= htmlspecialchars($govDocPath) ?>" target="_blank" class="text-xs font-semibold text-primary-600 hover:underline shrink-0">View File</a>
+<?php else: ?>
+<span class="text-[11px] font-semibold text-slate-400 shrink-0">Pending</span>
+<?php endif; ?>
 </div>
 </div>
 <!-- Module B: Housing & Living Conditions -->
-<div class="space-y-3">
+<div class="space-y-3 inspector-mod mod-profile">
 <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">B. Housing &amp; Environment Audit</span>
-<span class="text-[10px] font-mono bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-bold border border-emerald-200">INSPECTED</span>
+<span class="text-[10px] font-mono bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-bold border border-emerald-200"><?= !empty($insHH) ? 'ON FILE' : 'PENDING' ?></span>
 </div>
 <div class="grid grid-cols-2 gap-3 text-xs">
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Property Type</span>
-<span class="text-slate-800 font-medium">Single-Family House</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars((string)($insHH['residence_type'] ?? 'Not specified')) ?></span>
 </div>
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Ownership</span>
-<span class="text-slate-800 font-medium">Owns Home (Mortgage Verified)</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars((string)($insHH['residence_ownership'] ?? 'Not specified')) ?></span>
 </div>
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Yard &amp; Perimeter</span>
-<span class="text-slate-800 font-medium">Fully Fenced (6ft Wood)</span>
+<span class="text-slate-800 font-medium"><?= !empty($insHH['property_features']) ? htmlspecialchars(ucwords(str_replace('_', ' ', implode(', ', (array)$insHH['property_features'])))) : 'Standard Indoor Setup' ?></span>
 </div>
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Household Composition</span>
-<span class="text-slate-800 font-medium">2 Adults, 1 Child (Age 9)</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars($hhSummaryText) ?></span>
 </div>
 </div>
 <div class="bg-blue-50/50 border border-blue-100 rounded-lg p-2.5 text-xs text-blue-900 flex items-start gap-2">
 <svg class="w-4 h-4 text-blue-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span class="">Current Resident Pet: 1 Golden Retriever (4 yrs old, neutered, up-to-date core vaccines on file).</span>
+<span><?= !empty($resPetsDesc) ? ('Current Resident Pets: ' . htmlspecialchars(implode(', ', $resPetsDesc)) . '.') : 'Current Resident Pets: None declared in household profile.' ?></span>
 </div>
 </div>
 <!-- Module C: Caregiver Experience & Pet Care Readiness -->
-<div class="space-y-3">
+<div class="space-y-3 inspector-mod mod-profile">
 <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">C. Caregiver Experience &amp; Lifestyle</span>
 </div>
 <div class="grid grid-cols-2 gap-3 text-xs">
 <div>
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Caregiver History</span>
-<span class="text-slate-800 font-medium">12+ yrs Canine &amp; Feline</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars($expDisplay) ?></span>
 </div>
 <div>
-<span class="text-slate-400 block text-[10px] uppercase font-semibold">Work Routine</span>
-<span class="text-slate-800 font-medium">Hybrid (Pet alone max 2-3h)</span>
+<span class="text-slate-400 block text-[10px] uppercase font-semibold">Household Consent</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars((string)($insHH['household_agreement'] ?? ($insAdopt['adoption_category'] ?? 'Standard Application'))) ?></span>
 </div>
 <div class="col-span-2">
 <span class="text-slate-400 block text-[10px] uppercase font-semibold">Emergency Vet Budget</span>
-<span class="text-slate-800 font-medium">Dedicated Pet Insurance + $3,000 Emergency Fund</span>
+<span class="text-slate-800 font-medium"><?= htmlspecialchars($budgetText) ?></span>
 </div>
 </div>
 </div>
 <!-- Module D: Active Applications, Scheduled Meet & Greet, Adoption Contracts & Microchip -->
-<div class="space-y-3">
+<div class="space-y-3 inspector-mod mod-activity">
 <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">D. Platform Activity &amp; Applications</span>
 </div>
-<!-- Application pill card (Bella) -->
+<?php if (empty($inspectedUser['apps'])): ?>
+<div class="border border-slate-200 rounded-lg p-3 text-xs text-slate-500 bg-slate-50/50">
+No adoption applications submitted by this user yet.
+</div>
+<?php else: ?>
+<?php foreach ($inspectedUser['apps'] as $appRow):
+    $stLabel = $appRow['status_label'] ?: ('Stage ' . (int)$appRow['stage']);
+    $appTime = !empty($appRow['created_at']) ? date('Y-m-d H:i', strtotime((string)$appRow['created_at'])) . ' PHT' : 'Recent';
+?>
 <div class="border border-slate-200 rounded-lg p-3 space-y-2 hover:border-slate-300 transition-colors bg-white">
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
-<span class="font-bold text-xs text-slate-900">Bella (Cat)</span>
-<span class="text-[10px] font-mono text-slate-400">#APP-8842</span>
+<span class="font-bold text-xs text-slate-900"><?= htmlspecialchars((string)($appRow['pet_name'] ?: 'Unnamed Pet')) ?></span>
+<span class="text-[10px] font-mono text-slate-400"><?= htmlspecialchars((string)$appRow['reference_id']) ?></span>
 </div>
-<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Stage 3: Meet &amp; Greet</span>
+<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Stage <?= (int)$appRow['stage'] ?>: <?= htmlspecialchars((string)$stLabel) ?></span>
 </div>
 <div class="flex items-center justify-between text-[11px] text-slate-500">
-<span class="">Scheduled Meet: <strong class="font-mono text-slate-700">2026-09-15 14:00 CST</strong></span>
-<span class="text-emerald-600 font-semibold inline-flex items-center gap-1">
-<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"></path></svg>
-            Slot Confirmed
-          </span>
+<span>Submitted: <strong class="font-mono text-slate-700"><?= htmlspecialchars($appTime) ?></strong></span>
+<a href="ADOPTION_REVIEW_V1.php?search=<?= urlencode((string)$appRow['reference_id']) ?>" class="text-primary-600 font-semibold hover:underline">Open Review &rarr;</a>
 </div>
 </div>
-<!-- Past completed adoption record (Max) with check-in records -->
-<div class="border border-slate-200 rounded-lg p-3 text-xs bg-slate-50/50 space-y-1.5">
-<div class="flex items-center justify-between">
-<span class="font-bold text-slate-800">Past Adoption: Max (Retriever Mix)</span>
-<span class="text-[10px] text-slate-400">Adopted May 2024</span>
-</div>
-<div class="text-[11px] text-slate-600 font-mono">Microchip: #985141002348912</div>
-<div class="flex items-center gap-2 pt-1 border-t border-slate-200/60 text-[10px]">
-<span class="text-emerald-700 font-semibold flex items-center gap-1">
-<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg> 30-Day
-          </span>
-<span class="text-slate-300">•</span>
-<span class="text-emerald-700 font-semibold flex items-center gap-1">
-<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg> 90-Day
-          </span>
-<span class="text-slate-300">•</span>
-<span class="text-emerald-700 font-semibold flex items-center gap-1">
-<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg> 180-Day Post-Adoption Check-in Done
-          </span>
-</div>
-</div>
+<?php endforeach; ?>
+<?php endif; ?>
 </div>
 <!-- Module E: Safety, Screening & Verification Controls (Document Auditor) -->
-<div class="space-y-3 pt-2 border-t border-slate-200">
+<div class="space-y-3 pt-2 border-t border-slate-200 inspector-mod mod-audit">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">E. Safety, Screening &amp; Verification Controls</span>
 <!-- Auditor Action Buttons: Approved | Requires Resubmission | Fake Document / Flag Fraud -->
 <div class="grid grid-cols-3 gap-2">
-<button class="px-2.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm flex items-center justify-center gap-1 transition-colors">
+<button type="button" onclick="selectAuditDecision('verified', this)" class="decision-btn px-2.5 py-1.5 text-xs rounded-lg flex items-center justify-center gap-1 transition-colors <?= $inspectedUser['verification'] === 'verified' ? 'font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm' : 'font-medium bg-slate-100 text-slate-700 hover:bg-slate-200' ?>">
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
           Approved
         </button>
-<button class="px-2.5 py-1.5 text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-center transition-colors">
+<button type="button" onclick="selectAuditDecision('resubmit', this)" class="decision-btn px-2.5 py-1.5 text-xs rounded-lg text-center transition-colors <?= $inspectedUser['verification'] === 'resubmit' ? 'font-bold bg-amber-600 text-white shadow-sm' : 'font-medium bg-slate-100 text-slate-700 hover:bg-slate-200' ?>">
           Requires Resubmission
         </button>
-<button class="px-2.5 py-1.5 text-xs font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-center transition-colors">
+<button type="button" onclick="selectAuditDecision('fraud', this)" class="decision-btn px-2.5 py-1.5 text-xs rounded-lg text-center transition-colors <?= $inspectedUser['verification'] === 'fraud' ? 'font-bold bg-rose-600 text-white border border-rose-700 shadow-sm' : 'font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200' ?>">
           Fake Document / Flag Fraud
         </button>
 </div>
 <!-- Blacklist & Warning System: Staff Audit Log Notes Textarea -->
 <div>
 <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Staff Audit Log Note</label>
-<textarea class="w-full text-xs rounded-lg border-slate-200 focus:ring-primary-500 focus:border-primary-500 placeholder:text-slate-400 text-slate-700" rows="2">Home inspection completed 2025-08-10. Fencing secure, friendly temperament with resident dog.</textarea>
+<textarea name="audit_note" class="w-full text-xs rounded-lg border-slate-200 focus:ring-primary-500 focus:border-primary-500 placeholder:text-slate-400 text-slate-700" rows="2" placeholder="Record PhilSys verification, Barangay clearance, or screening notes..."><?= htmlspecialchars($auditNoteVal) ?></textarea>
 </div>
 <!-- Role Management: Super-Admin Platform Role Assignment -->
 <div class="flex items-center justify-between pt-1">
 <span class="text-xs text-slate-600 font-medium">Assigned Platform Role:</span>
-<select class="text-xs border-slate-200 rounded-lg py-1 px-2 font-semibold text-slate-700 focus:ring-primary-500">
-<option selected="">Adopter - Experienced</option>
-<option>Adopter - First Time</option>
-<option>Home Inspector</option>
-<option>Shelter Partner Admin</option>
+<select name="assigned_role" class="text-xs border-slate-200 rounded-lg py-1 px-2 font-semibold text-slate-700 focus:ring-primary-500">
+<option value="Adopter - Experienced" <?= $inspectedUser['role'] === 'Adopter - Experienced' ? 'selected' : '' ?>>Adopter - Experienced</option>
+<option value="Adopter - First Time" <?= $inspectedUser['role'] === 'Adopter - First Time' ? 'selected' : '' ?>>Adopter - First Time</option>
+<option value="Home Inspector" <?= $inspectedUser['role'] === 'Home Inspector' ? 'selected' : '' ?>>Home Inspector</option>
+<option value="Shelter Partner Admin" <?= $inspectedUser['role'] === 'Shelter Partner Admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>
 </select>
 </div>
 </div>
 </div>
-<!-- Inspector Sticky Footer CTA: Flag Account / Blacklist and Save & Update Audit -->
-<div class="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex items-center justify-between">
-<button class="px-3.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-300 rounded-lg transition-colors">
+<!-- Inspector Sticky Footer CTA: Flag / Reactivate / Delete and Save & Update Audit -->
+<div class="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+  <div class="flex items-center gap-2">
+    <?php if (in_array($inspectedUser['account_status'], ['Suspended', 'Banned'], true)): ?>
+    <button type="submit" onclick="document.getElementById('audit-form-action').value='reactivate_account'; return confirm('Reactivate this adopter account and allow sign-in again?');" class="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors">
+      Reactivate Account
+    </button>
+    <?php else: ?>
+    <button type="submit" onclick="document.getElementById('audit-form-action').value='flag_account'; return confirm('Flag and blacklist/suspend this account?');" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-300 rounded-lg transition-colors">
       Flag Account / Blacklist
     </button>
-<button class="px-4 py-1.5 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-      Save &amp; Update Audit
+    <?php endif; ?>
+    <button type="submit" onclick="document.getElementById('audit-form-action').value='delete_user'; return confirm('Permanently delete this user and any non-finalized application drafts? Users with approved/finalized contracts cannot be deleted.');" class="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors" title="Delete User">
+      Delete
     </button>
+  </div>
+  <button type="submit" onclick="document.getElementById('audit-form-action').value='save_audit';" class="px-4 py-1.5 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
+    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+    Save &amp; Update Audit
+  </button>
 </div>
+</form>
 </div>
+<?php endif; ?>
 </div>
 <!-- END: RightDetailSection -->
 </div>
@@ -801,8 +1392,365 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- END: MainContentArea -->
 </div>
 <!-- END: MasterLayoutWrapper -->
+<script>
+function selectAuditDecision(val, btn) {
+  var input = document.getElementById('verification-decision-input');
+  if (input) input.value = val;
+  document.querySelectorAll('.decision-btn').forEach(function(b) {
+    b.className = 'decision-btn px-2.5 py-1.5 text-xs rounded-lg text-center transition-colors font-medium bg-slate-100 text-slate-700 hover:bg-slate-200';
+  });
+  if (val === 'verified') {
+    btn.className = 'decision-btn px-2.5 py-1.5 text-xs rounded-lg flex items-center justify-center gap-1 transition-colors font-bold bg-emerald-600 text-white shadow-sm';
+  } else if (val === 'resubmit') {
+    btn.className = 'decision-btn px-2.5 py-1.5 text-xs rounded-lg text-center transition-colors font-bold bg-amber-600 text-white shadow-sm';
+  } else {
+    btn.className = 'decision-btn px-2.5 py-1.5 text-xs rounded-lg text-center transition-colors font-bold bg-rose-600 text-white border border-rose-700 shadow-sm';
+  }
+}
+function switchInspectorTab(tab) {
+  document.querySelectorAll('.inspector-tab').forEach(function(t) {
+    t.className = 'inspector-tab pb-2.5 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-800';
+  });
+  var activeBtn = document.getElementById('tab-' + tab);
+  if (activeBtn) {
+    activeBtn.className = 'inspector-tab pb-2.5 px-3 text-xs font-bold uppercase tracking-wider text-primary-600 border-b-2 border-primary-600';
+  }
+  document.querySelectorAll('.inspector-mod').forEach(function(m) {
+    if (tab === 'all') {
+      m.style.display = '';
+    } else if (tab === 'activity') {
+      m.style.display = m.classList.contains('mod-activity') ? '' : 'none';
+    } else if (tab === 'audit') {
+      m.style.display = m.classList.contains('mod-audit') ? '' : 'none';
+    }
+  });
+}
 
+function openRegisterUserModal() {
+  var modal = document.getElementById('register-user-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    var firstInput = modal.querySelector('input[name="full_name"]');
+    if (firstInput) firstInput.focus();
+  }
+}
 
+function closeRegisterUserModal() {
+  var modal = document.getElementById('register-user-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
 
+function openEditUserModal() {
+  var modal = document.getElementById('edit-user-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    var firstInput = modal.querySelector('input[name="full_name"]');
+    if (firstInput) firstInput.focus();
+  }
+}
 
+function closeEditUserModal() {
+  var modal = document.getElementById('edit-user-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function updateBulkBar() {
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('.user-row-checkbox'));
+  var checked = boxes.filter(function(cb) { return cb.checked; });
+  var bar = document.getElementById('bulk-action-bar');
+  var countEl = document.getElementById('bulk-selected-count');
+  var selectAll = document.getElementById('select-all-users');
+  if (countEl) countEl.textContent = String(checked.length);
+  if (bar) {
+    if (checked.length > 0) {
+      bar.classList.remove('hidden');
+    } else {
+      bar.classList.add('hidden');
+    }
+  }
+  if (selectAll && boxes.length > 0) {
+    selectAll.checked = checked.length === boxes.length;
+    selectAll.indeterminate = checked.length > 0 && checked.length < boxes.length;
+  }
+}
+
+function clearBulkSelection() {
+  document.querySelectorAll('.user-row-checkbox').forEach(function(cb) {
+    cb.checked = false;
+  });
+  var selectAll = document.getElementById('select-all-users');
+  if (selectAll) {
+    selectAll.checked = false;
+    selectAll.indeterminate = false;
+  }
+  updateBulkBar();
+}
+
+function submitBulkAction(op) {
+  var checked = Array.prototype.slice.call(document.querySelectorAll('.user-row-checkbox')).filter(function(cb) { return cb.checked; });
+  if (checked.length === 0) {
+    alert('Please select at least one user row first.');
+    return;
+  }
+  var labelMap = {
+    verify: 'mark IDs as Verified for',
+    reactivate: 'reactivate accounts for',
+    suspend: 'suspend sign-in access for'
+  };
+  if (!confirm('Are you sure you want to ' + (labelMap[op] || 'update') + ' ' + checked.length + ' selected user(s)?')) {
+    return;
+  }
+  var container = document.getElementById('bulk-emails-container');
+  var opInput = document.getElementById('bulk-op-input');
+  var form = document.getElementById('bulk-action-form');
+  if (!container || !opInput || !form) return;
+  container.innerHTML = '';
+  opInput.value = op;
+  checked.forEach(function(cb) {
+    var hidden = document.createElement('input');
+    hidden.type = 'hidden';
+    hidden.name = 'selected_emails[]';
+    hidden.value = cb.value;
+    container.appendChild(hidden);
+  });
+  form.submit();
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  var selectAll = document.getElementById('select-all-users');
+  if (selectAll) {
+    selectAll.addEventListener('change', function() {
+      var target = !!selectAll.checked;
+      document.querySelectorAll('.user-row-checkbox').forEach(function(cb) {
+        cb.checked = target;
+      });
+      updateBulkBar();
+    });
+  }
+  document.querySelectorAll('.user-row-checkbox').forEach(function(cb) {
+    cb.addEventListener('change', updateBulkBar);
+  });
+
+  document.addEventListener('keydown', function(e) {
+    if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') {
+      e.preventDefault();
+      var searchInput = document.getElementById('global-user-search');
+      if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+      }
+    } else if (e.key === 'Escape') {
+      closeRegisterUserModal();
+      closeEditUserModal();
+    }
+  });
+});
+</script>
+
+<!-- Register New User Modal -->
+<div id="register-user-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onclick="if(event.target===this){closeRegisterUserModal();}">
+  <div class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
+    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+      <div>
+        <h2 class="text-base font-bold text-slate-900">Register New Adopter / User</h2>
+        <p class="text-[11px] text-slate-500">Creates a full user account directly in the Adoptly users database.</p>
+      </div>
+      <button type="button" onclick="closeRegisterUserModal();" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">✕</button>
+    </div>
+    <form method="POST" action="Adopters_and_User_Management_V1.php" class="p-6 space-y-4 text-xs">
+      <input type="hidden" name="action" value="register_user">
+      <input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+      <input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+      <input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+      <input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+      <input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Full Name <span class="text-rose-500">*</span></label>
+          <input type="text" name="full_name" required placeholder="e.g. Maria Clara Santos" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Email Address <span class="text-rose-500">*</span></label>
+          <input type="email" name="email" required placeholder="adopter@example.com" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Temporary Password <span class="text-rose-500">*</span></label>
+          <input type="password" name="password" required minlength="6" placeholder="Min. 6 characters" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Confirm Password <span class="text-rose-500">*</span></label>
+          <input type="password" name="confirm_password" required minlength="6" placeholder="Repeat password" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Mobile Phone</label>
+          <input type="text" name="phone" placeholder="+63 917 555 0100" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Street Address</label>
+          <input type="text" name="address" placeholder="Barangay / Street" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">City</label>
+          <input type="text" name="city" placeholder="Quezon City" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Province / NCR</label>
+          <input type="text" name="state" placeholder="Metro Manila" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">ZIP</label>
+          <input type="text" name="zip" placeholder="1100" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Assigned Role</label>
+          <select name="assigned_role" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
+            <option value="New Adopter">New Adopter</option>
+            <option value="Experienced Adopter">Experienced Adopter</option>
+            <option value="Volunteer / Foster">Volunteer / Foster</option>
+            <option value="Home Inspector">Home Inspector</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Initial Verification</label>
+          <select name="initial_verification" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
+            <option value="pending">Pending Review</option>
+            <option value="verified">Pre-Verified ID</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Account Status</label>
+          <select name="initial_status" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button type="button" onclick="closeRegisterUserModal();" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg">Cancel</button>
+        <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm">Create User Account</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<?php if ($inspectedUser):
+    $edProf = $inspectedUser['profile'];
+    $edAcctRaw = strtolower((string)($edProf['account_status'] ?? 'active'));
+    $edCity = (string)($edProf['city'] ?? '');
+    $edState = (string)($edProf['state'] ?? '');
+    $edZip = (string)($edProf['zip'] ?? '');
+    $edAddr = (string)($edProf['address'] ?? '');
+?>
+<!-- Edit User / Password Reset Modal -->
+<div id="edit-user-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onclick="if(event.target===this){closeEditUserModal();}">
+  <div class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
+    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+      <div>
+        <h2 class="text-base font-bold text-slate-900">Edit User Details &amp; Password</h2>
+        <p class="text-[11px] text-slate-500 font-mono"><?= htmlspecialchars($inspectedUser['email']) ?></p>
+      </div>
+      <button type="button" onclick="closeEditUserModal();" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">✕</button>
+    </div>
+    <form method="POST" action="Adopters_and_User_Management_V1.php" class="p-6 space-y-4 text-xs">
+      <input type="hidden" name="action" value="edit_user">
+      <input type="hidden" name="target_email" value="<?= htmlspecialchars($inspectedUser['email']) ?>">
+      <input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+      <input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+      <input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+      <input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+      <input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Legal Full Name <span class="text-rose-500">*</span></label>
+          <input type="text" name="full_name" required value="<?= htmlspecialchars($inspectedUser['full_name']) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Direct Phone</label>
+          <input type="text" name="phone" value="<?= htmlspecialchars((string)($edProf['phone'] ?? $inspectedUser['phone'])) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Street Address</label>
+        <input type="text" name="address" value="<?= htmlspecialchars($edAddr) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">City</label>
+          <input type="text" name="city" value="<?= htmlspecialchars($edCity) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Province / NCR</label>
+          <input type="text" name="state" value="<?= htmlspecialchars($edState) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">ZIP</label>
+          <input type="text" name="zip" value="<?= htmlspecialchars($edZip) ?>" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Assigned Role</label>
+          <select name="assigned_role" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
+            <option value="New Adopter" <?= $inspectedUser['role'] === 'New Adopter' ? 'selected' : '' ?>>New Adopter</option>
+            <option value="Experienced Adopter" <?= $inspectedUser['role'] === 'Experienced Adopter' ? 'selected' : '' ?>>Experienced Adopter</option>
+            <option value="Volunteer / Foster" <?= $inspectedUser['role'] === 'Volunteer / Foster' ? 'selected' : '' ?>>Volunteer / Foster</option>
+            <option value="Home Inspector" <?= $inspectedUser['role'] === 'Home Inspector' ? 'selected' : '' ?>>Home Inspector</option>
+            <option value="Shelter Partner Admin" <?= $inspectedUser['role'] === 'Shelter Partner Admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Account Status</label>
+          <select name="account_status" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
+            <option value="active" <?= $edAcctRaw !== 'suspended' ? 'selected' : '' ?>>Active</option>
+            <option value="suspended" <?= $edAcctRaw === 'suspended' ? 'selected' : '' ?>>Suspended</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100">
+        <p class="text-[11px] font-bold text-slate-700 mb-2">Password Reset (Optional — leave blank to keep current password)</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <input type="password" name="new_password" minlength="6" placeholder="New password (min. 6 chars)" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+          </div>
+          <div>
+            <input type="password" name="confirm_password" minlength="6" placeholder="Confirm new password" class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-primary-500 focus:border-primary-500">
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button type="button" onclick="closeEditUserModal();" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg">Cancel</button>
+        <button type="submit" class="px-4 py-2 text-xs font-bold text-white bg-[#E05A4F] hover:bg-[#CA483D] rounded-lg shadow-sm">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
 </body></html>

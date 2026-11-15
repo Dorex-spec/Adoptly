@@ -5,13 +5,27 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
 
 $successMsg = '';
 $errorMsg = '';
 
-// Check which pet is being viewed/edited
-$editPetParam = trim((string)($_GET['edit_pet'] ?? ''));
-$targetPetName = $editPetParam !== '' ? $editPetParam : 'Bella';
+// Check which pet is being viewed/edited (support both ?edit_pet= and ?pet=; treat "new" as a blank creation form)
+$editPetParam = trim((string)($_GET['edit_pet'] ?? ($_GET['pet'] ?? '')));
+$isNewPet = (strtolower($editPetParam) === 'new');
+$targetPetName = $isNewPet ? '' : ($editPetParam !== '' ? $editPetParam : 'Bella');
+
+$savedParam = strtolower(trim((string)($_GET['saved'] ?? '')));
+if ($savedParam !== '' && !$isNewPet) {
+    $displayPet = htmlspecialchars($targetPetName, ENT_QUOTES, 'UTF-8');
+    if ($savedParam === 'draft') {
+        $successMsg = 'Draft saved for "' . $displayPet . '" (internal draft only — hidden from public pages until published).';
+    } else {
+        $successMsg = 'Pet listing for "' . $displayPet . '" is now LIVE (' . htmlspecialchars(ucfirst($savedParam), ENT_QUOTES, 'UTF-8') . ') and synchronized with the public directory!';
+    }
+} elseif (!empty($_GET['intake_saved']) && !$isNewPet) {
+    $successMsg = 'Intake dossier for "' . htmlspecialchars($targetPetName, ENT_QUOTES, 'UTF-8') . '" finalized and synced with public listings!';
+}
 
 // Helper function to resolve default dossier data by pet name & species
 if (!function_exists('get_default_pet_dossier')) {
@@ -36,7 +50,7 @@ if (!function_exists('get_default_pet_dossier')) {
         $breed = $matched['breed'] ?? 'Domestic Short Hair Mix';
         $age = $matched['age'] ?? 'Adult';
         $gender = $matched['gender'] ?? 'Female';
-        $location = ($matched['location'] ?? 'Austin, TX') . ' - Central Shelter Branch APR-8812';
+        $location = db_normalize_ph_location($matched['location'] ?? 'Quezon City, Metro Manila') . ' - Central Shelter Branch PH-8812';
         $imgClean = !empty($matched['img']) ? ltrim(preg_replace('/^(?:\.\.\/)*photos\//', '', $matched['img']), '/') : '';
         $photoPath = $imgClean ? 'photos/' . $imgClean : 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
 
@@ -71,10 +85,10 @@ if (!function_exists('get_default_pet_dossier')) {
             'age' => $age,
             'age_details' => $age,
             'gender' => $gender,
-            'fee' => '$150.00',
+            'fee' => db_format_peso($matched['fee'] ?? 1500),
             'location' => $location,
             'coat' => 'Short Coat',
-            'size' => (in_array($lowerType, ['cat', 'rabbit', 'bird', 'hamster'], true)) ? 'Small (6-10 lbs)' : 'Medium (35-45 lbs)',
+            'size' => (in_array($lowerType, ['cat', 'rabbit', 'bird', 'hamster'], true)) ? 'Small (2.5-4.5 kg)' : 'Medium (15-20 kg)',
             'house_trained' => 'Yes (Certified)',
             'spayed' => 'Yes (Surgical record verified)',
             'microchipped' => 'Yes (RFID scan confirmed)',
@@ -99,13 +113,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'upload_media') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $isTemporaryName = ($petName === '' || strtolower($petName) === 'new');
         $target = trim((string)($_POST['target'] ?? 'slot'));
         $slotIndex = (int)($_POST['slot_index'] ?? 0);
-
-        if ($petName === '') {
-            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
-            exit;
-        }
 
         if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
             echo json_encode(['success' => false, 'error' => 'File upload error code: ' . ($_FILES['file']['error'] ?? 'missing')]);
@@ -124,8 +134,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mkdir($uploadDir, 0777, true);
         }
 
-        $safePet = preg_replace('/[^a-zA-Z0-9_-]/', '_', strtolower($petName));
-        $uniqueName = 'pet_' . $safePet . '_' . time() . '_' . substr(md5(uniqid()), 0, 6) . '.' . $ext;
+        $safePet = $isTemporaryName ? 'pending' : (preg_replace('/[^a-zA-Z0-9_-]/', '_', strtolower($petName)) ?: 'pet');
+        $uniqueName = 'pet_' . $safePet . '_' . time() . '_' . substr(md5(uniqid('', true)), 0, 6) . '.' . $ext;
         $destPath = $uploadDir . '/' . $uniqueName;
         $relPath = 'uploads/application-photos/' . $uniqueName;
 
@@ -134,32 +144,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        $existing = db_get_pet_listing($petName);
-        if (!$existing) {
-            $existing = get_default_pet_dossier($petName);
-        }
+        $existing = $isTemporaryName ? null : db_get_pet_listing($petName);
 
         if ($target === 'hero') {
-            $existing['photo'] = $relPath;
-            $saved = db_save_pet_listing($existing);
-            echo json_encode(['success' => (bool)$saved, 'target' => 'hero', 'photo' => $relPath, 'pet' => $petName]);
+            $saved = true;
+            if ($existing) {
+                $existing['photo'] = $relPath;
+                $saved = db_save_pet_listing($existing);
+            }
+            echo json_encode(['success' => (bool)$saved, 'target' => 'hero', 'photo' => $relPath, 'pet' => $petName, 'deferred' => !$existing]);
             exit;
         } else {
-            $currentGallery = db_get_pet_gallery_photos($petName, $existing);
-            if ($slotIndex >= count($currentGallery)) {
-                $currentGallery[] = $relPath;
-            } else {
-                $currentGallery[$slotIndex] = $relPath;
+            if ($existing) {
+                $currentGallery = db_get_pet_gallery_photos($petName, $existing);
+                if ($slotIndex >= count($currentGallery)) {
+                    $currentGallery[] = $relPath;
+                } else {
+                    $currentGallery[$slotIndex] = $relPath;
+                }
+                $currentGallery = array_slice(array_values($currentGallery), 0, 4);
+                $existing['gallery_photos'] = json_encode($currentGallery);
+                $saved = db_save_pet_listing($existing);
+                echo json_encode([
+                    'success' => (bool)$saved,
+                    'target' => 'slot',
+                    'slot_index' => $slotIndex,
+                    'photo' => $relPath,
+                    'gallery' => $currentGallery,
+                    'pet' => $petName
+                ]);
+                exit;
             }
-            $currentGallery = array_slice(array_values($currentGallery), 0, 4);
-            $existing['gallery_photos'] = json_encode($currentGallery);
-            $saved = db_save_pet_listing($existing);
             echo json_encode([
-                'success' => (bool)$saved,
+                'success' => true,
                 'target' => 'slot',
                 'slot_index' => $slotIndex,
                 'photo' => $relPath,
-                'gallery' => $currentGallery,
+                'deferred' => true,
                 'pet' => $petName
             ]);
             exit;
@@ -171,14 +192,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
         $galleryJson = trim((string)($_POST['gallery_photos'] ?? '[]'));
-        if ($petName === '') {
-            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+        if ($petName === '' || strtolower($petName) === 'new') {
+            echo json_encode(['success' => true, 'deferred' => true, 'gallery' => json_decode($galleryJson, true)]);
             exit;
         }
 
         $existing = db_get_pet_listing($petName);
         if (!$existing) {
-            $existing = get_default_pet_dossier($petName);
+            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'gallery' => json_decode($galleryJson, true)]);
+            exit;
         }
         $existing['gallery_photos'] = $galleryJson;
         $saved = db_save_pet_listing($existing);
@@ -190,20 +212,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
         $badgesJson = trim((string)($_POST['trust_badges'] ?? ''));
-        if ($petName === '') {
-            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+        if ($petName === '' || strtolower($petName) === 'new') {
+            echo json_encode(['success' => true, 'deferred' => true]);
             exit;
         }
 
         $existing = db_get_pet_listing($petName);
-        if ($existing) {
-            $existing['trust_badges'] = $badgesJson;
-            $saved = db_save_pet_listing($existing);
-        } else {
-            $dossierBase = get_default_pet_dossier($petName);
-            $dossierBase['trust_badges'] = $badgesJson;
-            $saved = db_save_pet_listing($dossierBase);
+        if (!$existing) {
+            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'trust_badges' => $badgesJson]);
+            exit;
         }
+        $existing['trust_badges'] = $badgesJson;
+        $saved = db_save_pet_listing($existing);
         echo json_encode(['success' => (bool)$saved, 'pet' => $petName, 'trust_badges' => $badgesJson]);
         exit;
     }
@@ -212,33 +232,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
         $traits = trim((string)($_POST['traits'] ?? ''));
-        if ($petName === '') {
-            echo json_encode(['success' => false, 'error' => 'Pet name is required']);
+        if ($petName === '' || strtolower($petName) === 'new') {
+            echo json_encode(['success' => true, 'deferred' => true, 'traits' => $traits]);
             exit;
         }
 
         $existing = db_get_pet_listing($petName);
-        if ($existing) {
-            $existing['traits'] = $traits;
-            $saved = db_save_pet_listing($existing);
-        } else {
-            // Load base dossier from catalog if available, or create fresh
-            $dossierBase = get_default_pet_dossier($petName);
-            $dossierBase['traits'] = $traits;
-            $saved = db_save_pet_listing($dossierBase);
+        if (!$existing) {
+            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'traits' => $traits]);
+            exit;
         }
+        $existing['traits'] = $traits;
+        $saved = db_save_pet_listing($existing);
         echo json_encode(['success' => (bool)$saved, 'pet' => $petName, 'traits' => $traits]);
         exit;
     }
     $petName = trim((string)($_POST['pet_name'] ?? ''));
-    if ($petName === '') {
-        $errorMsg = 'Please provide a valid pet name.';
+    if ($petName === '' || strtolower($petName) === 'new') {
+        $errorMsg = 'Please provide a valid pet name (cannot be empty or "new").';
     } else {
-        $action = trim((string)($_POST['form_action'] ?? 'publish'));
-        $status = ($action === 'draft') ? 'draft' : trim((string)($_POST['status'] ?? 'available'));
+        $action = strtolower(trim((string)($_POST['form_action'] ?? 'publish')));
+        $postedStatus = strtolower(trim((string)($_POST['status'] ?? 'available')));
+        if ($action === 'draft') {
+            $status = 'draft';
+        } else {
+            // Clicking "Publish Pet Listing" must never leave the pet hidden in draft status
+            $status = ($postedStatus === '' || $postedStatus === 'draft') ? 'available' : $postedStatus;
+        }
         
-        $feeRaw = trim((string)($_POST['fee'] ?? '150.00'));
-        $feeFormatted = (str_starts_with($feeRaw, '$') || str_starts_with($feeRaw, '₱')) ? $feeRaw : '$' . $feeRaw;
+        $feeRaw = trim((string)($_POST['fee'] ?? '1500.00'));
+        $feeFormatted = db_format_peso($feeRaw !== '' ? $feeRaw : 1500);
         
         $data = [
             'name' => $petName,
@@ -248,9 +271,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'age_details' => trim((string)($_POST['age_details'] ?? '6 months')),
             'gender' => trim((string)($_POST['gender'] ?? 'Female')),
             'fee' => $feeFormatted,
-            'location' => trim((string)($_POST['location'] ?? 'Austin, TX - Central Shelter Branch APR-8812')),
+            'location' => db_normalize_ph_location(trim((string)($_POST['location'] ?? 'Quezon City, Metro Manila - Central Shelter Branch PH-8812'))),
             'coat' => trim((string)($_POST['coat'] ?? 'Short Coat')),
-            'size' => trim((string)($_POST['size'] ?? 'Medium (9 lbs)')),
+            'size' => trim((string)($_POST['size'] ?? 'Medium (4 kg)')),
             'house_trained' => trim((string)($_POST['house_trained'] ?? 'Yes (Litterbox certified)')),
             'spayed' => trim((string)($_POST['spayed'] ?? 'Yes (Surgical record verified)')),
             'microchipped' => trim((string)($_POST['microchipped'] ?? 'Yes (RFID scan confirmed)')),
@@ -272,8 +295,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         $saved = db_save_pet_listing($data);
         if ($saved) {
+            if (!headers_sent()) {
+                header('Location: ADD_PET_LISTING.php?edit_pet=' . rawurlencode($petName) . '&saved=' . rawurlencode($status));
+                exit;
+            }
+            $isNewPet = false;
             $targetPetName = $petName;
-            $successMsg = 'Pet listing for "' . htmlspecialchars($petName) . '" successfully saved and synchronized with public directory!';
+            $successMsg = ($status === 'draft')
+                ? 'Draft saved for "' . htmlspecialchars($petName) . '" (internal draft only — hidden from public pages until published).'
+                : 'Pet listing for "' . htmlspecialchars($petName) . '" is now LIVE (' . htmlspecialchars(ucfirst($status)) . ') and synchronized with public directory!';
         } else {
             $errorMsg = 'Could not save pet listing to database.';
         }
@@ -281,8 +311,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Ensure default listings are seeded if bella requested
-$dossier = db_get_pet_listing($targetPetName);
-if (!$dossier && strcasecmp($targetPetName, 'Bella') === 0) {
+$dossier = (!$isNewPet && $targetPetName !== '') ? db_get_pet_listing($targetPetName) : null;
+if (!$isNewPet && !$dossier && strcasecmp($targetPetName, 'Bella') === 0) {
     try {
         $pdo = db_get_connection();
         db_ensure_default_pet_listings($pdo);
@@ -291,7 +321,7 @@ if (!$dossier && strcasecmp($targetPetName, 'Bella') === 0) {
 }
 
 // If pet not yet customized in database, pre-fill with species-accurate defaults from public catalog
-if (!$dossier && $targetPetName !== '') {
+if (!$isNewPet && !$dossier && $targetPetName !== '') {
     $dossier = get_default_pet_dossier($targetPetName);
 }
 
@@ -326,30 +356,56 @@ if (isset($morePets) && is_array($morePets)) {
 }
 uasort($allPetOptions, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 
-// Defaults matching Pic 2
-$curName = $dossier['name'] ?? ($targetPetName ?: 'Bella');
-$curType = $dossier['type'] ?? 'Cat';
-$curBreed = $dossier['breed'] ?? 'Domestic Short Hair Mix';
-$curAge = $dossier['age'] ?? 'Kitten (<1 yr)';
-$curAgeDetails = $dossier['age_details'] ?? '6 months';
-$curGender = $dossier['gender'] ?? 'Female';
-$curFee = $dossier['fee'] ?? '$150.00';
-$curFeeNum = preg_replace('/[^0-9.]/', '', $curFee) ?: '150.00';
-$curStatus = $dossier['status'] ?? 'available';
-$curLocation = $dossier['location'] ?? 'Austin, TX - Central Shelter Branch APR-8812';
-$curCoat = $dossier['coat'] ?? 'Short Coat';
-$curSize = $dossier['size'] ?? 'Medium (9 lbs)';
-$curHouseTrained = $dossier['house_trained'] ?? 'Yes (Litterbox certified)';
-$curSpayed = $dossier['spayed'] ?? 'Yes (Surgical record verified)';
-$curMicrochipped = $dossier['microchipped'] ?? 'Yes (RFID scan confirmed)';
-$curMicrochipId = $dossier['microchip_id'] ?? '#MC-985141002384192';
-$curVaccinated = $dossier['vaccinated'] ?? 'Up to date (Fully Core)';
-$curHealthStatus = $dossier['health_status'] ?? 'Excellent - Cleared for immediate rehoming';
-$curTagline = $dossier['tagline'] ?? 'Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in.';
-$curBio = $dossier['bio'] ?? "Bella is a ray of sunshine in cat form. She arrived at our rescue a few months ago after her previous owner had to move abroad, and she hasn't stopped stealing hearts since. She is a true social butterfly who loves to be in the same room as her humans, supervising daily chores or snoozing quietly on a sunny rug nearby.";
-$curTraits = $dossier['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social';
-$curPhoto = !empty($dossier['photo']) ? (string)$dossier['photo'] : db_resolve_pet_photo($curName, false);
-$curGallery = db_get_pet_gallery_photos($curName, $dossier);
+// Defaults for existing dossier or blank new pet
+if ($isNewPet) {
+    $curName = '';
+    $curType = 'Cat';
+    $curBreed = '';
+    $curAge = 'Adult';
+    $curAgeDetails = '';
+    $curGender = 'Female';
+    $curFee = db_format_peso(1500);
+    $curFeeNum = '1500.00';
+    $curStatus = 'available';
+    $curLocation = 'Quezon City, Metro Manila - Central Shelter Branch PH-8812';
+    $curCoat = 'Short Coat';
+    $curSize = 'Medium (4 kg)';
+    $curHouseTrained = 'Yes';
+    $curSpayed = 'Yes';
+    $curMicrochipped = 'Yes';
+    $curMicrochipId = '#MC-' . strtoupper(substr(md5((string)microtime(true)), 0, 10));
+    $curVaccinated = 'Up to date (Fully Core)';
+    $curHealthStatus = 'Excellent - Cleared for immediate rehoming';
+    $curTagline = '';
+    $curBio = '';
+    $curTraits = 'Playful, Affectionate, Curious, Gentle';
+    $curPhoto = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+    $curGallery = [];
+} else {
+    $curName = $dossier['name'] ?? ($targetPetName ?: 'Bella');
+    $curType = $dossier['type'] ?? 'Cat';
+    $curBreed = $dossier['breed'] ?? 'Domestic Short Hair Mix';
+    $curAge = $dossier['age'] ?? 'Kitten (<1 yr)';
+    $curAgeDetails = $dossier['age_details'] ?? '6 months';
+    $curGender = $dossier['gender'] ?? 'Female';
+    $curFee = db_format_peso($dossier['fee'] ?? 1500);
+    $curFeeNum = preg_replace('/[^0-9.]/', '', $curFee) ?: '1500.00';
+    $curStatus = $dossier['status'] ?? 'available';
+    $curLocation = db_normalize_ph_location($dossier['location'] ?? 'Quezon City, Metro Manila - Central Shelter Branch PH-8812');
+    $curCoat = $dossier['coat'] ?? 'Short Coat';
+    $curSize = $dossier['size'] ?? 'Medium (4 kg)';
+    $curHouseTrained = $dossier['house_trained'] ?? 'Yes (Litterbox certified)';
+    $curSpayed = $dossier['spayed'] ?? 'Yes (Surgical record verified)';
+    $curMicrochipped = $dossier['microchipped'] ?? 'Yes (RFID scan confirmed)';
+    $curMicrochipId = $dossier['microchip_id'] ?? '#MC-985141002384192';
+    $curVaccinated = $dossier['vaccinated'] ?? 'Up to date (Fully Core)';
+    $curHealthStatus = $dossier['health_status'] ?? 'Excellent - Cleared for immediate rehoming';
+    $curTagline = $dossier['tagline'] ?? 'Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in.';
+    $curBio = $dossier['bio'] ?? "Bella is a ray of sunshine in cat form. She arrived at our rescue a few months ago after her previous owner had to move abroad, and she hasn't stopped stealing hearts since. She is a true social butterfly who loves to be in the same room as her humans, supervising daily chores or snoozing quietly on a sunny rug nearby.";
+    $curTraits = $dossier['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social';
+    $curPhoto = !empty($dossier['photo']) ? (string)$dossier['photo'] : db_resolve_pet_photo($curName, false);
+    $curGallery = db_get_pet_gallery_photos($curName, $dossier);
+}
 
 // Helper to format admin relative image paths
 if (!function_exists('resolve_admin_img_src')) {
@@ -552,7 +608,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <div class="flex items-center gap-space-xs">
 <button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
-<span class="absolute top-1 right-1 w-4 h-4 bg-error text-on-error font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
+<span class="absolute top-1 right-1 w-4 h-4 bg-error text-on-error font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span>
 </button>
 <button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
@@ -595,8 +651,11 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
     <span class="material-symbols-outlined text-[18px] text-primary">pets</span>
     <label for="pet_selector" class="font-label-sm text-label-sm font-semibold text-secondary whitespace-nowrap">Editing Pet:</label>
     <select id="pet_selector" onchange="window.location.href='ADD_PET_LISTING.php?edit_pet=' + encodeURIComponent(this.value)" class="bg-transparent font-label-md text-label-md font-bold text-on-surface focus:outline-none cursor-pointer pr-2">
+      <?php if ($isNewPet): ?>
+        <option value="new" selected>— New Blank Pet Dossier —</option>
+      <?php endif; ?>
       <?php foreach ($allPetOptions as $opt): ?>
-        <option value="<?= htmlspecialchars($opt['name']) ?>" <?= (strcasecmp($curName, $opt['name']) === 0) ? 'selected' : '' ?>>
+        <option value="<?= htmlspecialchars($opt['name']) ?>" <?= (!$isNewPet && strcasecmp($curName, $opt['name']) === 0) ? 'selected' : '' ?>>
           <?= htmlspecialchars($opt['name']) ?> (<?= htmlspecialchars($opt['type']) ?>) - <?= $opt['source'] ?>
         </option>
       <?php endforeach; ?>
@@ -629,7 +688,13 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
     <span class="material-symbols-outlined text-[22px] text-emerald-600">check_circle</span>
     <span class="font-body-sm text-[13px] font-semibold"><?= htmlspecialchars($successMsg) ?></span>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="flex items-center gap-2 flex-wrap">
+    <?php if (strtolower((string)$curStatus) !== 'draft'): ?>
+    <a href="../Html/Browse_page.html" target="_blank" class="px-3 py-1.5 rounded bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-label-sm text-[12px] font-medium transition-colors flex items-center gap-1">
+      <span>View on Browse Pets</span>
+      <span class="material-symbols-outlined text-[14px]">storefront</span>
+    </a>
+    <?php endif; ?>
     <a href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-label-sm text-[12px] font-medium transition-colors flex items-center gap-1 shadow-xs">
       <span>View Public Profile</span>
       <span class="material-symbols-outlined text-[14px]">open_in_new</span>
@@ -656,13 +721,13 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Intake Batch: IN-2024-CAT-0941</span>
 <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#F7E9D7] text-[#1F1F1F]">In Progress</span>
 </div>
-<span class="font-code-num text-code-num text-secondary">Assigned Operator: Austin Paws Central (Lic: TX-AUST-8812)</span>
+<span class="font-code-num text-code-num text-secondary">Assigned Operator: Quezon City Animal Shelter (Lic: PH-QC-8812)</span>
 </div>
 </div>
 <div class="flex items-center gap-space-lg text-secondary font-label-sm text-label-sm">
 <div class="flex items-center gap-1.5">
 <span class="material-symbols-outlined text-[16px] text-secondary">schedule</span>
-<span>Intake Stamp: 14:32 CST</span>
+<span>Intake Stamp: <?= date('H:i') ?> PHT</span>
 </div>
 <div class="flex items-center gap-1.5">
 <span class="material-symbols-outlined text-[16px] text-primary">security</span>
@@ -671,7 +736,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 </div>
 </div>
 <!-- Main 12-Column Responsive Form & Workspace Layout -->
-<form id="petListingForm" method="POST" action="ADD_PET_LISTING.php?edit_pet=<?= rawurlencode($curName) ?>">
+<form id="petListingForm" method="POST" action="ADD_PET_LISTING.php?edit_pet=<?= rawurlencode($isNewPet ? 'new' : $curName) ?>">
 <div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter-desktop items-start">
 <!-- Left 8-Column Form Dossier Modules Stack -->
 <div class="xl:col-span-8 flex flex-col gap-space-lg">
@@ -699,7 +764,10 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <select name="type" id="field_type" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors cursor-pointer">
 <option value="Cat" <?= (strcasecmp($curType, 'Cat') === 0 || strcasecmp($curType, 'cats') === 0) ? 'selected' : '' ?>>Cats &amp; Felines</option>
 <option value="Dog" <?= (strcasecmp($curType, 'Dog') === 0 || strcasecmp($curType, 'dogs') === 0) ? 'selected' : '' ?>>Dogs &amp; Canines</option>
-<option value="Other" <?= (!in_array(strtolower($curType), ['cat', 'cats', 'dog', 'dogs'], true)) ? 'selected' : '' ?>>Small Animals &amp; Exotics</option>
+<option value="Rabbit" <?= (strcasecmp($curType, 'Rabbit') === 0 || strcasecmp($curType, 'rabbits') === 0) ? 'selected' : '' ?>>Rabbits</option>
+<option value="Bird" <?= (strcasecmp($curType, 'Bird') === 0 || strcasecmp($curType, 'birds') === 0) ? 'selected' : '' ?>>Birds</option>
+<option value="Hamster" <?= (strcasecmp($curType, 'Hamster') === 0 || strcasecmp($curType, 'hamsters') === 0) ? 'selected' : '' ?>>Hamsters</option>
+<option value="Other" <?= (!in_array(strtolower($curType), ['cat', 'cats', 'dog', 'dogs', 'rabbit', 'rabbits', 'bird', 'birds', 'hamster', 'hamsters'], true)) ? 'selected' : '' ?>>Small Animals &amp; Other</option>
 </select>
 </div>
 <!-- Adoption Fee -->
@@ -895,7 +963,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <input name="badge_verified_shelter" id="badge_verified_shelter" value="1" class="w-4 h-4 rounded accent-primary cursor-pointer" type="checkbox" <?= $badgeVerifiedShelter ? 'checked' : '' ?> onchange="onBadgeToggle()"/>
 <span class="font-label-md text-label-md font-semibold text-on-surface">Verified Shelter Profile</span>
 </div>
-<p class="font-body-sm text-body-sm text-secondary">Directly linked to Austin Paws Rescue state non-profit credentials.</p>
+<p class="font-body-sm text-body-sm text-secondary">Directly linked to Adoptly Philippines registered shelter partner credentials.</p>
 </label>
 </div>
 <!-- Medical Notes -->
@@ -1031,7 +1099,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
           <span class="material-symbols-outlined text-[16px] text-primary">autorenew</span>
           <span>Replace Photo</span>
         </button>
-        <button onclick="alert('Photo Frame: Resolution locked to high-definition responsive aspect ratio.');" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
+        <button onclick="const lbl = this.querySelector('span:last-child'); if (lbl) { lbl.textContent = 'Ratio Locked (HD)'; setTimeout(() => { lbl.textContent = 'Crop &amp; Frame'; }, 1800); }" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
           <span class="material-symbols-outlined text-[16px]">crop</span>
           <span>Crop &amp; Frame</span>
         </button>
@@ -1070,7 +1138,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <div class="rounded-xl overflow-hidden bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col">
 <!-- Card Image Preview -->
 <div class="relative aspect-4/3 w-full bg-[#EAEAEA] overflow-hidden">
-<img id="card_preview_img" src="<?= get_admin_pet_image($curName) ?>" alt="<?= htmlspecialchars($curName) ?> Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+<img id="card_preview_img" src="<?= htmlspecialchars(resolve_admin_img_src($curPhoto)) ?>" alt="<?= htmlspecialchars($curName ?: 'New Pet') ?> Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
 <div class="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1F1F1F]/80 text-on-primary backdrop-blur-xs font-label-sm text-label-sm font-semibold">
 <div class="w-2 h-2 rounded-full bg-[#4CAF50]"></div>
 <span id="card_preview_status"><?= ucfirst($curStatus) ?></span>
@@ -1506,8 +1574,17 @@ function handleSlotUpload(input) {
   })
   .then(r => r.json())
   .then(data => {
-    if (data.success && data.gallery) {
-      currentGallery = data.gallery;
+    if (data.success && (data.gallery || data.photo)) {
+      if (Array.isArray(data.gallery)) {
+        currentGallery = data.gallery;
+      } else if (data.photo) {
+        if (targetUploadSlot >= currentGallery.length) {
+          currentGallery.push(data.photo);
+        } else {
+          currentGallery[targetUploadSlot] = data.photo;
+        }
+        currentGallery = currentGallery.slice(0, 4);
+      }
       renderGallerySlots();
       if (statusEl) {
         statusEl.textContent = '✓ Photo added to Slot ' + (targetUploadSlot + 1);
@@ -1603,6 +1680,11 @@ function handleHeroUpload(input) {
         statusEl.textContent = '✓ Hero image replaced';
         statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
         setTimeout(() => { statusEl.classList.add('hidden'); }, 3000);
+      }
+    } else {
+      if (statusEl) {
+        statusEl.textContent = 'Upload failed: ' + (data.error || 'Server error');
+        statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
       }
     }
   })

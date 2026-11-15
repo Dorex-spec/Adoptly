@@ -1,6 +1,101 @@
 <?php 
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+$intakeAdmin = get_logged_in_admin_profile();
+$intakeMsg = '';
+$intakeErr = '';
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $formMode = trim((string)($_POST['intake_action'] ?? 'finalize'));
+    $petName = trim((string)($_POST['pet_name'] ?? ''));
+    $speciesRaw = strtolower(trim((string)($_POST['species'] ?? 'cats')));
+    if (str_contains($speciesRaw, 'dog')) {
+        $species = 'Dog';
+    } elseif (str_contains($speciesRaw, 'rabbit')) {
+        $species = 'Rabbit';
+    } elseif (str_contains($speciesRaw, 'bird')) {
+        $species = 'Bird';
+    } elseif (str_contains($speciesRaw, 'hamster')) {
+        $species = 'Hamster';
+    } elseif (str_contains($speciesRaw, 'small') || str_contains($speciesRaw, 'other')) {
+        $species = 'Other';
+    } else {
+        $species = 'Cat';
+    }
+    $breed = trim((string)($_POST['breed'] ?? 'Domestic Short Hair Mix'));
+    $gender = ucfirst(strtolower(trim((string)($_POST['gender'] ?? 'Female'))));
+    $ageStage = trim((string)($_POST['age_group'] ?? 'Kitten (< 1 yr)'));
+    $weightVal = trim((string)($_POST['weight_val'] ?? '4.1'));
+    $feeRaw = preg_replace('/[^0-9.]/', '', (string)($_POST['adoption_fee'] ?? '1500.00'));
+    $feeNum = $feeRaw !== '' ? (float)$feeRaw : 1500.00;
+    $feeDisplay = db_format_peso($feeNum);
+    $status = strtolower(trim((string)($_POST['catalog_status'] ?? 'available')));
+    $notes = trim((string)($_POST['intake_notes'] ?? ''));
+    $clinicalNotes = trim((string)($_POST['clinical_notes'] ?? ''));
+    $housing = trim((string)($_POST['housing_location'] ?? 'Cat Ward - C12'));
+    $surrenderRef = trim((string)($_POST['surrender_ref'] ?? ('SUR-' . date('Y') . '-9812-PH')));
+    $publishImmediate = !empty($_POST['publish_immediately']);
+
+    $_SESSION['intake_draft'] = $_POST;
+
+    if ($formMode === 'draft') {
+        $intakeMsg = 'Clinical examination draft saved locally for ' . ($petName !== '' ? $petName : 'new intake') . '.';
+    } elseif ($petName === '') {
+        $intakeErr = 'Assigned Pet Name is required to finalize intake.';
+    } else {
+        if (!$publishImmediate) {
+            $finalStatus = 'draft';
+        } elseif ($status === 'pending-screen' || $status === 'pending') {
+            $finalStatus = 'pending';
+        } elseif ($status === 'foster-home' || $status === 'foster') {
+            $finalStatus = 'foster';
+        } else {
+            $finalStatus = 'available';
+        }
+
+        $photo = db_resolve_pet_photo($petName, false);
+        if (trim($photo) === '') {
+            $photo = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+        }
+
+        $bioText = trim(implode("\n\n", array_filter([
+            $notes,
+            $clinicalNotes,
+            $surrenderRef !== '' ? ('Intake Reference: ' . $surrenderRef) : '',
+        ])));
+
+        $saved = db_save_pet_listing([
+            'name' => $petName,
+            'type' => $species,
+            'breed' => $breed,
+            'age' => $ageStage,
+            'age_details' => '',
+            'gender' => $gender,
+            'fee' => $feeDisplay,
+            'location' => 'Quezon City, Metro Manila - Central Shelter Branch PH-8812',
+            'size' => $weightVal !== '' ? ($weightVal . ' kg (' . $housing . ')') : 'Medium',
+            'vaccinated' => 'Up to date (Fully Core)',
+            'health_status' => 'Excellent - Cleared for immediate rehoming',
+            'tagline' => $notes !== '' ? $notes : ($petName . ' recently completed shelter intake and clinical evaluation.'),
+            'bio' => $bioText,
+            'traits' => 'Affectionate, Clinic Cleared, Gentle',
+            'photo' => $photo,
+            'status' => $finalStatus,
+            'intake_type' => $surrenderRef,
+            'medical_notes' => $clinicalNotes,
+        ]);
+        if ($saved) {
+            if (!headers_sent()) {
+                header('Location: ADD_PET_LISTING.php?edit_pet=' . rawurlencode($petName) . '&intake_saved=1');
+                exit;
+            }
+            $intakeMsg = 'Intake dossier finalized and synchronized for ' . htmlspecialchars($petName) . '.';
+        } else {
+            $intakeErr = 'Failed to save intake record to pet listings.';
+        }
+    }
+}
 ?>
 <!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
@@ -259,20 +354,28 @@ require_once __DIR__ . '/admin_helpers.php';
 </div>
 <!-- Actions Toolbar -->
 <div class="flex items-center flex-wrap gap-space-xs sm:gap-space-sm">
-<button onclick="alert('Exporting clinical health record PDF...'); window.location.href='ADOPTION_METRICS_V1_.php?tab=export';" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
+<button onclick="window.print()" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
 <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
 <span class="">Export Medical PDF</span>
 </button>
-<button onclick="alert('Clinical examination draft saved to local records.');" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
+<button onclick="submitIntakeForm('draft')" class="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface hover:bg-surface-container-low transition-colors font-label-md text-label-md" type="button">
 <span class="material-symbols-outlined text-[17px]">save</span>
 <span class="">Save Clinical Draft</span>
 </button>
-<button onclick="alert('Intake completed! Advancing to Pet Listings Dossier.'); window.location.href='ADD_PET_LISTING.php?intake_id=IN-2026-MED-0418';" class="inline-flex items-center gap-1.5 h-9 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="button">
+<button onclick="submitIntakeForm('finalize')" class="inline-flex items-center gap-1.5 h-9 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">verified</span>
 <span class="">Complete Intake &amp; Log Animal</span>
 </button>
 </div>
 </div>
+<?php if ($intakeMsg !== ''): ?>
+<div class="mb-4 p-3 rounded-lg bg-[#d1fae5] text-[#065f46] text-xs font-semibold border border-[#10b981]/30"><?= htmlspecialchars($intakeMsg) ?></div>
+<?php elseif ($intakeErr !== ''): ?>
+<div class="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-xs font-semibold border border-red-200"><?= htmlspecialchars($intakeErr) ?></div>
+<?php endif; ?>
+<form id="intakeForm" method="POST">
+<input type="hidden" name="intake_action" id="intakeActionField" value="finalize">
+<script>function submitIntakeForm(mode){ var f=document.getElementById('intakeActionField'); if(f) f.value=mode; document.getElementById('intakeForm').submit(); }</script>
 <!-- Main 2-Column Responsive Workspace Grid -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-desktop items-start">
 <!-- LEFT COLUMN: 4 Comprehensive Intake Form Modules (~68% width -> col-span-8) -->
@@ -322,7 +425,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">meeting_room</span>
-<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-code-num" id="housing-location" type="text" value="Cat Ward - C12">
+<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-code-num" id="housing-location" name="housing_location" type="text" value="Cat Ward - C12">
 </div>
 </div>
 <!-- Surrender ID / Source Reference -->
@@ -332,7 +435,7 @@ require_once __DIR__ . '/admin_helpers.php';
             </label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">badge</span>
-<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface-container-low border border-outline-variant/40 font-code-num text-body-sm text-secondary cursor-not-allowed" id="surrender-reference" readonly="" type="text" value="SUR-2026-9812-TX">
+<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface-container-low border border-outline-variant/40 font-code-num text-body-sm text-secondary cursor-not-allowed" id="surrender-reference" name="surrender_ref" readonly="" type="text" value="SUR-2026-9812-PH">
 </div>
 </div>
 <!-- Custody & Surrender Notes -->
@@ -340,7 +443,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-sm text-label-sm text-secondary uppercase font-semibold" for="intake-notes">
               Custody &amp; Behavioral Intake Notes
             </label>
-<textarea class="w-full p-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="intake-notes" rows="2">Relinquished due to owner relocation abroad. Well-socialized, calm in kennel environment, litter trained, accepts gentle handling.</textarea>
+<textarea class="w-full p-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="intake-notes" name="intake_notes" rows="2">Relinquished due to owner relocation abroad. Well-socialized, calm in kennel environment, litter trained, accepts gentle handling.</textarea>
 </div>
 </div>
 </section>
@@ -361,7 +464,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </label>
 <div class="relative flex items-center">
 <span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">pets</span>
-<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface font-semibold focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="pet-name" type="text" value="Bella">
+<input class="w-full h-[34px] pl-9 pr-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface font-semibold focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="pet-name" name="pet_name" type="text" value="Bella">
 </div>
 </div>
 <!-- Species -->
@@ -370,9 +473,12 @@ require_once __DIR__ . '/admin_helpers.php';
               Species <span class="text-primary">*</span>
 </label>
 <div class="relative flex items-center">
-<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="species-select">
+<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="species-select" name="species">
 <option selected="" value="cats">Cats (Feline)</option>
 <option value="dogs">Dogs (Canine)</option>
+<option value="rabbit">Rabbits</option>
+<option value="bird">Birds</option>
+<option value="hamster">Hamsters</option>
 <option value="small-animals">Small Animals / Exotic</option>
 </select>
 <span class="material-symbols-outlined absolute right-2 text-[18px] text-secondary pointer-events-none">expand_more</span>
@@ -383,7 +489,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-sm text-label-sm text-secondary uppercase font-semibold" for="pet-breed">
               Primary Breed / Mix <span class="text-primary">*</span>
 </label>
-<input class="w-full h-[34px] px-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="pet-breed" type="text" value="Domestic Short Hair Mix">
+<input class="w-full h-[34px] px-3 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="pet-breed" name="breed" type="text" value="Domestic Short Hair Mix">
 </div>
 <!-- Gender Segmented Control -->
 <div class="flex flex-col gap-1">
@@ -409,11 +515,11 @@ require_once __DIR__ . '/admin_helpers.php';
               Age Stage <span class="text-primary">*</span>
 </label>
 <div class="relative flex items-center">
-<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="age-group">
-<option selected="" value="kitten">Kitten (&lt; 1 yr) - approx 6 mos</option>
-<option value="young">Young Adult (1 - 3 yrs)</option>
-<option value="adult">Adult (3 - 7 yrs)</option>
-<option value="senior">Senior (7+ yrs)</option>
+<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="age-group" name="age_group">
+<option selected="" value="Kitten (< 1 yr)">Kitten (&lt; 1 yr) - approx 6 mos</option>
+<option value="Young Adult (1 - 3 yrs)">Young Adult (1 - 3 yrs)</option>
+<option value="Adult (3 - 7 yrs)">Adult (3 - 7 yrs)</option>
+<option value="Senior (7+ yrs)">Senior (7+ yrs)</option>
 </select>
 <span class="material-symbols-outlined absolute right-2 text-[18px] text-secondary pointer-events-none">expand_more</span>
 </div>
@@ -424,8 +530,8 @@ require_once __DIR__ . '/admin_helpers.php';
               Current Weight <span class="text-primary">*</span>
 </label>
 <div class="flex items-center">
-<input class="w-2/3 h-[34px] px-3 rounded-l bg-surface border border-r-0 border-outline-variant/50 font-code-num text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="weight-val" type="text" value="9.0">
-<span class="w-1/3 h-[34px] px-2 flex items-center justify-center rounded-r bg-surface-container-high border border-outline-variant/50 font-code-num text-[11px] text-secondary font-medium">lbs (Med)</span>
+<input class="w-2/3 h-[34px] px-3 rounded-l bg-surface border border-r-0 border-outline-variant/50 font-code-num text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="weight-val" name="weight_val" type="text" value="4.1">
+<span class="w-1/3 h-[34px] px-2 flex items-center justify-center rounded-r bg-surface-container-high border border-outline-variant/50 font-code-num text-[11px] text-secondary font-medium">kg (Med)</span>
 </div>
 </div>
 <!-- Distinguishing Physical Marks -->
@@ -522,7 +628,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <input checked="" class="mt-0.5 w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox">
 <div class="flex flex-col">
 <span class="font-headline-sm text-body-sm font-semibold text-on-surface">Rabies Shot Complete (1-Year Certificate)</span>
-<span class="font-code-num text-[11px] text-secondary">Tag #TX-RAB-8802 • Dr. Thorne, DVM</span>
+<span class="font-code-num text-[11px] text-secondary">Tag #PH-RAB-8802 • Dr. Marco Reyes, DVM</span>
 </div>
 </label>
 <!-- Item 4 -->
@@ -540,7 +646,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <label class="font-label-sm text-label-sm text-secondary uppercase font-semibold" for="clinical-notes">
               Clinical Observations &amp; Nutritional Directives
             </label>
-<textarea class="w-full p-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="clinical-notes" rows="3">Requires low-grain feline diet. No anomalies detected during preliminary physical intake exam. Coat and ear canals clear of mites; clear corneas, dental Grade 0 with clean gums.</textarea>
+<textarea class="w-full p-2.5 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="clinical-notes" name="clinical_notes" rows="3">Requires low-grain feline diet. No anomalies detected during preliminary physical intake exam. Coat and ear canals clear of mites; clear corneas, dental Grade 0 with clean gums.</textarea>
 </div>
 <!-- Medical Document File Upload Dropzone -->
 <div class="flex flex-col gap-2">
@@ -553,7 +659,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="material-symbols-outlined text-primary text-[22px]">description</span>
 <div class="flex flex-col min-w-0">
 <span class="font-label-md text-label-md font-bold text-on-surface truncate">bella-veterinary-clearance-cert.pdf</span>
-<span class="font-code-num text-[11px] text-secondary">1.8 MB • Verified by Dr. Aris Thorne, DVM</span>
+<span class="font-code-num text-[11px] text-secondary">1.8 MB • Verified by Dr. Marco Reyes, DVM</span>
 </div>
 </div>
 <div class="flex items-center gap-space-xs">
@@ -609,7 +715,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <span class="font-body-sm text-body-sm text-secondary">Instantly creates an active public profile upon completing this intake batch.</span>
 </div>
 <label class="relative inline-flex items-center cursor-pointer">
-<input checked="" class="sr-only peer" id="toggle-catalog-switch" onchange="togglePublishCatalog(this)" type="checkbox">
+<input checked="" class="sr-only peer" id="toggle-catalog-switch" name="publish_immediately" value="1" onchange="togglePublishCatalog(this)" type="checkbox">
 <div class="w-11 h-6 bg-surface-container-high peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
 </label>
 </div>
@@ -621,7 +727,7 @@ require_once __DIR__ . '/admin_helpers.php';
                 Initial Public Catalog Status
               </label>
 <div class="relative flex items-center">
-<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface font-semibold focus:outline-none focus:border-primary appearance-none" id="catalog-status">
+<select class="w-full h-[34px] px-3 pr-8 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface font-semibold focus:outline-none focus:border-primary appearance-none" id="catalog-status" name="catalog_status">
 <option selected="" value="available">Available for Adoption (Standard)</option>
 <option value="pending-screen">Pending Screening / Foster-to-Adopt</option>
 <option value="foster-home">In Foster Care (Virtual Meet First)</option>
@@ -637,7 +743,7 @@ require_once __DIR__ . '/admin_helpers.php';
 </label>
 <div class="relative flex items-center">
 <span class="absolute left-3 font-code-num text-body-sm text-secondary font-semibold">₱</span>
-<input class="w-full h-[34px] pl-8 pr-3 rounded bg-surface border border-outline-variant/50 font-code-num text-body-sm text-on-surface font-bold focus:outline-none focus:border-primary" id="adoption-fee" type="text" value="150.00">
+<input class="w-full h-[34px] pl-8 pr-3 rounded bg-surface border border-outline-variant/50 font-code-num text-body-sm text-on-surface font-bold focus:outline-none focus:border-primary" id="adoption-fee" name="adoption_fee" type="text" value="1500.00">
 </div>
 </div>
 </div>
@@ -647,18 +753,19 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="p-space-md bg-surface-container-low rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row items-center justify-between gap-space-md">
 <div class="flex items-center gap-space-sm text-secondary">
 <span class="material-symbols-outlined text-[20px] text-tertiary">info</span>
-<span class="font-body-sm text-body-sm">All clinical entries are digitally logged under Admin ID: <strong class="text-on-surface font-code-num">#ADM-THORNE-TX</strong></span>
+<span class="font-body-sm text-body-sm">All clinical entries are digitally logged under Admin ID: <strong class="text-on-surface font-code-num"><?= htmlspecialchars((string)($intakeAdmin['id'] ?? '#STF-0001')) ?></strong></span>
 </div>
 <div class="flex items-center gap-space-sm w-full sm:w-auto">
-<button class="w-full sm:w-auto h-9 px-4 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface font-label-md text-label-md font-semibold transition-colors" type="button">
+<a href="PET_LISTING_V1.php" class="w-full sm:w-auto h-9 px-4 rounded bg-surface-container-lowest border border-outline-variant/50 text-secondary hover:text-on-surface font-label-md text-label-md font-semibold transition-colors inline-flex items-center justify-center">
             Discard Batch
-          </button>
-<button class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-9 px-5 rounded bg-primary text-on-primary font-label-md text-label-md font-bold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="button">
+          </a>
+<button class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-9 px-5 rounded bg-primary text-on-primary font-label-md text-label-md font-bold hover:bg-primary-container active:scale-[0.99] transition-all shadow-sm" type="submit">
 <span class="material-symbols-outlined text-[18px]">done_all</span>
 <span class="">Finalize Intake</span>
 </button>
 </div>
 </div>
+</form>
 </div>
 <!-- RIGHT COLUMN: Clinical Inspector & Audit Dossier (~32% width -> col-span-4) -->
 <div class="lg:col-span-4 flex flex-col gap-space-md sticky top-16">
@@ -691,7 +798,7 @@ require_once __DIR__ . '/admin_helpers.php';
 <!-- Spec Tags Cluster -->
 <div class="flex flex-wrap gap-1.5">
 <span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-code-num text-[11px]">Feline • ~6 mos</span>
-<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-code-num text-[11px]">9.0 lbs</span>
+<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-code-num text-[11px]">4.1 kg</span>
 <span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-code-num text-[11px]">Spayed: Yes</span>
 <span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-code-num text-[11px]">Microchipped</span>
 </div>
@@ -716,15 +823,15 @@ require_once __DIR__ . '/admin_helpers.php';
 <div class="p-space-md flex flex-col gap-space-sm divide-y divide-outline-variant/20">
 <div class="flex items-center justify-between pt-1 first:pt-0">
 <span class="font-label-sm text-label-sm text-secondary uppercase">Attending Vet</span>
-<span class="font-body-sm text-body-sm text-on-surface font-semibold">Dr. Aris Thorne, DVM</span>
+<span class="font-body-sm text-body-sm text-on-surface font-semibold">Dr. Marco Reyes, DVM</span>
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="font-label-sm text-label-sm text-secondary uppercase">License No.</span>
-<span class="font-code-num text-code-num text-secondary">TX-VET-44910</span>
+<span class="font-code-num text-code-num text-secondary">PRC-VET-44910</span>
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="font-label-sm text-label-sm text-secondary uppercase">Intake Timestamp</span>
-<span class="font-code-num text-code-num text-on-surface font-semibold">2026-09-13 • 14:48 CST</span>
+<span class="font-code-num text-code-num text-on-surface font-semibold"><?= date('Y-m-d • H:i') ?> PHT</span>
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="font-label-sm text-label-sm text-secondary uppercase">Quarantine Protocol</span>

@@ -65,7 +65,7 @@
     <div class="max-w-5xl mx-auto px-4 sm:px-6">
       <div class="video__frame video__frame--media rounded-3xl shadow-2xl bg-black">
         <video class="video__player" autoplay muted controls loop preload="metadata" playsinline aria-label="Adoptly donation video">
-          <source src="../vids/ADOPTLY_Donation.mp4" type="video/mp4">
+          <source src="../vids/About_us_vid.mp4" type="video/mp4">
           Your browser does not support HTML video.
         </video>
       </div>
@@ -90,7 +90,7 @@
             <div>
               <div class="story-card__top">
                 <span class="story-card__number">Pet Story #01</span>
-                <span class="badge-green">$85 Medical Care Funded</span>
+                <span class="badge-green">₱4,500 Medical Care Funded</span>
               </div>
               <h4 class="story-card__title">Bella's Recovery Journey</h4>
               <p class="story-card__text">Rescued from severe malnutrition, Bella received emergency surgery, vaccinations, and nutritious meals funded entirely by community donations. Today she is healthy, thriving, and ready for adoption.</p>
@@ -109,7 +109,7 @@
             <div>
               <div class="story-card__top">
                 <span class="story-card__number">Pet Story #02</span>
-                <span class="badge-green">$50 Shelter &amp; Nutrition Kit</span>
+                <span class="badge-green">₱2,500 Shelter &amp; Nutrition Kit</span>
               </div>
               <h4 class="story-card__title">Marley's Second Chance</h4>
               <p class="story-card__text">Rescued from neglect, Marley received vital veterinary care, specialized nutrition, and warm shelter thanks to donor support. Today, this playful and affectionate pup is thriving and ready for a loving forever home.</p>
@@ -233,11 +233,46 @@
           <p class="newsletter__note">🛡 No spam. Heartwarming updates only. Unsubscribe anytime.</p>
         </div>
 
-        <form class="newsletter__form" action="mailto:helloadoptly@gmail.com" method="post" enctype="text/plain" id="newsletter">
+        <form class="newsletter__form" action="../php/public_actions.php" method="post" id="newsletter" onsubmit="return window.handleDonationNewsletter(event, this)">
           <input class="newsletter__input" type="email" name="email" required
                  placeholder="Enter your email address...">
           <button class="btn btn--coral btn--lg" type="submit">Subscribe</button>
         </form>
+        <p id="donationNewsletterStatus" class="text-sm font-medium mt-3 text-center hidden" aria-live="polite"></p>
+        <script>
+          window.handleDonationNewsletter = async function (event, form) {
+            if (event) event.preventDefault();
+            var input = form.querySelector('input[name="email"]');
+            var btn = form.querySelector('button[type="submit"]');
+            var statusEl = document.getElementById('donationNewsletterStatus');
+            var email = input ? input.value.trim() : '';
+            if (!email) return false;
+            if (btn) btn.disabled = true;
+            try {
+              var res = await fetch('../php/public_actions.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'newsletter', email: email })
+              });
+              var data = await res.json();
+              if (statusEl) {
+                statusEl.textContent = data.message || (data.ok ? 'Subscribed!' : 'Subscription failed.');
+                statusEl.classList.remove('hidden');
+                statusEl.style.color = data.ok ? '#15803d' : '#b91c1c';
+              }
+              if (data.ok && input) input.value = '';
+            } catch (err) {
+              if (statusEl) {
+                statusEl.textContent = 'Network error. Please try again.';
+                statusEl.classList.remove('hidden');
+                statusEl.style.color = '#b91c1c';
+              }
+            } finally {
+              if (btn) btn.disabled = false;
+            }
+            return false;
+          };
+        </script>
       </div>
 
       <div class="grid grid--2 grid--gap-sm">

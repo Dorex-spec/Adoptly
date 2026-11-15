@@ -5,6 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
 
 // Handle AJAX or POST save request for Meet & Greet rubric
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -29,13 +30,79 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         'match_score' => trim((string)($input['match_score'] ?? '98% Fit')),
         'pre_checks' => trim((string)($input['pre_checks'] ?? '3/3 Done')),
         'decision' => trim((string)($input['decision'] ?? 'pending')),
+        'verified_admin_id' => trim((string)($input['verified_admin_id'] ?? ($_SESSION['admin_id'] ?? ($_SESSION['admin_email'] ?? '')))),
+        'admin_position' => trim((string)($input['admin_position'] ?? '')),
+        'reason_category' => trim((string)($input['reason_category'] ?? 'Meet & Greet Evaluation')),
+        'headline' => trim((string)($input['headline'] ?? '')),
+        'rejection_note' => trim((string)($input['rejection_note'] ?? '')),
     ];
+
+    if ($saveData['decision'] === 'Incompatible Match') {
+        $verifiedStaff = ($saveData['verified_admin_id'] !== '' && function_exists('db_get_verified_staff_by_identifier'))
+            ? db_get_verified_staff_by_identifier($saveData['verified_admin_id'])
+            : null;
+        if (!$verifiedStaff) {
+            if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) || str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) {
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'message' => 'Action blocked: Only a Verified Active Administrator can mark a match as Incompatible.']);
+                exit;
+            }
+        }
+        if ($saveData['rejection_note'] === '') {
+            if ($saveData['counselor_notes'] !== '') {
+                $saveData['rejection_note'] = $saveData['counselor_notes'];
+            } else {
+                if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) || str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) {
+                    header('Content-Type: application/json');
+                    echo json_encode(['success' => false, 'message' => 'Please enter a personalized rejection note for the applicant before confirming Incompatible Match.']);
+                    exit;
+                }
+            }
+        }
+        if ($verifiedStaff && $saveData['admin_position'] === '') {
+            $saveData['admin_position'] = (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator');
+        }
+    }
 
     $saved = db_save_meet_greet_evaluation($saveData);
 
-    // If decision is Incompatible Match, automatically sync to application review records as rejected
+    // Synchronize Meet & Greet decision back to adoption_applications for the exact matched adopter+pet application
     if ($saveData['decision'] === 'Incompatible Match') {
         db_sync_incompatible_meet_greet_to_records($saveData);
+    } elseif ($saveData['decision'] === 'Approved & Advanced' || $saveData['decision'] === '2nd Visit Requested') {
+        $matchedApp = db_find_application_by_adopter_or_pet(
+            $saveData['adopter_name'],
+            $saveData['pet_name'],
+            $saveData['adopter_email']
+        );
+        if ($matchedApp && !empty($matchedApp['reference_id'])) {
+            $existingSt = strtolower(trim((string)($matchedApp['status'] ?? '')));
+            if (!in_array($existingSt, ['approved', 'finalized', 'adopted', 'rejected'], true)) {
+                if ($saveData['decision'] === 'Approved & Advanced') {
+                    // Advances from Meet & Greet to Adoption Contracts reminder step;
+                    // Ready for Adoption (stage 4 / approved) is only unlocked after Contracts -> Ready for Adoption.
+                    db_update_application_stage(
+                        (string)$matchedApp['reference_id'],
+                        'schedule_interviews',
+                        3,
+                        'contract_pending',
+                        'Contract & Terms Review',
+                        null,
+                        true
+                    );
+                } else {
+                    db_update_application_stage(
+                        (string)$matchedApp['reference_id'],
+                        'schedule_interviews',
+                        3,
+                        'interview_scheduled',
+                        '2nd Visit Requested',
+                        null,
+                        true
+                    );
+                }
+            }
+        }
     }
 
     // If AJAX request or expects JSON, return JSON
@@ -56,9 +123,14 @@ $dbEvaluations = db_get_all_meet_greet_evaluations();
 // Active appointment sessions list - ONLY populated from verified user applications
 $sessionsList = [];
 
-// Automatically load non-rejected applications created by verified users into Meet & Greet
+// Only load applications approved in Application Review to proceed to Meet & Greet (stage >= 3 or schedule_interviews/record_adoptions)
 $nonRejectedApps = db_get_non_rejected_applications();
 foreach ($nonRejectedApps as $nApp) {
+    $nStage = (int)($nApp['stage'] ?? 1);
+    $nTab = strtolower(trim((string)($nApp['tab_category'] ?? '')));
+    if ($nStage < 3 && !in_array($nTab, ['schedule_interviews', 'record_adoptions'], true)) {
+        continue;
+    }
     $dynSessId = 'MG-' . strtoupper(substr(md5($nApp['reference_id'] ?? (string)$nApp['id']), 0, 4));
     $aName = $nApp['applicant_name'] ?? 'Applicant';
     $pName = $nApp['pet_name'] ?? 'Pet';
@@ -232,7 +304,7 @@ if (($activeSessionId === '' || !isset($sessionsList[$activeSessionId])) && ($re
             'pet_name' => $pName,
             'pet_code' => $matchedApp['pet_id'] ?? '#PET-' . rand(1000, 9999),
             'pet_breed' => $matchedApp['pet_breed'] ?? ($matchedApp['pet_type'] ?? 'Companion'),
-            'pet_loc' => $matchedApp['shelter_location'] ?? 'Austin Main Shelter',
+            'pet_loc' => db_normalize_ph_location($matchedApp['shelter_location'] ?? 'Quezon City Animal Shelter'),
             'pet_subtitle' => 'Live compatibility review & living space virtual walk',
             'format_name' => 'Virtual Video Call',
             'format_icon' => 'videocam',
@@ -471,7 +543,7 @@ if ($activePlatform === 'zoom') {
 <div class="flex items-center gap-2 text-slate-500">
 <button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
-<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
+<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span>
 </button>
 <button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
@@ -518,7 +590,7 @@ if ($activePlatform === 'zoom') {
         </p>
 </div>
 <div class="flex items-center gap-2.5">
-<button onclick="alert('Batch Confirm: Selected interview sessions confirmed and calendar invites dispatched.');" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="showEvalToast('Scheduled interview sessions confirmed and PHT calendar invites synced.', 'checklist', 'bg-emerald-700');" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">checklist</span>
 <span>Batch Confirm</span>
 </button>
@@ -951,7 +1023,7 @@ if ($activePlatform === 'zoom') {
   <span class="material-symbols-outlined text-[16px] text-slate-500">event_repeat</span>
   <span>Request 2nd Visit</span>
 </button>
-<button id="btn_incompatible_match" onclick="handleIncompatibleMatch()" class="py-2 px-3 rounded-lg bg-white border border-rose-200 text-rose-600 font-semibold text-xs hover:bg-rose-50 transition-colors shadow-sm flex items-center justify-center gap-1.5" type="button">
+<button id="btn_incompatible_match" onclick="openMgIncompatibleModal()" class="py-2 px-3 rounded-lg bg-white border border-rose-200 text-rose-600 font-semibold text-xs hover:bg-rose-50 transition-colors shadow-sm flex items-center justify-center gap-1.5 cursor-pointer" type="button">
   <span class="material-symbols-outlined text-[16px]">close</span>
   <span>Incompatible Match</span>
 </button>
@@ -995,6 +1067,87 @@ if ($activePlatform === 'zoom') {
 </div>
 </main>
 </div>
+</div>
+
+<?php
+  $mgVerifiedAdmins = function_exists('get_verified_admin_staff_list') ? get_verified_admin_staff_list() : [];
+  $mgCurrentAdminProfile = function_exists('get_logged_in_admin_profile') ? get_logged_in_admin_profile() : [];
+  $mgDefaultAdminId = (int)($mgCurrentAdminProfile['db_id'] ?? ($_SESSION['admin_id'] ?? 0));
+  $mgDefaultPosition = (string)($mgCurrentAdminProfile['role'] ?? 'Adoption Coordinator');
+?>
+<!-- Incompatible Match Personalized Rejection Modal (Verified Admin Only) -->
+<div id="mgIncompatibleModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+    <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">edit_note</span>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Incompatible Match &amp; Personalized Rejection Note</h3>
+          <p id="mg_rej_subtitle" class="text-[11px] text-slate-500 mt-0.5">Write a constructive note signed by a Verified Administrator.</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeMgIncompatibleModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
+    </div>
+
+    <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-[11px] text-emerald-800">
+      <span class="inline-flex items-center gap-1.5 font-semibold">
+        <span class="material-symbols-outlined text-[16px]">verified</span>
+        <span>Verified Active Admin Required</span>
+      </span>
+      <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white border border-emerald-200">Published to User Dashboard</span>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Verified Admin Name *</label>
+        <select id="mg_rej_admin_id" onchange="onMgVerifiedAdminChange()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+          <?php foreach ($mgVerifiedAdmins as $va): ?>
+            <option value="<?= (int)($va['db_id'] ?? 0) ?>"
+                    data-position="<?= htmlspecialchars((string)($va['role'] ?? 'Adoption Coordinator')) ?>"
+                    <?= ((int)($va['db_id'] ?? 0) === $mgDefaultAdminId) ? 'selected' : '' ?>>
+              <?= htmlspecialchars((string)$va['name']) ?> (Verified)
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Position / Role Title *</label>
+        <input type="text" id="mg_rej_admin_position" value="<?= htmlspecialchars($mgDefaultPosition) ?>" placeholder="e.g. Adoption Coordinator" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Reason Category</label>
+        <select id="mg_rej_reason_category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+          <option value="Meet & Greet Evaluation">Meet &amp; Greet Evaluation</option>
+          <option value="Pet Compatibility">Pet Compatibility</option>
+          <option value="Household Readiness">Household Readiness</option>
+          <option value="Housing & Landlord Approval">Housing &amp; Landlord Approval</option>
+          <option value="Other Shelter Criteria">Other Shelter Criteria</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Headline Summary (Optional)</label>
+        <input type="text" id="mg_rej_headline" value="Meet & Greet interaction showed a different home dynamic is needed" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+      </div>
+    </div>
+
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <label class="block text-xs font-semibold text-slate-700">Personalized Note to Applicant *</label>
+        <button type="button" onclick="fillMgStarterNote()" class="text-[11px] font-semibold text-brand hover:underline cursor-pointer">Use Starter Template</button>
+      </div>
+      <textarea id="mg_rej_note" rows="4" placeholder="Write a kind, specific note explaining why the Meet & Greet was incompatible and how we can match them better..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-brand focus:border-brand outline-none"></textarea>
+    </div>
+
+    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+      <button type="button" onclick="closeMgIncompatibleModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium cursor-pointer">Cancel</button>
+      <button type="button" onclick="submitMgIncompatibleRejection()" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer">Mark Incompatible &amp; Publish Note</button>
+    </div>
+  </div>
 </div>
 
 <!-- Floating Notification Toast -->
@@ -1271,7 +1424,12 @@ async function saveRubric(showToast = false) {
       counselor_notes: s.counselor_notes,
       match_score: s.match_score,
       pre_checks: s.pre_checks,
-      decision: s.decision || 'pending'
+      decision: s.decision || 'pending',
+      verified_admin_id: s.rejection_admin_id || '',
+      admin_position: s.rejection_admin_position || '',
+      reason_category: s.rejection_reason_category || '',
+      headline: s.rejection_headline || '',
+      rejection_note: s.rejection_note || ''
     };
 
     const response = await fetch('Meet_and_Greet_V1_.php', {
@@ -1289,15 +1447,18 @@ async function saveRubric(showToast = false) {
       if (showToast) {
         showEvalToast('Evaluation rubric saved successfully!', 'check_circle', 'bg-slate-900');
       }
+      return true;
     } else {
       if (savedStatus) savedStatus.textContent = 'Save error';
       if (showToast) {
         showEvalToast(result.message || 'Error saving changes', 'error', 'bg-rose-900');
       }
+      return false;
     }
   } catch (err) {
     console.error('Save failed', err);
     if (savedStatus) savedStatus.textContent = 'Saved locally';
+    return false;
   }
 }
 
@@ -1308,7 +1469,7 @@ function updateTableRowStatusBadge(sessionId, text, badgeClass, dotClass) {
   badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span><span class="status-label">${escapeHtml(text)}</span>`;
 }
 
-function handleRequest2ndVisit() {
+async function handleRequest2ndVisit() {
   const s = sessionsData[activeSessionId];
   if (!s) return;
 
@@ -1318,30 +1479,109 @@ function handleRequest2ndVisit() {
   s.status_dot = 'bg-amber-500';
 
   updateTableRowStatusBadge(activeSessionId, s.status_text, s.status_class, s.status_dot);
-  saveRubric(false);
+  await saveRubric(false);
   showEvalToast('2nd Visit Requested! Adopter notified to select a follow-up slot.', 'event_repeat', 'bg-amber-900');
 }
 
-function handleIncompatibleMatch() {
-  const s = sessionsData[activeSessionId];
-  if (!s) return;
-
-  if (confirm(`Flag match between ${s.adopter_name} and ${s.pet_name} as Incompatible?\n\nThis application will be marked Rejected and moved directly to Application Review Records.`)) {
-    s.decision = 'Incompatible Match';
-    s.status_text = 'Incompatible Match';
-    s.status_class = 'bg-rose-50 text-rose-700 border-rose-200';
-    s.status_dot = 'bg-rose-500';
-
-    saveRubric(false);
-    showEvalToast('Match flagged as Incompatible. Application moved to Records as Rejected.', 'block', 'bg-rose-900');
-
-    setTimeout(() => {
-      window.location.href = `ADOPTION_REVIEW_V1.php?tab=record_adoptions&search=${encodeURIComponent(s.adopter_name)}`;
-    }, 850);
+function onMgVerifiedAdminChange() {
+  const sel = document.getElementById('mg_rej_admin_id');
+  const posEl = document.getElementById('mg_rej_admin_position');
+  if (!sel || !posEl) return;
+  const opt = sel.options[sel.selectedIndex];
+  if (opt && opt.dataset.position) {
+    posEl.value = opt.dataset.position;
   }
 }
 
-function handleAdvanceToContract() {
+function openMgIncompatibleModal() {
+  const s = sessionsData[activeSessionId];
+  if (!s) return;
+  const sub = document.getElementById('mg_rej_subtitle');
+  if (sub) {
+    sub.textContent = `Applicant: ${s.adopter_name} • Pet: ${s.pet_name} • Signed by Verified Admin`;
+  }
+  const noteEl = document.getElementById('mg_rej_note');
+  if (noteEl && !noteEl.value.trim() && s.counselor_notes && s.counselor_notes.trim()) {
+    noteEl.value = s.counselor_notes.trim();
+  }
+  const posEl = document.getElementById('mg_rej_admin_position');
+  if (posEl && !posEl.value.trim()) {
+    onMgVerifiedAdminChange();
+  }
+  const modal = document.getElementById('mgIncompatibleModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeMgIncompatibleModal() {
+  const modal = document.getElementById('mgIncompatibleModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function fillMgStarterNote() {
+  const s = sessionsData[activeSessionId];
+  const noteEl = document.getElementById('mg_rej_note');
+  if (!s || !noteEl) return;
+  const firstName = String(s.adopter_name || 'Applicant').trim().split(/\s+/)[0] || 'there';
+  noteEl.value = `Hi ${firstName}, thank you for meeting with ${s.pet_name} during your Meet & Greet session. Based on our direct observation of energy levels and comfort cues, ${s.pet_name} will thrive best in a different home environment. Your account remains verified and in good standing, and we'd love to help match you with a better-suited companion.`;
+}
+
+async function submitMgIncompatibleRejection() {
+  const s = sessionsData[activeSessionId];
+  if (!s) return;
+
+  const adminSel = document.getElementById('mg_rej_admin_id');
+  const posEl = document.getElementById('mg_rej_admin_position');
+  const catEl = document.getElementById('mg_rej_reason_category');
+  const headEl = document.getElementById('mg_rej_headline');
+  const noteEl = document.getElementById('mg_rej_note');
+
+  const verifiedAdminId = adminSel ? adminSel.value.trim() : '';
+  const adminPos = posEl ? posEl.value.trim() : '';
+  const note = noteEl ? noteEl.value.trim() : '';
+
+  if (!verifiedAdminId) {
+    showEvalToast('Please select a Verified Active Administrator.', 'error', 'bg-rose-900');
+    return;
+  }
+  if (!adminPos) {
+    showEvalToast('Please specify the Verified Admin position title.', 'error', 'bg-rose-900');
+    return;
+  }
+  if (!note) {
+    showEvalToast('Please write a personalized rejection note for this applicant.', 'error', 'bg-rose-900');
+    return;
+  }
+
+  const prevDecision = s.decision;
+  s.decision = 'Incompatible Match';
+  s.rejection_admin_id = verifiedAdminId;
+  s.rejection_admin_position = adminPos;
+  s.rejection_reason_category = catEl ? catEl.value : 'Meet & Greet Evaluation';
+  s.rejection_headline = headEl ? headEl.value.trim() : '';
+  s.rejection_note = note;
+  if (!s.counselor_notes || !s.counselor_notes.trim()) {
+    s.counselor_notes = note;
+  }
+
+  const ok = await saveRubric(false);
+  if (!ok) {
+    s.decision = prevDecision;
+    return;
+  }
+
+  s.status_text = 'Incompatible Match';
+  s.status_class = 'bg-rose-50 text-rose-700 border-rose-200';
+  s.status_dot = 'bg-rose-500';
+  updateTableRowStatusBadge(activeSessionId, s.status_text, s.status_class, s.status_dot);
+  closeMgIncompatibleModal();
+  showEvalToast('Match flagged Incompatible. Personalized Verified Admin note saved.', 'block', 'bg-rose-900');
+
+  setTimeout(() => {
+    window.location.href = `ADOPTION_REVIEW_V1.php?tab=record_adoptions&search=${encodeURIComponent(s.adopter_name)}`;
+  }, 350);
+}
+
+async function handleAdvanceToContract() {
   const s = sessionsData[activeSessionId];
   if (!s) return;
 
@@ -1351,16 +1591,14 @@ function handleAdvanceToContract() {
   s.status_dot = 'bg-emerald-500';
 
   updateTableRowStatusBadge(activeSessionId, s.status_text, s.status_class, s.status_dot);
-  saveRubric(false);
-
   const advanceBtnText = document.getElementById('btn_advance_contract_text');
   if (advanceBtnText) advanceBtnText.textContent = 'Advancing to Contracts...';
 
-  showEvalToast(`Approved! Generating contract for ${s.adopter_name}...`, 'task_alt', 'bg-emerald-900');
+  await saveRubric(false);
+  showEvalToast(`Approved! Opening contract & legal terms for ${s.adopter_name}...`, 'task_alt', 'bg-emerald-900');
 
-  setTimeout(() => {
-    window.location.href = `Adoption_Contracts_.php?adopter=${encodeURIComponent(s.adopter_name)}&pet=${encodeURIComponent(s.pet_name)}`;
-  }, 750);
+  const appParam = s.app_id ? `app_id=${encodeURIComponent(s.app_id)}&` : '';
+  window.location.href = `Adoption_Contracts_.php?${appParam}adopter=${encodeURIComponent(s.adopter_name)}&pet=${encodeURIComponent(s.pet_name)}`;
 }
 
 let currentPlatform = <?= json_encode($activePlatform) ?>;
@@ -1452,7 +1690,7 @@ function launchActiveMeeting() {
   } else if (url.includes('meet.google.com') || url.includes('zoom.us')) {
     window.open('https://' + url, '_blank', 'noopener,noreferrer');
   } else {
-    alert(`Appointment link:\n\n${url}\nApplicant: ${s.adopter_name}\nPet: ${s.pet_name}`);
+    showEvalToast(`Session: ${url} (${s.adopter_name} • ${s.pet_name})`, 'videocam', 'bg-slate-900');
   }
 }
 
@@ -1463,7 +1701,7 @@ function copyActiveMeetingLink() {
   navigator.clipboard.writeText(text).then(() => {
     showEvalToast('Meeting info copied to clipboard!', 'content_copy', 'bg-slate-900');
   }).catch(() => {
-    alert('Copied: ' + text);
+    showEvalToast('Link: ' + text, 'content_copy', 'bg-slate-900');
   });
 }
 

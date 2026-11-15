@@ -15,7 +15,13 @@ require_once __DIR__ . '/database/db.php';
 // Restore user application and milestone state from database if logged in
 $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
 if ($loggedInUser !== '') {
-    db_restore_user_session($loggedInUser);
+    $susp = db_is_user_suspended($loggedInUser);
+    if (!empty($susp['blocked'])) {
+        db_clear_user_session_keys();
+        $loggedInUser = '';
+    } else {
+        db_restore_user_session($loggedInUser);
+    }
 }
 
 // Current adoption milestone state
@@ -40,39 +46,53 @@ if ($userName === '') {
 }
 $userInitials = compute_user_initials($firstName, $lastName, $userName);
 
-// Resolve requested pet
+// Resolve requested pet from unified Browse + DB catalog
+$mergedCatalogPets = function_exists('browse_get_merged_pets_catalog')
+    ? browse_get_merged_pets_catalog([
+        'include_drafts' => true,
+        'resolve_paths' => false,
+    ])
+    : ($morePets ?? []);
+
 $requestedName = trim((string)($_GET['pet'] ?? ''));
 $pet = null;
 if ($requestedName !== '') {
-    foreach ($morePets as $candidate) {
-        if (strcasecmp($candidate['name'], $requestedName) === 0) {
+    foreach ($mergedCatalogPets as $candidate) {
+        if (strcasecmp((string)($candidate['name'] ?? ''), $requestedName) === 0) {
+            $pet = $candidate;
+            break;
+        }
+    }
+}
+// Default to first available pet if no specific pet query is given
+if ($pet === null && $requestedName === '' && !empty($mergedCatalogPets)) {
+    foreach ($mergedCatalogPets as $candidate) {
+        $candStatus = strtolower(trim((string)($candidate['status'] ?? 'available')));
+        if (!in_array($candStatus, ['adopted', 'draft'], true)) {
             $pet = $candidate;
             break;
         }
     }
     if ($pet === null) {
-        $dbCandidate = db_get_pet_listing($requestedName);
-        if ($dbCandidate !== null) {
-            $pet = [
-                'name' => $dbCandidate['name'],
-                'type' => $dbCandidate['type'],
-                'breed' => $dbCandidate['breed'],
-                'age' => $dbCandidate['age'],
-                'gender' => $dbCandidate['gender'],
-                'location' => $dbCandidate['location'] ?: 'Austin, TX',
-                'img' => $dbCandidate['photo'] ?: 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
-            ];
-        }
+        $pet = $mergedCatalogPets[0];
     }
 }
-// Default to Bella if no specific pet query is given
-if ($pet === null && $requestedName === '' && !empty($morePets)) {
-    $pet = $morePets[0];
-}
+$petStatus = is_array($pet) ? (strtolower(trim((string)($pet['status'] ?? 'available'))) ?: 'available') : 'available';
+$isPetAdopted = ($petStatus === 'adopted');
+$isPetDraft = ($petStatus === 'draft');
 
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 $resolvePetImage = static function (array $record): string {
+    if (function_exists('browse_normalize_asset_path')) {
+        return browse_normalize_asset_path(
+            (string)($record['img'] ?? ''),
+            (string)($record['name'] ?? ''),
+            (string)($record['breed'] ?? ''),
+            (string)($record['type'] ?? ''),
+            ''
+        );
+    }
     $rawImg = (string)($record['img'] ?? '');
     $relativePath = str_replace('\\', '/', ltrim($rawImg, '/'));
     $relativePath = preg_replace('/^(?:\.\.\/)*photos\//', '', $relativePath);
@@ -105,7 +125,7 @@ $petLifeStage = is_array($pet) ? (string)($pet['lifeStage'] ?? '') : '';
 $petSize = is_array($pet) ? ucfirst(strtolower(trim((string)($pet['size'] ?? '')))) : '';
 $petColor = is_array($pet) ? ucfirst(strtolower(trim((string)($pet['color'] ?? '')))) : '';
 $petGender = is_array($pet) ? (string)$pet['gender'] : 'Female';
-$petLocation = is_array($pet) ? (string)$pet['location'] : 'Austin, TX';
+$petLocation = is_array($pet) ? (string)$pet['location'] : 'Quezon City, Metro Manila';
 $petImage = is_array($pet) ? $resolvePetImage($pet) : '';
 
 // Check whether current user has submitted an application for this specific pet
@@ -132,7 +152,7 @@ function get_detailed_pet_profile(array $pet): array {
     $breed = (string)($pet['breed'] ?? 'Mixed Breed');
     $age = (string)($pet['age'] ?? 'Adult');
     $gender = (string)($pet['gender'] ?? 'Female');
-    $location = (string)($pet['location'] ?? 'Austin, TX');
+    $location = (string)($pet['location'] ?? 'Quezon City, Metro Manila');
     $lowerType = strtolower($type);
 
     $curated = [
@@ -140,7 +160,7 @@ function get_detailed_pet_profile(array $pet): array {
             'quote' => "Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in and a family to love.",
             'coat' => 'Short Coat',
             'house_trained' => 'Yes (Litterbox certified)',
-            'size' => 'Medium (9 lbs)',
+            'size' => 'Medium (4 kg)',
             'spayed' => 'Yes (Surgical record verified)',
             'microchipped' => 'Yes (RFID scan confirmed)',
             'vaccinated' => 'Up to date (Fully Core)',
@@ -164,7 +184,7 @@ function get_detailed_pet_profile(array $pet): array {
             'quote' => "Playful, charming, and wonderfully loyal. Marley is an affectionate companion who loves cuddles, short walks, and being right by your side.",
             'coat' => 'Short Smooth Coat',
             'house_trained' => 'Yes (House Trained)',
-            'size' => 'Small (18 lbs)',
+            'size' => 'Small (8 kg)',
             'spayed' => 'Yes',
             'microchipped' => 'Yes',
             'vaccinated' => 'Up to date',
@@ -244,7 +264,7 @@ function get_detailed_pet_profile(array $pet): array {
             'quote' => "Affectionate, observant, and full of grace. $name is looking for a warm sunny lap and a peaceful home to thrive in.",
             'coat' => str_contains(strtolower($breed), 'long') ? 'Long' : 'Short',
             'house_trained' => 'Yes (Litter Trained)',
-            'size' => 'Medium (8-10 lbs)',
+            'size' => 'Medium (3.5-4.5 kg)',
             'spayed' => 'Yes',
             'microchipped' => 'Yes',
             'vaccinated' => 'Up to date',
@@ -269,7 +289,7 @@ function get_detailed_pet_profile(array $pet): array {
             'quote' => "Gentle, inquisitive, and sweet-natured. $name loves crunchy greens, cozy corners, and gentle strokes.",
             'coat' => 'Soft Fur',
             'house_trained' => 'Yes (Litter Box Trained)',
-            'size' => 'Small (3-5 lbs)',
+            'size' => 'Small (1.5-2.5 kg)',
             'spayed' => 'Yes',
             'microchipped' => 'Yes',
             'vaccinated' => 'Up to date',
@@ -345,7 +365,7 @@ function get_detailed_pet_profile(array $pet): array {
             'quote' => "Loyal, playful, and bursting with affection. $name is eager to find a forever home filled with companionship and adventures.",
             'coat' => 'Medium Coat',
             'house_trained' => 'Yes',
-            'size' => 'Medium (28-40 lbs)',
+            'size' => 'Medium (13-18 kg)',
             'spayed' => 'Yes',
             'microchipped' => 'Yes',
             'vaccinated' => 'Up to date',
@@ -392,7 +412,8 @@ if ($petColor === '') {
 }
 
 // Synchronize specifications directly with Admin pet listing dossier in database
-$petFee = '$150';
+$rawFee = is_array($pet) ? ($pet['adoption_fee'] ?? null) : null;
+$petFee = ($rawFee !== null && $rawFee !== '' && function_exists('db_format_peso')) ? db_format_peso($rawFee) : '₱1,500';
 if ($petName !== '') {
     $dbListing = db_get_pet_listing($petName);
     if ($dbListing !== null) {
@@ -491,22 +512,24 @@ if (!empty($dbListing['photo']) && is_file(__DIR__ . '/' . ltrim(preg_replace('/
 
 // Only include photos from this pet's dedicated folder or single profile image. Never mix photos of other pets.
 
-// 4 Similar recommendation pets
+// 4 Similar recommendation pets (excluding adopted and draft listings)
 $recommendations = [];
 if (is_array($pet)) {
     $similarPets = [];
-    foreach ($morePets as $index => $candidate) {
-        if (strcasecmp((string)$candidate['name'], $petName) === 0) {
+    foreach ($mergedCatalogPets as $index => $candidate) {
+        $candName = trim((string)($candidate['name'] ?? ''));
+        $candStatus = strtolower(trim((string)($candidate['status'] ?? 'available')));
+        if ($candName === '' || strcasecmp($candName, $petName) === 0 || in_array($candStatus, ['adopted', 'draft'], true)) {
             continue;
         }
         $similarity = 0;
-        if (strcasecmp((string)$candidate['type'], $petType) === 0) {
+        if (strcasecmp((string)($candidate['type'] ?? ''), $petType) === 0) {
             $similarity += 10;
         }
-        if (strcasecmp((string)$candidate['breed'], (string)$pet['breed']) === 0) {
+        if (strcasecmp((string)($candidate['breed'] ?? ''), (string)($pet['breed'] ?? '')) === 0) {
             $similarity += 4;
         }
-        if (strcasecmp((string)$candidate['age'], (string)$pet['age']) === 0) {
+        if (strcasecmp((string)($candidate['age'] ?? ''), (string)($pet['age'] ?? '')) === 0) {
             $similarity += 2;
         }
         $similarPets[] = ['pet' => $candidate, 'score' => $similarity, 'index' => $index];
@@ -743,9 +766,19 @@ if (is_array($pet)) {
           <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
             <div class="flex items-start justify-between mb-4">
               <div>
-                <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white tracking-wider uppercase mb-1">
-                  AVAILABLE
-                </span>
+                <?php if ($isPetAdopted): ?>
+                  <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-gray-600 text-white tracking-wider uppercase mb-1">
+                    ADOPTED
+                  </span>
+                <?php elseif ($isPetDraft): ?>
+                  <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-600 text-white tracking-wider uppercase mb-1">
+                    UNAVAILABLE
+                  </span>
+                <?php else: ?>
+                  <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white tracking-wider uppercase mb-1">
+                    AVAILABLE
+                  </span>
+                <?php endif; ?>
                 <h2 class="text-2xl font-black text-gray-900"><?= $escape($petName) ?></h2>
               </div>
               <div class="text-right">
@@ -756,9 +789,15 @@ if (is_array($pet)) {
 
             <!-- CTA Buttons -->
             <div class="space-y-2.5 mt-5">
-              <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="block w-full py-3 rounded-xl bg-brand-primary text-white text-center font-bold text-sm tracking-wide hover:bg-brand-hover shadow transition-colors">
-                <?= $hasAppliedForThisPet ? 'View / Update Application' : 'Start Application' ?>
-              </a>
+              <?php if ($isPetAdopted || $isPetDraft): ?>
+                <span class="block w-full py-3 rounded-xl bg-gray-300 text-gray-600 text-center font-bold text-sm tracking-wide cursor-not-allowed">
+                  <?= $isPetAdopted ? 'Already Adopted' : 'Currently Unavailable' ?>
+                </span>
+              <?php else: ?>
+                <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="block w-full py-3 rounded-xl bg-brand-primary text-white text-center font-bold text-sm tracking-wide hover:bg-brand-hover shadow transition-colors">
+                  <?= $hasAppliedForThisPet ? 'View / Update Application' : 'Start Application' ?>
+                </a>
+              <?php endif; ?>
               <a href="mailto:helloadoptly@gmail.com?subject=Inquiry%20regarding%20<?= rawurlencode($petName) ?>%20(Ref:%20Adoptly)" class="block w-full py-2.5 rounded-xl bg-brand-subtle text-brand-primary text-center font-bold text-sm tracking-wide hover:bg-[#f6ded9] transition-colors">
                 Contact Shelter
               </a>
@@ -1144,7 +1183,7 @@ if (is_array($pet)) {
             <line x1="12" x2="12" y1="16" y2="12"></line>
             <line x1="12" x2="12.01" y1="8" y2="8"></line>
           </svg>
-          <h3 class="text-xs font-bold text-gray-800">What's included in the $150 fee?</h3>
+          <h3 class="text-xs font-bold text-gray-800">What's included in the <?= $escape($petFee) ?> fee?</h3>
         </div>
         <div class="p-6 grid grid-cols-1 sm:grid-cols-2 gap-y-3.5 gap-x-8 text-xs font-medium text-gray-700">
           <div class="flex items-center gap-2.5">
@@ -1257,7 +1296,7 @@ if (is_array($pet)) {
               </svg>
             </button>
             <div class="faq-body mt-3 text-xs text-gray-600 leading-relaxed font-normal hidden">
-              Upon admin approval, you complete the digital adoption contract, cover the $150 adoption fee (which fully covers <?= $escape($petName) ?>'s vaccinations, microchip registration, and medical clearance), and schedule your handover pickup or home delivery. You will also receive an Adoptly Starter Kit and care guide to ensure a smooth homecoming.
+              Upon admin approval, you complete the digital adoption contract, cover the <?= $escape($petFee) ?> adoption fee (which fully covers <?= $escape($petName) ?>'s vaccinations, microchip registration, and medical clearance), and schedule your handover pickup or home delivery. You will also receive an Adoptly Starter Kit and care guide to ensure a smooth homecoming.
             </div>
           </div>
 
@@ -1288,7 +1327,18 @@ if (is_array($pet)) {
                   <?php else: ?>
                     <div class="text-3xl text-gray-400">🐾</div>
                   <?php endif; ?>
-                  <button onclick="toggleFavoritePet('<?= $escape($recName) ?>')" aria-label="Favorite <?= $escape($recName) ?>" class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow">
+                  <button type="button" onclick="toggleFavoritePet('<?= $escape($recName) ?>', this)" data-fav-pet="<?= $escape($recName) ?>" data-pet-json="<?= $escape(json_encode([
+                      'name' => $recName,
+                      'type' => (string)($rec['type'] ?? ''),
+                      'img' => $recImage,
+                      'location' => (string)($rec['location'] ?? ''),
+                      'breed' => (string)($rec['breed'] ?? ''),
+                      'age' => (string)($rec['age'] ?? ''),
+                      'gender' => (string)($rec['gender'] ?? ''),
+                      'size' => (string)($rec['size'] ?? ''),
+                      'color' => (string)($rec['color'] ?? ''),
+                      'status' => (string)($rec['status'] ?? 'available'),
+                  ], JSON_UNESCAPED_UNICODE)) ?>" aria-label="Favorite <?= $escape($recName) ?>" class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow">
                     <svg class="w-3.5 h-3.5 stroke-current stroke-2 fill-none" viewBox="0 0 24 24">
                       <path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
                     </svg>
@@ -1337,7 +1387,8 @@ if (is_array($pet)) {
   <!-- Global Shared Footer -->
   <div id="footer-placeholder"></div>
 
-  <!-- Shared Global Components Script -->
+  <!-- Shared Favorites & Global Components Scripts -->
+  <script src="Js/favorites.js"></script>
   <script src="Js/Components.js"></script>
 
   <!-- Interactive Controls: Gallery Photo Switcher, Accordion Toggle, Favorites & Share -->
@@ -1376,29 +1427,71 @@ if (is_array($pet)) {
       }
     }
 
-    // Favorite Pet Toggle
-    function toggleFavoritePet(petName) {
-      const heartIcon = document.getElementById('icon-fav-heart');
-      if (heartIcon) {
-        const isFilled = heartIcon.classList.contains('fill-current');
-        if (isFilled) {
-          heartIcon.classList.remove('fill-current');
-          heartIcon.classList.add('fill-none');
-        } else {
-          heartIcon.classList.remove('fill-none');
-          heartIcon.classList.add('fill-current');
+    // Unified Favorite Pet Toggle (uses window.AdoptlyFavorites on adoptly:favorites)
+    const MAIN_PET_SNAPSHOT = <?= json_encode([
+        'name' => $petName,
+        'type' => $petType,
+        'img' => $petImage,
+        'location' => $petLocation,
+        'breed' => $petBreed,
+        'age' => $petAge,
+        'gender' => $petGender,
+        'size' => (string)($profile['size'] ?? ($petSize !== '' ? $petSize : 'Medium')),
+        'color' => $petColor,
+        'status' => (string)($pet['status'] ?? 'available'),
+    ], JSON_UNESCAPED_UNICODE) ?>;
+
+    function syncDetailHeartButtons() {
+      const favs = window.AdoptlyFavorites || null;
+      const mainIcon = document.getElementById('icon-fav-heart');
+      if (mainIcon && favs) {
+        const isMainFav = favs.has(MAIN_PET_SNAPSHOT.name);
+        mainIcon.classList.toggle('fill-current', isMainFav);
+        mainIcon.classList.toggle('fill-none', !isMainFav);
+      }
+      document.querySelectorAll('[data-fav-pet]').forEach(btn => {
+        const pName = btn.getAttribute('data-fav-pet') || '';
+        const svg = btn.querySelector('svg');
+        if (svg && favs) {
+          const isFav = favs.has(pName);
+          svg.classList.toggle('fill-current', isFav);
+          svg.classList.toggle('fill-none', !isFav);
+        }
+      });
+    }
+
+    function toggleFavoritePet(petName, triggerBtn) {
+      let snapshot = null;
+      if (triggerBtn && triggerBtn.dataset && triggerBtn.dataset.petJson) {
+        try {
+          snapshot = JSON.parse(triggerBtn.dataset.petJson);
+        } catch (e) {}
+      } else if (petName && petName.toLowerCase() === String(MAIN_PET_SNAPSHOT.name || '').toLowerCase()) {
+        snapshot = MAIN_PET_SNAPSHOT;
+      }
+      if (!snapshot) {
+        snapshot = { name: petName || MAIN_PET_SNAPSHOT.name };
+      }
+
+      if (window.AdoptlyFavorites) {
+        window.AdoptlyFavorites.toggle(snapshot);
+        syncDetailHeartButtons();
+      } else {
+        const svg = triggerBtn ? triggerBtn.querySelector('svg') : document.getElementById('icon-fav-heart');
+        if (svg) {
+          const isFilled = svg.classList.contains('fill-current');
+          svg.classList.toggle('fill-current', !isFilled);
+          svg.classList.toggle('fill-none', isFilled);
         }
       }
-      try {
-        let saved = JSON.parse(localStorage.getItem('adoptly_favorites') || '[]');
-        if (!saved.includes(petName)) {
-          saved.push(petName);
-        } else {
-          saved = saved.filter(n => n !== petName);
-        }
-        localStorage.setItem('adoptly_favorites', JSON.stringify(saved));
-      } catch(e) {}
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      syncDetailHeartButtons();
+      if (window.AdoptlyFavorites) {
+        window.AdoptlyFavorites.onChange(syncDetailHeartButtons);
+      }
+    });
 
     // Share Profile Link
     function sharePetProfile(petName) {

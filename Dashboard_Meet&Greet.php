@@ -12,15 +12,20 @@ if ($loggedInUser === '') {
     header('Location: php/log_in.php?msg=login_required');
     exit;
 }
+db_enforce_active_user_session('php/log_in.php');
 db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
-$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
-$_SESSION['current_app_ref'] = $appRef;
-$_SESSION['adoption_submitted'] = true;
-if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 2) {
-    $_SESSION['adoption_milestone_stage'] = 2;
+$flow = get_adoption_milestone_state();
+$stage = (int)($flow['stage'] ?? 0);
+$decision = (string)($flow['decision'] ?? 'pending');
+if ($stage < 2) {
+    header('Location: Dashboard_userProfile.php');
+    exit;
 }
+
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'ADOPTER') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
 
 $adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
 $ans = $_SESSION['adoptly']['answers'] ?? [];
@@ -33,33 +38,17 @@ if ($applicantName === '') {
     $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
 }
 if ($applicantName === '') {
-    $applicantName = $loggedInUser ?: 'Sarah Jenkins';
+    $applicantName = $loggedInUser ?: 'Adoptly Adopter';
 }
-
-// Sync application into database under schedule_interviews ONLY if not already finalized in records
-$existingApp = db_get_application($appRef);
-if (!$existingApp || (($existingApp['tab_category'] ?? '') !== 'record_adoptions' && (int)($existingApp['stage'] ?? 1) < 4)) {
-    db_update_application_stage($appRef, 'schedule_interviews', 2, 'interview_scheduled', 'Interview Scheduled');
-}
-
-// Handle advance to Stage 3 / decision
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'complete_meet_and_greet') {
-        $_SESSION['adoption_submitted'] = true;
-        $_SESSION['adoption_milestone_stage'] = 3;
-        if (empty($_SESSION['adoption_decision'])) {
-            $_SESSION['adoption_decision'] = 'approved';
-        }
-        $dest = ($_SESSION['adoption_decision'] === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php';
-        if ($_SESSION['adoption_decision'] === 'rejected') {
-            db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Application Rejected');
-        } else {
-            db_update_application_stage($appRef, 'record_adoptions', 3, 'approved', 'Adopted / Finalized');
-        }
-        header('Location: ' . $dest);
-        exit;
-    }
-}
+$reviewerRaw = trim((string)($userApp['reviewer'] ?? ''));
+$verifiedReviewerMeta = function_exists('db_resolve_verified_staff_meta')
+    ? db_resolve_verified_staff_meta($reviewerRaw)
+    : ['name' => 'Marco Reyes', 'position' => 'Adoption Coordinator'];
+$reviewerName = $verifiedReviewerMeta['name'];
+$shelterRaw = trim((string)($userApp['shelter_location'] ?? ''));
+$shelterLocationDisplay = ($shelterRaw === '' || stripos($shelterRaw, 'austin') !== false) ? 'Quezon City Animal Shelter' : $shelterRaw;
+$slotRaw = trim((string)($userApp['interview_slot'] ?? '14 Oct 2026, 2:30 PM PHT'));
+$interviewSlotDisplay = str_ireplace(['CST', 'EST'], 'PHT', $slotRaw);
 
 $flow = get_adoption_milestone_state();
 $stage = $flow['stage'];
@@ -142,7 +131,7 @@ $decision = $flow['decision'];
           Adoption Progress Tracker — Meet &amp; Greet Hub
         </h1>
 <p class="text-xs md:text-sm text-gray-600 max-w-3xl">
-          Manage your upcoming virtual consultation with Austin Animal Center, select authorized shelter interview slots, and review the mandatory preparation checklist.
+          Manage your upcoming virtual consultation with <?= htmlspecialchars($shelterLocationDisplay) ?>, select authorized shelter interview slots, and review the mandatory preparation checklist.
         </p>
 </div>
 <!-- Top Right Pet Summary Box -->
@@ -161,7 +150,7 @@ $decision = $flow['decision'];
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
-            14 Oct 2026, 2:30 PM CST
+            <?= htmlspecialchars($interviewSlotDisplay) ?>
           </div>
 </div>
 </div>
@@ -174,13 +163,13 @@ $decision = $flow['decision'];
 <span class="font-bold tracking-wider uppercase text-gray-300 text-[11px]">APPLICATION APPROVED • MEET &amp; GREET SCHEDULED</span>
 </div>
 <div class="text-gray-400 text-[11px] mt-2 md:mt-0 font-medium">
-          Sync Status: Updated Today, 08:30 AM CST
+          Sync Status: Updated Today, 08:30 AM PHT
         </div>
 </div>
 <div class="mt-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
 <div class="space-y-1.5 max-w-3xl">
 <h2 class="text-base md:text-lg font-bold text-white">
-            Confirmed: Virtual Video Meet &amp; Greet with Bella is scheduled for tomorrow at 2:30 PM CST via Zoom / Google Meet.
+            Confirmed: Virtual Video Meet &amp; Greet with <?= htmlspecialchars($petTarget) ?> is scheduled for tomorrow at 2:30 PM PHT via Zoom / Google Meet.
           </h2>
 <p class="text-xs md:text-sm text-gray-300">
             Need to adjust? You can reschedule or shift time slots up to 24 hours in advance without losing your adoption queue priority.
@@ -246,7 +235,7 @@ $decision = $flow['decision'];
               </span>
 </div>
 <h3 class="text-sm font-bold text-gray-900">2. Meet &amp; Greet Session</h3>
-<p class="text-xs text-gray-600 mt-1">Video consultation with Austin Animal Center counselor. Scheduled for Oct 14.</p>
+<p class="text-xs text-gray-600 mt-1">Video consultation with <?= htmlspecialchars($shelterLocationDisplay) ?> counselor. Scheduled for Oct 14.</p>
 </div>
 <div class="flex items-center justify-between mt-4 pt-3 border-t border-gray-100 text-xs">
 <span class="font-bold text-[#E05A4F]">Slot: Tomorrow, 2:30 PM</span>
@@ -254,7 +243,7 @@ $decision = $flow['decision'];
 </div>
 </div>
 <!-- Step 3: Ready for Adoption (Locked or Unlocked) -->
-<?php if ($stage >= 3): ?>
+<?php if (!empty($flow['stage3_unlocked'])): ?>
 <a href="<?= ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php' ?>" class="border-2 <?= ($decision === 'rejected') ? 'border-rose-500 bg-rose-50/50 hover:bg-rose-50' : 'border-emerald-500 bg-emerald-50/50 hover:bg-emerald-50' ?> rounded-lg p-4 flex flex-col justify-between transition group shadow-xs">
 <div>
 <div class="flex items-center justify-between mb-2">
@@ -297,19 +286,16 @@ $decision = $flow['decision'];
 <div class="text-xs text-gray-700">
 <strong class="font-bold text-gray-900">Virtual Meet &amp; Greet Progression:</strong>
 <?php if ($stage < 3): ?>
-Once your virtual consultation with counselor Sarah Jenkins is completed, mark this consultation done to unlock Stage 03 (Home Match &amp; Handover).
+Once your virtual consultation with counselor <?= htmlspecialchars($reviewerName) ?> is completed, the shelter screener will unlock Stage 03 (Home Match &amp; Handover).
 <?php else: ?>
 Meet &amp; Greet completed! Stage 03 is unlocked.
 <?php endif; ?>
 </div>
 <?php if ($stage < 3): ?>
-<form method="post" class="flex-shrink-0">
-<input type="hidden" name="action" value="complete_meet_and_greet">
-<button type="submit" class="px-5 py-2.5 bg-[#E05A4F] hover:bg-[#cd4f45] text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 cursor-pointer">
-<span>Complete Consultation &amp; Advance to Stage 03</span>
-<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-</button>
-</form>
+<a href="Dashboard_userProfile.php" class="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 flex-shrink-0">
+<span>Awaiting Counselor Evaluation</span>
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</a>
 <?php else: ?>
 <a href="<?= ($decision === 'rejected') ? 'Dashboard_Rejected.php' : 'Dashboard_successfulApplication.php' ?>" class="px-5 py-2.5 <?= ($decision === 'rejected') ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' ?> text-white font-bold text-xs rounded-lg shadow-sm transition flex items-center gap-1.5 flex-shrink-0">
 <span><?= ($decision === 'rejected') ? 'Open Stage 03 Decision Notice' : 'Proceed to Stage 03 Handover' ?></span>
@@ -394,7 +380,7 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
 <span class="bg-gray-200 text-gray-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">2</span>
 </a>
 <div class="pt-2 border-t border-gray-100">
-<a class="flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-gray-600 hover:text-red-600 rounded-lg transition-colors" href="#">
+<a class="flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-gray-600 hover:text-red-600 rounded-lg transition-colors" href="php/sign_out.php">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
@@ -438,7 +424,7 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">DATE &amp; TIME WINDOW</span>
 <span class="text-xs font-bold text-gray-900 block mt-0.5">Tomorrow, Oct 14, 2026</span>
-<span class="text-[11px] text-gray-600 block">2:30 PM - 3:15 PM CST (45 min)</span>
+<span class="text-[11px] text-gray-600 block">2:30 PM - 3:15 PM PHT (45 min)</span>
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">PLATFORM / ROOM LINK</span>
@@ -448,12 +434,12 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
 <path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
 </span>
-<span class="text-[11px] text-gray-600 truncate block">meet.adoptly.org/r/mgt-9034</span>
+<span class="text-[11px] text-gray-600 truncate block">meet.adoptly.ph/r/mgt-9034</span>
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">ASSIGNED COUNSELOR</span>
-<span class="text-xs font-bold text-gray-900 block mt-0.5">Sarah Jenkins</span>
-<span class="text-[11px] text-gray-600 block">Senior Intake Specialist, Austin</span>
+<span class="text-xs font-bold text-gray-900 block mt-0.5"><?= htmlspecialchars($reviewerName) ?></span>
+<span class="text-[11px] text-gray-600 block">Senior Intake Specialist, Quezon City</span>
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">SESSION OBJECTIVE</span>
@@ -478,7 +464,7 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
                 </button>
 </div>
 <div class="text-center pt-1">
-<a class="text-[11px] font-semibold text-gray-500 hover:text-red-600 transition-colors" href="#">
+<a class="text-[11px] font-semibold text-gray-500 hover:text-red-600 transition-colors" href="Dashboard_userProfile.php">
                   Cancel Appointment
                 </a>
 </div>
@@ -595,7 +581,7 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
 </div>
 <div class="bg-gray-50 border border-gray-100 p-2.5 rounded-lg">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">AGE / WEIGHT</span>
-<span class="text-xs font-bold text-gray-900 block mt-0.5">6 Months • 5.2 lbs</span>
+<span class="text-xs font-bold text-gray-900 block mt-0.5">6 Months • 2.4 kg</span>
 </div>
 </div>
 <!-- Behavior & Disposition Note -->
@@ -672,7 +658,7 @@ Meet &amp; Greet completed! Stage 03 is unlocked.
 <div class="pt-3 border-t border-gray-100 flex items-center justify-between">
 <div>
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">COORDINATOR DIRECT HOTLINE</span>
-<span class="text-xs font-bold text-gray-900 block mt-0.5">(512) 978-8500</span>
+<span class="text-xs font-bold text-gray-900 block mt-0.5">+63 917 555 0199</span>
 </div>
 <button class="px-3 py-1.5 border border-gray-300 hover:border-gray-900 text-xs font-bold text-gray-800 rounded-lg transition-colors" type="button">
                 Call Shelter

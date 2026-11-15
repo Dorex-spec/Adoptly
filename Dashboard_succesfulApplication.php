@@ -12,14 +12,18 @@ if ($loggedInUser === '') {
     header('Location: php/log_in.php?msg=login_required');
     exit;
 }
+db_enforce_active_user_session('php/log_in.php');
 db_restore_user_session($loggedInUser);
 
 $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
-$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
+$flow = get_adoption_milestone_state();
+if ((int)($flow['stage'] ?? 0) < 3 || ($flow['decision'] ?? '') !== 'approved') {
+    header('Location: Dashboard_userProfile.php');
+    exit;
+}
+
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'ADOPTER') . 'app'), 0, 4))));
 $_SESSION['current_app_ref'] = $appRef;
-$_SESSION['adoption_submitted'] = true;
-$_SESSION['adoption_milestone_stage'] = 3;
-$_SESSION['adoption_decision'] = 'approved';
 
 $adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
 $ans = $_SESSION['adoptly']['answers'] ?? [];
@@ -32,8 +36,41 @@ if ($applicantName === '') {
     $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
 }
 if ($applicantName === '') {
-    $applicantName = $loggedInUser ?: 'Sarah Jenkins';
+    $applicantName = $loggedInUser ?: 'Adoptly Adopter';
 }
+$firstName = trim(explode(' ', $applicantName)[0]) ?: 'Adopter';
+$shelterRaw = trim((string)($userApp['shelter_location'] ?? ''));
+$shelterLocationDisplay = ($shelterRaw === '' || stripos($shelterRaw, 'austin') !== false) ? 'Quezon City Animal Shelter' : $shelterRaw;
+$formDataDecoded = [];
+if (!empty($userApp['form_data'])) {
+    $tmpDecoded = json_decode((string)$userApp['form_data'], true);
+    if (is_array($tmpDecoded)) {
+        $formDataDecoded = $tmpDecoded;
+    }
+}
+$petListing = db_get_pet_listing($petTarget);
+$petPhotoUrl = db_resolve_pet_photo($petTarget, false);
+$rawFeeDigits = is_array($petListing) ? preg_replace('/[^0-9.]/', '', (string)($petListing['fee'] ?? '')) : '';
+$feeAmountNum = ($rawFeeDigits !== '' && is_numeric($rawFeeDigits)) ? (float)$rawFeeDigits : 1500.0;
+$feeFormatted = '₱' . number_format($feeAmountNum, 2);
+
+$paymentRecord = is_array($formDataDecoded['payment_settlement'] ?? null)
+    ? $formDataDecoded['payment_settlement']
+    : (is_array($_SESSION['payment_settlement'] ?? null) ? $_SESSION['payment_settlement'] : null);
+$existingProofPath = is_array($paymentRecord) ? trim((string)($paymentRecord['proof_path'] ?? '')) : '';
+$existingProofName = is_array($paymentRecord) ? trim((string)($paymentRecord['proof_name'] ?? '')) : '';
+$hasSubmittedPayment = is_array($paymentRecord)
+    && !empty($paymentRecord['submitted_at'])
+    && !empty($paymentRecord['reference_number'])
+    && $existingProofPath !== ''
+    && $existingProofName !== ''
+    && $existingProofName !== 'gcash_payment_receipt_1500php_sample.png';
+if (!$hasSubmittedPayment) {
+    $paymentRecord = null;
+}
+$paymentSuccessMsg = $_SESSION['payment_saved_success'] ?? '';
+unset($_SESSION['payment_saved_success']);
+$paymentErrorMsg = '';
 
 // Check existing signature status
 $existingSig = db_get_adopter_signature($appRef ?: $loggedInUser);
@@ -64,7 +101,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
             'ip' => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
         ]);
         if ($saved) {
-            db_update_application_stage($appRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized');
+            // Signing executes the contract; custody finalization waits for shelter pickup handover.
+            db_update_application_stage($appRef, 'record_adoptions', 4, 'approved', 'Ready for Adoption');
             $_SESSION['contract_signed_success'] = 'Adoption Contract successfully signed and legally executed! Record submitted to shelter.';
             header('Location: Dashboard_successfulApplication.php?signed=1#step-contract');
             exit;
@@ -72,7 +110,107 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
             $signatureErrorMsg = 'Could not save signature. Please try again.';
         }
     }
+} elseif (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'submit_payment') {
+    $paymentChannel = trim((string)($_POST['payment_channel'] ?? 'GCash (0917-882-9402)'));
+    $referenceNumber = trim((string)($_POST['reference_number'] ?? ''));
+    $uploadErr = (int)($_FILES['payment_proof']['error'] ?? UPLOAD_ERR_NO_FILE);
+    $hasNewFile = !empty($_FILES['payment_proof']['name']) && $uploadErr !== UPLOAD_ERR_NO_FILE;
+
+    if ($referenceNumber === '') {
+        $paymentErrorMsg = 'Please enter your transaction or reference number.';
+    } elseif (!$hasNewFile && !$hasSubmittedPayment) {
+        $paymentErrorMsg = 'Please upload your payment screenshot or receipt before submitting proof of settlement.';
+    } else {
+        $proofName = $hasSubmittedPayment ? (string)($paymentRecord['proof_name'] ?? '') : '';
+        $proofSizeLabel = $hasSubmittedPayment ? (string)($paymentRecord['proof_size'] ?? '') : '';
+        $proofPath = $hasSubmittedPayment ? (string)($paymentRecord['proof_path'] ?? '') : '';
+
+        if ($hasNewFile) {
+            if ($uploadErr !== UPLOAD_ERR_OK) {
+                $paymentErrorMsg = 'Receipt upload failed (error code ' . $uploadErr . '). Please choose a smaller image or PDF.';
+            } else {
+                $origName = basename((string)$_FILES['payment_proof']['name']);
+                $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+                $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'];
+                $fileSize = (int)($_FILES['payment_proof']['size'] ?? 0);
+                if (!in_array($ext, $allowedExts, true)) {
+                    $paymentErrorMsg = 'Invalid file format. Please upload a JPG, PNG, WEBP, GIF, or PDF receipt.';
+                } elseif ($fileSize <= 0 || $fileSize > 10 * 1024 * 1024) {
+                    $paymentErrorMsg = 'Receipt file must be between 1 byte and 10 MB.';
+                } else {
+                    $uploadDir = __DIR__ . '/uploads/payments';
+                    if (!is_dir($uploadDir)) {
+                        @mkdir($uploadDir, 0775, true);
+                    }
+                    $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $origName);
+                    try {
+                        $randSuffix = bin2hex(random_bytes(4));
+                    } catch (Throwable $e) {
+                        $randSuffix = substr(md5((string)microtime(true)), 0, 8);
+                    }
+                    $destName = date('YmdHis') . '_' . $randSuffix . '_' . $safeName;
+                    $destAbsPath = $uploadDir . '/' . $destName;
+                    $tmpName = (string)($_FILES['payment_proof']['tmp_name'] ?? '');
+                    if (is_uploaded_file($tmpName) && @move_uploaded_file($tmpName, $destAbsPath)) {
+                        $proofName = $origName;
+                        $proofPath = 'uploads/payments/' . $destName;
+                        $sizeKb = max(1, (int)round($fileSize / 1024));
+                        $proofSizeLabel = $sizeKb >= 1024 ? number_format($sizeKb / 1024, 1) . ' MB' : $sizeKb . ' KB';
+                    } else {
+                        $paymentErrorMsg = 'Could not store uploaded payment receipt on the server. Please try again.';
+                    }
+                }
+            }
+        }
+
+        if ($paymentErrorMsg === '' && $proofPath !== '') {
+            $paymentPayload = [
+                'channel' => $paymentChannel,
+                'reference_number' => $referenceNumber,
+                'amount' => $feeFormatted . ' PHP',
+                'proof_name' => $proofName,
+                'proof_size' => $proofSizeLabel,
+                'proof_path' => $proofPath,
+                'submitted_at' => date('Y-m-d H:i:s'),
+                'status' => 'Submitted for Verification',
+            ];
+            $_SESSION['payment_settlement'] = $paymentPayload;
+            $formDataDecoded['payment_settlement'] = $paymentPayload;
+            if (is_array($userApp)) {
+                $userApp['form_data'] = json_encode($formDataDecoded);
+                db_save_or_update_application($userApp);
+            }
+            $_SESSION['payment_saved_success'] = 'Proof of settlement saved (Ref: ' . $referenceNumber . '). Shelter staff will verify within 1–2 working hours.';
+            header('Location: Dashboard_successfulApplication.php?paid=1#step-payment');
+            exit;
+        }
+    }
 }
+
+$rawHandoverSlot = trim((string)($userApp['interview_slot'] ?? ''));
+$estHandoverLabel = ($rawHandoverSlot !== '' && strcasecmp($rawHandoverSlot, 'Not Scheduled') !== 0)
+    ? $rawHandoverSlot
+    : (!empty($userApp['created_at']) ? date('M d, Y', strtotime((string)$userApp['created_at'] . ' + 3 days')) : 'Pending Schedule');
+$petBreedLabel = trim((string)($petListing['breed'] ?? ($userApp['pet_breed'] ?? ($userApp['pet_type'] ?? 'Companion Pet'))));
+$microchipDisplay = (is_array($petListing) && !empty($petListing['microchip_id'])) ? (string)$petListing['microchip_id'] : 'Pending Assignment';
+$vaccRaw = is_array($petListing) ? trim((string)($petListing['vaccinated'] ?? '')) : '';
+$healthRaw = is_array($petListing) ? trim((string)($petListing['health_status'] ?? '')) : '';
+$spayedRaw = is_array($petListing) ? trim((string)($petListing['spayed'] ?? '')) : '';
+$isMedicallyCleared = is_array($petListing)
+    && $vaccRaw !== ''
+    && !preg_match('/^(no|none|pending|0|incomplete|overdue)/i', $vaccRaw)
+    && stripos($healthRaw, 'hold') === false
+    && stripos($healthRaw, 'pending') === false;
+$sexStatusLabel = is_array($petListing)
+    ? (trim((string)($petListing['gender'] ?? 'Unknown')) . ' • ' . (($spayedRaw !== '' && !preg_match('/^(no|none|pending|0|intact)/i', $spayedRaw)) ? 'Spayed/Neutered' : 'Intact / Pending'))
+    : 'Pending Shelter Record';
+$ageWeightLabel = is_array($petListing)
+    ? (trim((string)($petListing['age'] ?? 'TBD')) . ' • ' . trim((string)($petListing['breed'] ?? 'Verified Pet')))
+    : $petBreedLabel;
+$healthDisplayLabel = is_array($petListing)
+    ? (($healthRaw !== '' ? $healthRaw : 'Cleared') . ($isMedicallyCleared ? ' • Vaccinated' : ''))
+    : 'Pending Veterinary Clearance';
+
 ?>
 <!DOCTYPE html><html class="scroll-smooth" lang="en"><head>
 <meta charset="utf-8">
@@ -180,22 +318,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </div>
 <!-- Hero Heading -->
 <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-brand-dark tracking-tight leading-tight">
-            Congratulations, Sarah! You're Approved to Adopt <span class="text-brand-coral underline decoration-brand-coral/30 underline-offset-4">Bella!</span>
+            Congratulations, <?= htmlspecialchars($firstName) ?>! You're Approved to Adopt <span class="text-brand-coral underline decoration-brand-coral/30 underline-offset-4"><?= htmlspecialchars($petTarget) ?>!</span>
 </h1>
 <!-- Hero Subtext -->
 <p class="text-gray-600 text-sm md:text-base leading-relaxed">
-            Your Meet &amp; Greet was confirmed as an ideal mutual match. Execute your digital contract and finalize the shelter fee settlement below to unlock Bella's certified medical dossier and schedule fast-track handover pickup.
+            Your Meet &amp; Greet was confirmed as an ideal mutual match. Execute your digital contract and finalize the shelter fee settlement below to unlock <?= htmlspecialchars($petTarget) ?>'s certified medical dossier and schedule fast-track handover pickup.
           </p>
 </div>
 <!-- Right Pet Mini Card -->
 <div class="w-full lg:w-80 bg-stone-50 border border-gray-200 rounded-xl p-3.5 flex items-center gap-4 shrink-0 shadow-sm hover:border-brand-coral/40 transition-colors">
 <div class="relative w-20 h-20 rounded-lg overflow-hidden bg-gray-200 shrink-0 border border-gray-100">
-<img alt="Bella the Domestic Cat" class="w-full h-full object-cover" loading="lazy" decoding="async" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCg63S7PdduSjpzZgSG7R-XiIH-FUeEZlFfiuurEbEmmEfQoqIx3Qe3l7EfBItFoGsTHp_cWFqs7iSVfVQhyfXUKKFfCCpWy1ss3N7oW_45ZDgltPRVYeidbeeUWrrhYehjQ9uKJmJoicW3PEcpefMatUEqtNqdksqO-vuYqtx3H15HVmI2jOT2rRbJLyUWsggk9xcf3Te13qJ2ZT1b9WY_7WdfDxxe5Jey4z2LYD6lFCH65mvwYRW_">
+<img alt="<?= htmlspecialchars($petTarget) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= htmlspecialchars($petPhotoUrl) ?>">
 <span class="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] font-bold px-1 rounded uppercase">Photo</span>
 </div>
 <div class="flex-1 min-w-0">
 <div class="flex items-center justify-between">
-<h2 class="text-sm font-bold text-brand-dark truncate">Bella <span class="text-xs font-normal text-brand-coral ml-1">#A8492</span></h2>
+<h2 class="text-sm font-bold text-brand-dark truncate"><?= htmlspecialchars($petTarget) ?> <span class="text-xs font-normal text-brand-coral ml-1"><?= htmlspecialchars($appRef) ?></span></h2>
 <svg class="w-4 h-4 text-brand-green shrink-0" fill="currentColor" viewBox="0 0 20 20">
 <path clip-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
 </svg>
@@ -203,7 +341,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <p class="text-[11px] font-semibold text-brand-coral mt-0.5 flex items-center">
 <span class="w-1.5 h-1.5 rounded-full bg-brand-coral mr-1"></span> Stage 03 • Ready for Departure
             </p>
-<p class="text-[11px] text-gray-500 mt-1">Est. Handover: <strong class="text-brand-dark">Oct 15, 2026</strong></p>
+<p class="text-[11px] text-gray-500 mt-1">Est. Handover: <strong class="text-brand-dark"><?= htmlspecialchars($estHandoverLabel) ?></strong></p>
 </div>
 </div>
 </div>
@@ -219,7 +357,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <svg class="w-4 h-4 text-brand-coral" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
 <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
 </svg>
-          Target Handover: <span class="text-brand-dark font-bold">Oct 15, 2026</span>
+          Target Handover: <span class="text-brand-dark font-bold"><?= htmlspecialchars($estHandoverLabel) ?></span>
 </div>
 </div>
 <!-- 3 Workflow Steps Grid -->
@@ -238,7 +376,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <p class="text-xs text-gray-500 mt-0.5">Completed Oct 12 • 98/100 Score</p>
 </div>
 <div class="mt-4 pt-2 border-t border-gray-200">
-<a class="text-xs font-semibold text-brand-coral hover:text-brand-coral-hover inline-flex items-center gap-1" href="#">
+<a class="text-xs font-semibold text-brand-coral hover:text-brand-coral-hover inline-flex items-center gap-1" href="Dashboard_applicationReview.php">
               Review Dossier →
             </a>
 </div>
@@ -294,7 +432,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </div>
 <nav class="mt-2 space-y-1 text-xs font-medium">
 <!-- Personal Info -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="Resume_profile.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Personal Information
@@ -302,7 +440,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <svg class="w-4 h-4 text-brand-green" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </a>
 <!-- Adoption Info -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="php/Adoption_information.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Adoption Information
@@ -310,7 +448,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <svg class="w-4 h-4 text-brand-green" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </a>
 <!-- Household Info -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="Household.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Household Information
@@ -318,7 +456,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <svg class="w-4 h-4 text-brand-green" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 </a>
 <!-- Security -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="Security.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Security
@@ -326,7 +464,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <span class="text-xs text-gray-400">&gt;</span>
 </a>
 <!-- Requirements & Eligibility -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="php/requirements.php">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Requirements &amp; Eligibility
@@ -342,7 +480,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <span class="w-2 h-2 rounded-full bg-white"></span>
 </a>
 <!-- Notifications -->
-<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors" href="Dashboard_userProfile.php#notifications">
 <span class="flex items-center gap-2.5">
 <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Notifications
@@ -351,7 +489,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </a>
 <!-- Sign Out -->
 <div class="pt-2 border-t border-gray-100 mt-2">
-<a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-gray-500 hover:text-brand-coral hover:bg-stone-50 transition-colors" href="#">
+<a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-gray-500 hover:text-brand-coral hover:bg-stone-50 transition-colors" href="php/sign_out.php">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 Sign Out
               </a>
@@ -426,7 +564,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </div>
 <div class="bg-stone-50 border border-gray-200 p-3 rounded-xl space-y-1">
 <span class="text-[10px] font-bold text-brand-coral tracking-wide uppercase">SPAY/NEUTER</span>
-<p class="text-gray-600 text-[11px] leading-tight">Completed and certified by Austin Animal Center.</p>
+<p class="text-gray-600 text-[11px] leading-tight">Completed and certified by <?= htmlspecialchars($shelterLocationDisplay) ?>.</p>
 </div>
 <div class="bg-stone-50 border border-gray-200 p-3 rounded-xl space-y-1">
 <span class="text-[10px] font-bold text-brand-coral tracking-wide uppercase">RETURN GRACE POLICY</span>
@@ -441,7 +579,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <span class="text-[10px] font-mono">SHA-256: <?= !empty($existingSig['hash']) ? substr($existingSig['hash'], 0, 16) . '...' : '4f89ac...92b01' ?></span>
 </div>
 <p class="leading-relaxed">
-<strong class="text-brand-dark font-semibold">PARTIES:</strong> This Agreement is executed between <span class="underline decoration-dotted font-medium">Austin Animal Center</span> (hereafter "Shelter") and <span class="underline decoration-dotted font-medium"><?= htmlspecialchars($applicantName) ?></span> (Ref <?= htmlspecialchars($appRef) ?>, hereafter "Adopter").
+<strong class="text-brand-dark font-semibold">PARTIES:</strong> This Agreement is executed between <span class="underline decoration-dotted font-medium"><?= htmlspecialchars($shelterLocationDisplay) ?></span> (hereafter "Shelter") and <span class="underline decoration-dotted font-medium"><?= htmlspecialchars($applicantName) ?></span> (Ref <?= htmlspecialchars($appRef) ?>, hereafter "Adopter").
 </p>
 <p class="leading-relaxed">
 <strong class="text-brand-dark font-semibold">IDENTIFICATION:</strong> Companion named <strong class="text-brand-dark"><?= htmlspecialchars($petTarget) ?></strong>. Age: Young Companion, Microchip ID: <span class="font-bold text-brand-dark">985-1410-0923-481</span>.
@@ -461,7 +599,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
         </div>
         <div>
           <h4 class="text-sm font-bold text-gray-900">Cryptographically Signed &amp; Legally Executed</h4>
-          <p class="text-[11px] text-gray-600">Recorded on Adoptly Immutable Ledger &bull; ESIGN &amp; UETA Compliant</p>
+          <p class="text-[11px] text-gray-600">Recorded on Adoptly Immutable Ledger &bull; RA 8792 (PH E-Commerce Act) Compliant</p>
         </div>
       </div>
       <span class="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-300 shrink-0">
@@ -591,7 +729,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
     <div class="flex flex-col sm:flex-row items-center justify-between pt-2 gap-3 border-t border-gray-100">
       <div class="text-[11px] text-gray-400 font-mono flex items-center gap-1.5">
         <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        256-Bit SSL Encrypted &bull; Legally Binding ESIGN
+        256-Bit SSL Encrypted &bull; Legally Binding (RA 8792)
       </div>
       <button class="w-full sm:w-auto px-6 py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold rounded-lg shadow-sm transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer" type="submit" id="submitSignBtn">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
@@ -615,7 +753,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </div>
 <div class="bg-stone-50 border border-gray-200 px-4 py-1.5 rounded-lg text-right shrink-0">
 <div class="text-[10px] uppercase font-bold text-gray-400">Total Fee Due</div>
-<div class="text-lg font-bold text-brand-dark tracking-tight leading-none mt-0.5">$150.00 <span class="text-xs font-semibold text-gray-500">USD</span></div>
+<div class="text-lg font-bold text-brand-dark tracking-tight leading-none mt-0.5"><?= htmlspecialchars($feeFormatted) ?> <span class="text-xs font-semibold text-gray-500">PHP</span></div>
 </div>
 </div>
 <!-- Payment Columns Grid -->
@@ -628,32 +766,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
                 </div>
 <div class="flex justify-between text-xs text-gray-600">
 <span class="">Base Adoption Fee (Shelter)</span>
-<span class="font-semibold text-brand-dark">$120.00</span>
+<span class="font-semibold text-brand-dark">₱<?= number_format(max(0, $feeAmountNum - 300), 2) ?></span>
 </div>
 <div class="flex justify-between text-xs text-gray-600">
 <span class="">County Rabies &amp; Microchip Registry</span>
-<span class="font-semibold text-brand-dark">$20.00</span>
+<span class="font-semibold text-brand-dark">₱200.00</span>
 </div>
 <div class="flex justify-between text-xs text-gray-600">
 <span class="">Shelter Care &amp; Preventative Pack</span>
-<span class="font-semibold text-brand-dark">$10.00</span>
+<span class="font-semibold text-brand-dark">₱100.00</span>
 </div>
 <div class="flex justify-between text-xs font-bold text-brand-dark pt-2 border-t border-gray-200">
 <span class="">Total Fee Due</span>
-<span class="text-brand-coral text-sm">$150.00</span>
+<span class="text-brand-coral text-sm"><?= htmlspecialchars($feeFormatted) ?></span>
 </div>
 </div>
 <!-- Channel Selection Tabs -->
+<?php $activeChannelStr = (string)($paymentRecord['channel'] ?? 'GCash (0917-882-9402)'); ?>
 <div class="space-y-2">
 <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500">SELECT PAYMENT CHANNEL</label>
-<div class="grid grid-cols-3 gap-2">
-<button class="py-2 text-xs font-bold rounded-lg border-2 border-brand-coral bg-brand-coral-soft text-brand-coral flex items-center justify-center gap-1 shadow-sm" type="button">
+<div class="grid grid-cols-3 gap-2" id="paymentChannelTabs">
+<button onclick="selectPaymentChannel(this, 'GCash (0917-882-9402)')" data-channel="GCash (0917-882-9402)" class="pay-channel-btn py-2 text-xs rounded-lg flex items-center justify-center gap-1 <?= stripos($activeChannelStr, 'Maya') === false && stripos($activeChannelStr, 'BDO') === false ? 'font-bold border-2 border-brand-coral bg-brand-coral-soft text-brand-coral shadow-sm' : 'font-medium border border-gray-200 bg-white text-gray-600 hover:bg-gray-50' ?>" type="button">
                     GCash
                   </button>
-<button class="py-2 text-xs font-medium rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center justify-center" type="button">
+<button onclick="selectPaymentChannel(this, 'Maya (0917-882-9402)')" data-channel="Maya (0917-882-9402)" class="pay-channel-btn py-2 text-xs rounded-lg flex items-center justify-center <?= stripos($activeChannelStr, 'Maya') !== false ? 'font-bold border-2 border-brand-coral bg-brand-coral-soft text-brand-coral shadow-sm' : 'font-medium border border-gray-200 bg-white text-gray-600 hover:bg-gray-50' ?>" type="button">
                     Maya
                   </button>
-<button class="py-2 text-xs font-medium rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center justify-center" type="button">
+<button onclick="selectPaymentChannel(this, 'BDO (Acc #7721-0048-91)')" data-channel="BDO (Acc #7721-0048-91)" class="pay-channel-btn py-2 text-xs rounded-lg flex items-center justify-center <?= stripos($activeChannelStr, 'BDO') !== false ? 'font-bold border-2 border-brand-coral bg-brand-coral-soft text-brand-coral shadow-sm' : 'font-medium border border-gray-200 bg-white text-gray-600 hover:bg-gray-50' ?>" type="button">
                     BDO
                   </button>
 </div>
@@ -668,55 +807,67 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 </div>
 <div class="text-xs">
 <div class="text-[10px] font-bold text-gray-500 uppercase">ACCOUNT DESTINATION</div>
-<div class="font-bold text-brand-dark font-mono">0917-882-9402</div>
-<div class="text-[11px] text-gray-500">Austin Rescue Operations (BDO-7721-0)</div>
+<div id="channelDestAccount" class="font-bold text-brand-dark font-mono">0917-882-9402</div>
+<div id="channelDestLabel" class="text-[11px] text-gray-500"><?= htmlspecialchars($shelterLocationDisplay) ?> Operations (BDO-7721-0)</div>
 </div>
 </div>
 </div>
 <!-- Right Sub-column: Submission Form -->
-<form class="space-y-4" onsubmit="event.preventDefault();">
+<form id="step-payment" class="space-y-4" method="POST" enctype="multipart/form-data">
+<input type="hidden" name="action" value="submit_payment">
+<input type="hidden" id="hasExistingPaymentFlag" value="<?= $hasSubmittedPayment ? '1' : '0' ?>">
+<?php if ($paymentSuccessMsg !== ''): ?>
+<div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px] font-semibold"><?= htmlspecialchars($paymentSuccessMsg) ?></div>
+<?php elseif ($paymentErrorMsg !== ''): ?>
+<div class="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-[11px] font-semibold"><?= htmlspecialchars($paymentErrorMsg) ?></div>
+<?php endif; ?>
 <div>
 <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="chosenChannel">
                   PAYMENT CHANNEL CHOSEN
                 </label>
-<input class="w-full text-xs font-semibold bg-gray-50 rounded-lg border-gray-200 text-gray-700 px-3.5 py-2.5 cursor-not-allowed" id="chosenChannel" readonly="" type="text" value="GCash (0917-882-9402)">
+<input class="w-full text-xs font-semibold bg-gray-50 rounded-lg border-gray-200 text-gray-700 px-3.5 py-2.5" id="chosenChannel" name="payment_channel" readonly="" type="text" value="<?= htmlspecialchars($activeChannelStr) ?>">
 </div>
 <div>
 <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="referenceNumber">
                   TRANSACTION / REFERENCE NO.
                 </label>
-<input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5 font-mono" id="referenceNumber" type="text" value="MP-98402194820">
+<input class="w-full text-xs font-semibold rounded-lg border-gray-300 focus:border-brand-coral focus:ring focus:ring-brand-coral/20 px-3.5 py-2.5 font-mono" id="referenceNumber" name="reference_number" required="" type="text" placeholder="Enter transaction reference number (e.g. MP-98402194820)" value="<?= htmlspecialchars($hasSubmittedPayment ? (string)($paymentRecord['reference_number'] ?? '') : '') ?>">
 </div>
 <!-- Upload Proof Box -->
 <div>
-<label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+<label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5" for="paymentProofInput">
                   PROOF OF PAYMENT (SCREENSHOT / RECEIPT)
                 </label>
-<div class="border border-brand-green/40 bg-brand-green-light/40 rounded-xl p-3 flex items-center justify-between">
+<label id="paymentProofDropzone" for="paymentProofInput" class="<?= $hasSubmittedPayment ? 'border border-brand-green/40 bg-brand-green-light/40 hover:bg-brand-green-light/60' : 'border border-dashed border-gray-300 bg-gray-50 hover:bg-stone-100 hover:border-brand-coral/50' ?> rounded-xl p-3 flex items-center justify-between cursor-pointer transition-colors">
+<input type="file" name="payment_proof" id="paymentProofInput" accept="image/*,.pdf" class="sr-only" onchange="handlePaymentProofSelected(this)">
 <div class="flex items-center space-x-3 overflow-hidden">
-<div class="w-8 h-8 rounded bg-brand-green text-white flex items-center justify-center shrink-0">
+<div id="paymentProofIconBox" class="w-8 h-8 rounded <?= $hasSubmittedPayment ? 'bg-brand-green text-white' : 'bg-gray-200 text-gray-500' ?> flex items-center justify-center shrink-0">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
 <path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
 </svg>
 </div>
 <div class="truncate text-xs">
-<div class="font-bold text-brand-dark truncate font-mono">gcash_payment_receipt_150usd_sarah_j.png</div>
-<div class="text-[10px] text-gray-500">1.2 MB • Attached</div>
+<div id="paymentProofLabel" class="font-bold <?= $hasSubmittedPayment ? 'text-brand-dark font-mono' : 'text-gray-700' ?> truncate"><?= htmlspecialchars($hasSubmittedPayment ? (string)($paymentRecord['proof_name'] ?? '') : 'No receipt image uploaded yet') ?></div>
+<div id="paymentProofMeta" class="text-[10px] text-gray-500"><?= htmlspecialchars($hasSubmittedPayment ? ((string)($paymentRecord['proof_size'] ?? 'Uploaded') . ' • ' . (string)($paymentRecord['status'] ?? 'Submitted for Verification')) : 'Upload PNG, JPG, or PDF screenshot (required before submitting)') ?></div>
 </div>
 </div>
-<button class="text-gray-400 hover:text-brand-coral p-1" title="Remove attachment" type="button">
-<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-</button>
+<span id="paymentProofActionBadge" class="text-[11px] font-semibold text-brand-coral px-2 py-1 rounded hover:bg-white shrink-0"><?= $hasSubmittedPayment ? 'Replace' : 'Choose File' ?></span>
+</label>
+<?php if ($hasSubmittedPayment && !empty($paymentRecord['proof_path'])): ?>
+<div class="mt-2 flex items-center justify-between text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+<span class="font-medium">Receipt saved on shelter ledger</span>
+<a href="<?= htmlspecialchars((string)$paymentRecord['proof_path']) ?>" target="_blank" rel="noopener noreferrer" class="font-bold underline hover:text-emerald-900">View Uploaded Receipt ↗</a>
 </div>
+<?php endif; ?>
 </div>
 <!-- Shelter Note -->
 <div class="bg-stone-50 border border-gray-200 rounded-lg p-3 text-[11px] text-gray-500 leading-relaxed">
 <strong class="text-brand-dark font-medium">Shelter Note:</strong> Verified within 1-2 working hours. Once verified, your pickup QR boarding pass and Welcome Home Digital Kit will unlock automatically.
               </div>
 <!-- CTA Button -->
-<button class="w-full py-3 bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold rounded-lg shadow-sm transition-all duration-150 flex items-center justify-center gap-2" type="button">
+<button class="w-full py-3 bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold rounded-lg shadow-sm transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer" type="submit">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                Submit Proof of Settlement ($150.00)
+                <?= $hasSubmittedPayment ? ('Update Proof of Settlement (' . htmlspecialchars($feeFormatted) . ')') : ('Submit Proof of Settlement (' . htmlspecialchars($feeFormatted) . ')') ?>
               </button>
 </form>
 </div>
@@ -737,17 +888,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <div class="bg-stone-50 border border-gray-200 rounded-xl p-3.5">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">HANDOVER WINDOW</span>
 <div class="text-xs font-bold text-brand-dark">Wednesday, Oct 15</div>
-<div class="text-[11px] text-gray-500">10:00 AM – 11:30 AM CST</div>
+<div class="text-[11px] text-gray-500">10:00 AM – 11:30 AM PHT</div>
 </div>
 <div class="bg-stone-50 border border-gray-200 rounded-xl p-3.5">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">ASSIGNED SHELTER OFFICER</span>
-<div class="text-xs font-bold text-brand-dark">Mike Rodriguez</div>
-<div class="text-[11px] text-gray-500">Badge #AAC-7714</div>
+<div class="text-xs font-bold text-brand-dark">Marco Reyes</div>
+<div class="text-[11px] text-gray-500">Badge #QCAS-7714</div>
 </div>
 <div class="bg-stone-50 border border-gray-200 rounded-xl p-3.5">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">INTAKE BAY AREA</span>
 <div class="text-xs font-bold text-brand-dark">Building A, Express Bay #2</div>
-<div class="text-[11px] text-gray-500">Austin Animal Center Main</div>
+<div class="text-[11px] text-gray-500">Quezon City Animal Shelter Main</div>
 </div>
 </div>
 <!-- Pickup Station Radio Options -->
@@ -760,14 +911,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <input checked="" class="mt-1 h-4 w-4 text-brand-coral focus:ring-brand-coral border-gray-300" name="pickupLocation" type="radio">
 <div class="space-y-1">
 <div class="flex items-center gap-2 flex-wrap">
-<span class="text-xs font-bold text-brand-dark">Primary Shelter Intake Hub (Austin Animal Center)</span>
+<span class="text-xs font-bold text-brand-dark">Primary Shelter Intake Hub (Quezon City Animal Shelter)</span>
 <span class="bg-brand-coral text-white text-[9px] font-bold px-2 py-0.5 rounded uppercase">ACTIVE MATCH</span>
 </div>
-<p class="text-xs text-gray-600">7201 Levander Loop, Building A, Bay #2, Austin TX 78702</p>
+<p class="text-xs text-gray-600">114 Katipunan Ave, Project 4, Quezon City 1109</p>
 <p class="text-[11px] text-gray-500">Hours: Mon–Sun 10:00 AM – 6:00 PM • East Bay Intake Gate • Visitor Stalls 1–8</p>
 </div>
 </div>
-<a class="text-xs font-semibold text-brand-coral hover:underline inline-flex items-center gap-1 shrink-0 ml-2" href="#">
+<a class="text-xs font-semibold text-brand-coral hover:underline inline-flex items-center gap-1 shrink-0 ml-2" href="https://maps.google.com/?q=Katipunan+Ave+Quezon+City" target="_blank" rel="noopener">
                   🗺 Facility Map
                 </a>
 </div>
@@ -779,14 +930,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <input class="mt-1 h-4 w-4 text-brand-coral focus:ring-brand-coral border-gray-300" name="pickupLocation" type="radio">
 <div class="space-y-1">
 <div class="flex items-center gap-2 flex-wrap">
-<span class="text-xs font-bold text-brand-dark">North Austin Partner Foster Center (Adoptly North Annex)</span>
-<span class="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded">14 miles</span>
+<span class="text-xs font-bold text-brand-dark">North Manila Partner Foster Center (Adoptly North Annex)</span>
+<span class="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded">14 km</span>
 </div>
-<p class="text-xs text-gray-600">10420 Research Blvd, Suite 110, Austin TX 78759</p>
+<p class="text-xs text-gray-600">45 Mindanao Ave, Brgy. Bahay Toro, Quezon City 1106</p>
 <p class="text-[11px] text-gray-500">Hours: Tue–Sat 11:00 AM – 5:00 PM • Annex Desk Suite 110</p>
 </div>
 </div>
-<a class="text-xs font-semibold text-gray-500 hover:text-brand-coral inline-flex items-center gap-1 shrink-0 ml-2" href="#">
+<a class="text-xs font-semibold text-gray-500 hover:text-brand-coral inline-flex items-center gap-1 shrink-0 ml-2" href="https://maps.google.com/?q=Mindanao+Ave+Quezon+City" target="_blank" rel="noopener">
                   🗺 Facility Map
                 </a>
 </div>
@@ -798,14 +949,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <input class="mt-1 h-4 w-4 text-brand-coral focus:ring-brand-coral border-gray-300" name="pickupLocation" type="radio">
 <div class="space-y-1">
 <div class="flex items-center gap-2 flex-wrap">
-<span class="text-xs font-bold text-brand-dark">South Austin Curbside Handover Station (South Congress Hub)</span>
-<span class="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded">6 miles</span>
+<span class="text-xs font-bold text-brand-dark">Makati Curbside Handover Station (Metro South Hub)</span>
+<span class="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded">9 km</span>
 </div>
-<p class="text-xs text-gray-600">3810 S Congress Ave, Austin TX 78704</p>
+<p class="text-xs text-gray-600">88 Paseo de Roxas, Makati City, Metro Manila 1226</p>
 <p class="text-[11px] text-gray-500">Hours: Mon–Fri 9:00 AM – 4:00 PM • Curbside Express Bay</p>
 </div>
 </div>
-<a class="text-xs font-semibold text-gray-500 hover:text-brand-coral inline-flex items-center gap-1 shrink-0 ml-2" href="#">
+<a class="text-xs font-semibold text-gray-500 hover:text-brand-coral inline-flex items-center gap-1 shrink-0 ml-2" href="https://maps.google.com/?q=Paseo+de+Roxas+Makati+City" target="_blank" rel="noopener">
                   🗺 Facility Map
                 </a>
 </div>
@@ -839,43 +990,43 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <!-- Header and Badges -->
 <div class="pb-4 border-b border-gray-100">
 <h2 class="text-lg md:text-xl font-bold text-brand-dark">4. Pet Dossier &amp; Post-Adoption Resources</h2>
-<p class="text-xs text-gray-500 mt-1">Review medical documents, registration, and transition guidelines for Bella.</p>
+<p class="text-xs text-gray-500 mt-1">Review medical documents, registration, and transition guidelines for <?= htmlspecialchars($petTarget) ?>.</p>
 </div>
 <!-- Content Grid: Left Dossier / Right Digital Kit -->
 <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
 <!-- Left Pet Detail Box (5 cols) -->
 <div class="md:col-span-5 bg-stone-50 border border-gray-200 rounded-xl p-4 space-y-3">
 <div class="relative w-full aspect-video rounded-lg overflow-hidden bg-gray-200 border border-gray-200">
-
+<img alt="<?= htmlspecialchars($petTarget) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= htmlspecialchars($petPhotoUrl) ?>">
 <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-<div class="absolute bottom-2 left-2 text-[10px] text-white font-mono bg-black/40 px-2 py-0.5 rounded backdrop-blur-sm">
-                  [ BELLA • WIREFRAME PHOTO ] Dossier Aspect 16:9
+<div class="absolute bottom-2 left-2 text-[10px] text-white font-mono bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm">
+                  <?= htmlspecialchars($petTarget) ?> • <?= htmlspecialchars($petBreedLabel) ?>
                 </div>
 </div>
 <div class="flex items-center justify-between pt-1">
 <div>
-<h3 class="text-base font-bold text-brand-dark">Bella</h3>
-<p class="text-[11px] font-mono text-gray-500">Chip: 985-1410-0923-481</p>
+<h3 class="text-base font-bold text-brand-dark"><?= htmlspecialchars($petTarget) ?></h3>
+<p class="text-[11px] font-mono text-gray-500">Chip: <?= htmlspecialchars($microchipDisplay) ?></p>
 </div>
-<span class="bg-brand-dark text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">READY</span>
+<span class="<?= ($isMedicallyCleared && $isContractSigned && $hasSubmittedPayment) ? 'bg-brand-green text-white' : 'bg-brand-dark text-white' ?> text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"><?= ($isMedicallyCleared && $isContractSigned && $hasSubmittedPayment) ? 'READY' : 'DOSSIER' ?></span>
 </div>
 <!-- Metadata List -->
 <div class="pt-2 border-t border-gray-200 space-y-1.5 text-xs">
 <div class="flex justify-between">
 <span class="text-gray-500">Sex / Status:</span>
-<span class="font-semibold text-brand-dark">Female • Spayed</span>
+<span class="font-semibold text-brand-dark"><?= htmlspecialchars($sexStatusLabel) ?></span>
 </div>
 <div class="flex justify-between">
-<span class="text-gray-500">Age / Weight:</span>
-<span class="font-semibold text-brand-dark">11 Mos • 7.4 lbs</span>
+<span class="text-gray-500">Age / Breed:</span>
+<span class="font-semibold text-brand-dark"><?= htmlspecialchars($ageWeightLabel) ?></span>
 </div>
 <div class="flex justify-between">
 <span class="text-gray-500">Location:</span>
-<span class="font-semibold text-brand-dark">Foster Home Bay 4</span>
+<span class="font-semibold text-brand-dark"><?= htmlspecialchars($shelterLocationDisplay) ?></span>
 </div>
 <div class="flex justify-between">
 <span class="text-gray-500">Health:</span>
-<span class="font-semibold text-brand-green">Stray Rescue • Excellent</span>
+<span class="font-semibold <?= $isMedicallyCleared ? 'text-brand-green' : 'text-amber-600' ?>"><?= htmlspecialchars($healthDisplayLabel) ?></span>
 </div>
 </div>
 </div>
@@ -941,11 +1092,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
 <div class="bg-stone-50 border border-gray-200 rounded-lg p-2.5 text-center">
 <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider block">CONTINUOUS CARE SAFEGUARDS</span>
-<div class="text-xs font-bold text-brand-dark mt-0.5">24/7 Care Helpline: <span class="text-brand-coral">(512) 978-0500</span></div>
+<div class="text-xs font-bold text-brand-dark mt-0.5">24/7 Care Helpline: <span class="text-brand-coral">+63 917 555 0199</span></div>
 </div>
 <div class="bg-stone-50 border border-gray-200 rounded-lg p-2.5 text-center">
 <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider block">14-DAY FREE VET VOUCHER CODE</span>
-<div class="text-xs font-bold text-brand-dark font-mono mt-0.5">AAC-VCA-2026-8492</div>
+<div class="text-xs font-bold text-brand-dark font-mono mt-0.5">QCAS-VET-2026-8492</div>
 </div>
 </div>
 </div>
@@ -956,12 +1107,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
 <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-subtle flex flex-col sm:flex-row items-center justify-between text-xs gap-3">
 <span class="text-gray-600 font-medium text-center sm:text-left">Need to adjust plans or reschedule pickup?</span>
 <div class="flex items-center space-x-4">
-<a class="font-bold text-brand-coral hover:underline inline-flex items-center gap-1" href="#">
+<a class="font-bold text-brand-coral hover:underline inline-flex items-center gap-1" href="Dashboard_Meet&Greet.php">
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round"></path></svg>
               Request Counselor Callback
             </a>
 <span class="text-gray-300">|</span>
-<a class="text-gray-400 hover:text-red-600 transition-colors" href="#">Withdraw Application</a>
+<a class="text-gray-400 hover:text-red-600 transition-colors" href="Dashboard_userProfile.php">Back to Profile Dashboard</a>
 </div>
 </div>
 <!-- END: AssistanceBar -->
@@ -1122,7 +1273,63 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']) 
       }
     });
   }
+  const paymentForm = document.getElementById('step-payment');
+  if (paymentForm) {
+    paymentForm.addEventListener('submit', function(e) {
+      const refInput = document.getElementById('referenceNumber');
+      const fileInput = document.getElementById('paymentProofInput');
+      const hasExisting = document.getElementById('hasExistingPaymentFlag')?.value === '1';
+      if (refInput && !refInput.value.trim()) {
+        alert('Please enter your payment transaction or reference number.');
+        refInput.focus();
+        e.preventDefault();
+        return;
+      }
+      if (!hasExisting && (!fileInput || !fileInput.files || fileInput.files.length === 0)) {
+        alert('Please upload your payment receipt screenshot or PDF before submitting proof of settlement.');
+        const dz = document.getElementById('paymentProofDropzone');
+        if (dz) dz.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        e.preventDefault();
+      }
+    });
+  }
 })();
+
+function selectPaymentChannel(btnEl, channelName) {
+  const chosenInput = document.getElementById('chosenChannel');
+  if (chosenInput) chosenInput.value = channelName;
+  document.querySelectorAll('.pay-channel-btn').forEach(function(btn) {
+    btn.className = 'pay-channel-btn py-2 text-xs font-medium rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center justify-center';
+  });
+  if (btnEl) {
+    btnEl.className = 'pay-channel-btn py-2 text-xs font-bold rounded-lg border-2 border-brand-coral bg-brand-coral-soft text-brand-coral flex items-center justify-center gap-1 shadow-sm';
+  }
+  const destAcc = document.getElementById('channelDestAccount');
+  if (destAcc) {
+    destAcc.textContent = channelName.indexOf('BDO') !== -1 ? 'BDO-7721-0048-91' : '0917-882-9402';
+  }
+}
+
+function handlePaymentProofSelected(inputEl) {
+  if (!inputEl || !inputEl.files || !inputEl.files[0]) return;
+  const file = inputEl.files[0];
+  const lbl = document.getElementById('paymentProofLabel');
+  const meta = document.getElementById('paymentProofMeta');
+  const dz = document.getElementById('paymentProofDropzone');
+  const iconBox = document.getElementById('paymentProofIconBox');
+  const badge = document.getElementById('paymentProofActionBadge');
+  const sizeKb = Math.max(1, Math.round(file.size / 1024));
+  const sizeLabel = sizeKb >= 1024 ? (sizeKb / 1024).toFixed(1) + ' MB' : sizeKb + ' KB';
+
+  if (lbl) {
+    lbl.textContent = file.name;
+    lbl.className = 'font-bold text-brand-dark font-mono truncate';
+  }
+  if (meta) meta.textContent = sizeLabel + ' • Ready to submit';
+  if (dz) dz.className = 'border border-brand-green/40 bg-brand-green-light/40 hover:bg-brand-green-light/60 rounded-xl p-3 flex items-center justify-between cursor-pointer transition-colors';
+  if (iconBox) iconBox.className = 'w-8 h-8 rounded bg-brand-green text-white flex items-center justify-center shrink-0';
+  if (badge) badge.textContent = 'Replace';
+}
 </script>
 </body></html>
 

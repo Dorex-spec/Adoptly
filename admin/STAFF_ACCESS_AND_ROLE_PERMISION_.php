@@ -6,12 +6,92 @@ if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
     session_start();
 }
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
+
+// Handle POST updates to staff accounts (role/permissions/contact/status)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $postAction = trim((string)($_POST['action'] ?? ''));
+    $staffEmail = strtolower(trim((string)($_POST['staff_email'] ?? '')));
+    $staffDbId = (int)($_POST['staff_db_id'] ?? 0);
+    $redirectInspect = trim((string)($_POST['inspect_key'] ?? $staffEmail));
+
+    if ($postAction === 'toggle_status' && $staffDbId > 0 && function_exists('db_update_staff_status')) {
+        $newStatus = trim((string)($_POST['new_status'] ?? 'suspended')) === 'active' ? 'active' : 'suspended';
+        if ($newStatus === 'suspended' && function_exists('db_get_verified_staff_accounts')) {
+            $activeStaff = db_get_verified_staff_accounts();
+            if (count($activeStaff) <= 1 && !empty($activeStaff) && (int)($activeStaff[0]['id'] ?? 0) === $staffDbId) {
+                header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($redirectInspect) . '&notice=last_admin_protected');
+                exit;
+            }
+        }
+        db_update_staff_status($staffDbId, $newStatus);
+        header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($redirectInspect) . '&notice=' . ($newStatus === 'suspended' ? 'suspended' : 'activated'));
+        exit;
+    }
+
+    if ($postAction === 'save_permissions' && $staffEmail !== '' && function_exists('db_save_staff_account')) {
+        $existing = function_exists('db_get_staff_by_identifier') ? db_get_staff_by_identifier($staffEmail) : null;
+        $existingPerms = [];
+        if (!empty($existing['permissions_json'])) {
+            $dec = json_decode((string)$existing['permissions_json'], true);
+            if (is_array($dec)) $existingPerms = $dec;
+        }
+        $selectedTierLabel = trim((string)($_POST['assigned_role_profile'] ?? ''));
+        $roleMap = [
+            'Tier 1: Super Administration (Root Access)' => ['role' => 'Super Administration', 'tier' => 'Tier 1 Policy'],
+            'Tier 1: Shelter Admin (Full Access)' => ['role' => 'Shelter Admin', 'tier' => 'Tier 1 Policy'],
+            'Tier 2: Adoption Screener (Vetting Access)' => ['role' => 'Adoption Screener', 'tier' => 'Tier 2 Policy'],
+            'Tier 3: Shelter Caretaker (Pet & Health Log Access)' => ['role' => 'Shelter Caretaker', 'tier' => 'Tier 3 Policy'],
+            'Tier 4: Home Inspector (Field Verification Access)' => ['role' => 'Home Inspector', 'tier' => 'Tier 4 Policy'],
+        ];
+        $mapped = $roleMap[$selectedTierLabel] ?? [
+            'role' => (string)($existing['role_level'] ?? 'Adoption Screener'),
+            'tier' => (string)($existingPerms['tier'] ?? 'Tier 2 Policy'),
+        ];
+
+        $flags = array_values(array_map('strval', (array)($_POST['perm_flags'] ?? [])));
+        $newPerms = array_merge($existingPerms, [
+            'tier' => $mapped['tier'],
+            'department' => trim((string)($_POST['staff_department'] ?? ($existingPerms['department'] ?? 'Operations Command'))),
+            'flags' => $flags,
+            'updated_by' => get_current_admin_name(),
+            'updated_at' => date('Y-m-d H:i') . ' PHT',
+        ]);
+
+        db_save_staff_account([
+            'username' => (string)($existing['username'] ?? ''),
+            'full_name' => trim((string)($_POST['staff_name'] ?? ($existing['full_name'] ?? 'Adoptly Staff'))),
+            'email' => $staffEmail,
+            'phone' => trim((string)($_POST['staff_phone'] ?? ($existing['phone'] ?? '+63 917 555 0100'))),
+            'role_level' => $mapped['role'],
+            'shelter_hub' => trim((string)($_POST['staff_hub'] ?? ($existing['shelter_hub'] ?? 'Quezon City Shelter HQ'))),
+            'status' => (string)($existing['status'] ?? 'active'),
+            'permissions_json' => $newPerms,
+        ]);
+
+        header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($redirectInspect) . '&notice=saved');
+        exit;
+    }
+}
 
 $activeAdmin = get_logged_in_admin_profile();
 $currentAdminName = $activeAdmin['name'];
 $currentAdminRole = $activeAdmin['role'];
 
 $staffRoster = get_all_admin_staff_roster();
+
+// Handle CSV Export
+if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="adoptly_ph_staff_roster_' . date('Ymd_His') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['Staff ID', 'Full Name', 'Email', 'Role', 'Department', 'Hub', 'Phone', '2FA Security', 'Status']);
+    foreach ($staffRoster as $sr) {
+        fputcsv($out, [$sr['id'], $sr['name'], $sr['email'], $sr['role'], $sr['department'], $sr['hub'], $sr['phone'], $sr['security'], $sr['status']]);
+    }
+    fclose($out);
+    exit;
+}
 
 // Selected profile in right inspector column
 $inspectKey = trim($_GET['inspect'] ?? '');
@@ -25,6 +105,39 @@ if ($inspectKey !== '') {
     }
 }
 $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolower($inspectedStaff['email']) === strtolower($activeAdmin['email']));
+
+// Real KPI & tier counts from database staff roster
+$totalStaffCount = count($staffRoster);
+$activeStaffCount = 0;
+$tier1Count = 0;
+$tier2Count = 0;
+$tier3Count = 0;
+$tier4Count = 0;
+foreach ($staffRoster as $sr) {
+    if (($sr['status'] ?? 'active') === 'active') $activeStaffCount++;
+    $rLow = strtolower((string)($sr['role'] ?? ''));
+    if (str_contains($rLow, 'super') || str_contains($rLow, 'admin')) {
+        $tier1Count++;
+    } elseif (str_contains($rLow, 'screener') || str_contains($rLow, 'counselor')) {
+        $tier2Count++;
+    } elseif (str_contains($rLow, 'caretaker') || str_contains($rLow, 'vet')) {
+        $tier3Count++;
+    } else {
+        $tier4Count++;
+    }
+}
+$alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
+$recentApps = function_exists('db_get_applications') ? array_slice(db_get_applications(), 0, 3) : [];
+$staffNotice = '';
+if (isset($_GET['notice'])) {
+    $staffNotice = match ($_GET['notice']) {
+        'provisioned' => 'New staff account provisioned and saved to the Philippines Admin directory.',
+        'saved' => 'Staff profile, role tier, and permissions updated in database.',
+        'suspended' => 'Staff account suspended.',
+        'activated' => 'Staff account reactivated.',
+        default => '',
+    };
+}
 ?>
 <!DOCTYPE html>
 
@@ -221,7 +334,13 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
         }
       },
     },
-  }</script><style id="brand-style-overrides">:root { --font-poppins: 'Poppins', sans-serif; } body, input, button, select, textarea, h1, h2, h3, h4, h5, h6, p, span:not(.material-symbols-outlined), a, label, table, td, th { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; color: #1F1F1F !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } aside .bg-surface-container-low, aside .bg-surface-container-lowest, header .bg-surface-container-lowest { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } aside a[data-path="staff-access"] { background-color: #E05A4F !important; color: #FFFFFF !important; } aside a[data-path="staff-access"] .material-symbols-outlined { color: #FFFFFF !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface-container, .bg-surface { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .divide-outline-variant\/20 > :not([hidden]) ~ :not([hidden]) { border-color: #E5E5E5 !important; } .text-on-surface, .text-headline-xl, .text-headline-md, .text-headline-sm { color: #1F1F1F !important; } .text-secondary, .text-on-surface-variant { color: #555555 !important; } .text-primary { color: #E05A4F !important; } .bg-primary { background-color: #E05A4F !important; color: #FFFFFF !important; } button.bg-primary:hover, a.bg-primary:hover { background-color: #c94a40 !important; } .border-primary, .border-primary\/40, .border-primary\/20 { border-color: #E05A4F !important; } .bg-primary\/10, .bg-primary\/5 { background-color: #FFE1DD !important; } .bg-primary\/10.text-primary, .bg-primary\/5.text-primary { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } tr.border-l-primary { border-left-color: #E05A4F !important; background-color: #FFF5F4 !important; } .bg-amber-50, .bg-amber-100 { background-color: #F7E9D7 !important; border-color: #EAD4BD !important; } .text-amber-800, .text-amber-900, .text-amber-700, .text-amber-600 { color: #8F520A !important; } .bg-emerald-50, .bg-emerald-100 { background-color: #E8F5E9 !important; border-color: #C8E6C9 !important; } .text-emerald-600, .text-emerald-700, .text-emerald-800, #10b981 { color: #4CAF50 !important; } .bg-emerald-600, .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .text-error, .text-on-error-container { color: #E53935 !important; } .bg-error-container { background-color: #FFEBEE !important; color: #E53935 !important; } .border-error\/40 { border-color: #E53935 !important; } input:focus, select:focus { border-color: #E05A4F !important; outline-color: #E05A4F !important; } .bg-tertiary\/10 { background-color: #F7E9D7 !important; } .text-tertiary { color: #8F520A !important; } .border-tertiary, .border-tertiary\/20 { border-color: #EAD4BD !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access &amp; Permissions"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars($currentAdminName) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars($currentAdminRole) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full space-y-space-lg">
+  }</script><style id="brand-style-overrides">:root { --font-poppins: 'Poppins', sans-serif; } body, input, button, select, textarea, h1, h2, h3, h4, h5, h6, p, span:not(.material-symbols-outlined), a, label, table, td, th { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; color: #1F1F1F !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } aside .bg-surface-container-low, aside .bg-surface-container-lowest, header .bg-surface-container-lowest { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } aside a[data-path="staff-access"] { background-color: #E05A4F !important; color: #FFFFFF !important; } aside a[data-path="staff-access"] .material-symbols-outlined { color: #FFFFFF !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface-container, .bg-surface { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .divide-outline-variant\/20 > :not([hidden]) ~ :not([hidden]) { border-color: #E5E5E5 !important; } .text-on-surface, .text-headline-xl, .text-headline-md, .text-headline-sm { color: #1F1F1F !important; } .text-secondary, .text-on-surface-variant { color: #555555 !important; } .text-primary { color: #E05A4F !important; } .bg-primary { background-color: #E05A4F !important; color: #FFFFFF !important; } button.bg-primary:hover, a.bg-primary:hover { background-color: #c94a40 !important; } .border-primary, .border-primary\/40, .border-primary\/20 { border-color: #E05A4F !important; } .bg-primary\/10, .bg-primary\/5 { background-color: #FFE1DD !important; } .bg-primary\/10.text-primary, .bg-primary\/5.text-primary { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } tr.border-l-primary { border-left-color: #E05A4F !important; background-color: #FFF5F4 !important; } .bg-amber-50, .bg-amber-100 { background-color: #F7E9D7 !important; border-color: #EAD4BD !important; } .text-amber-800, .text-amber-900, .text-amber-700, .text-amber-600 { color: #8F520A !important; } .bg-emerald-50, .bg-emerald-100 { background-color: #E8F5E9 !important; border-color: #C8E6C9 !important; } .text-emerald-600, .text-emerald-700, .text-emerald-800, #10b981 { color: #4CAF50 !important; } .bg-emerald-600, .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .text-error, .text-on-error-container { color: #E53935 !important; } .bg-error-container { background-color: #FFEBEE !important; color: #E53935 !important; } .border-error\/40 { border-color: #E53935 !important; } input:focus, select:focus { border-color: #E05A4F !important; outline-color: #E05A4F !important; } .bg-tertiary\/10 { background-color: #F7E9D7 !important; } .text-tertiary { color: #8F520A !important; } .border-tertiary, .border-tertiary\/20 { border-color: #EAD4BD !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><?php if ($alertBadgeCount > 0): ?><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$alertBadgeCount ?></span><?php endif; ?></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access &amp; Permissions"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars($currentAdminName) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars($currentAdminRole) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full space-y-space-lg">
+<?php if ($staffNotice !== ''): ?>
+<div class="mt-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+<span><?= htmlspecialchars($staffNotice) ?></span>
+<a href="STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=<?= urlencode($inspectedStaff['key']) ?>" class="underline">Dismiss</a>
+</div>
+<?php endif; ?>
 <!-- Top Command & Breadcrumb Context Bar -->
 <div class="flex flex-col md:flex-row md:items-center justify-between gap-space-md border-b border-outline-variant/30 pb-space-md">
 <div class="flex flex-col gap-1">
@@ -230,7 +349,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span>
 <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">Staff Access</span>
 <span class="inline-flex items-center px-2 py-0.5 rounded bg-primary/10 text-primary font-code-num text-[11px] font-semibold">RBAC DIRECTORY</span>
-<span class="inline-flex items-center px-2 py-0.5 rounded bg-surface-container text-secondary font-code-num text-[11px]">Hub: US-TX-AUS</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-surface-container text-secondary font-code-num text-[11px]">Hub: PH-MNL-QC</span>
 <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-label-sm text-[11px] font-semibold border border-emerald-200">
 <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
           LIVE ACCESS CONTROL
@@ -240,7 +359,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <h1 class="font-headline-xl text-headline-xl text-on-surface tracking-tight">Staff Access &amp; Role Permissions</h1>
 </div>
 <p class="font-body-sm text-body-sm text-secondary">
-        Manage role-based permissions, govern administrative access tiers, audit security activity, and coordinate staff onboarding across shelter facilities.
+        Manage role-based permissions, govern administrative access tiers, audit security activity, and coordinate staff onboarding across Philippine shelter facilities.
       </p>
 </div>
 <!-- Quick Actions Header Cluster -->
@@ -249,7 +368,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[16px] text-secondary">security_update_good</span>
         Security Audit Log
       </button>
-<button onclick="alert('Role Matrix Configuration modal opened.');" class="h-[34px] px-3 rounded bg-surface-container-lowest border border-outline-variant/40 text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors flex items-center gap-1.5 shadow-sm" type="button">
+<button onclick="document.getElementById('role-tiers-section')?.scrollIntoView({behavior:'smooth'});" class="h-[34px] px-3 rounded bg-surface-container-lowest border border-outline-variant/40 text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-[16px] text-secondary">shield</span>
         Role Matrix Config
       </button>
@@ -268,12 +387,12 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[18px] text-primary">groups</span>
 </div>
 <div class="flex items-baseline gap-2">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight">28</span>
-<span class="font-label-sm text-label-sm text-secondary">Accounts Active</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight"><?= (int)$activeStaffCount ?></span>
+<span class="font-label-sm text-label-sm text-secondary">of <?= (int)$totalStaffCount ?> Accounts</span>
 </div>
 <div class="mt-2 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
 <span class="inline-flex items-center gap-1 font-label-sm text-label-sm text-emerald-700 font-semibold">
-<span class="material-symbols-outlined text-[14px]">trending_up</span> +3 this quarter
+<span class="material-symbols-outlined text-[14px]">trending_up</span> Live DB Roster
         </span>
 <span class="font-code-num text-code-num text-secondary">4 Core Tiers</span>
 </div>
@@ -285,8 +404,8 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[18px] text-primary">admin_panel_settings</span>
 </div>
 <div class="flex items-baseline gap-2">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight">4</span>
-<span class="font-label-sm text-label-sm text-secondary">Super Admins</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight"><?= (int)$tier1Count ?></span>
+<span class="font-label-sm text-label-sm text-secondary">Root / Admins</span>
 </div>
 <div class="mt-2 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-primary/10 text-primary font-label-sm text-[10px] font-bold">
@@ -302,14 +421,14 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[18px] text-amber-600">fact_check</span>
 </div>
 <div class="flex items-baseline gap-2">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight">11</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight"><?= (int)$tier2Count ?></span>
 <span class="font-label-sm text-label-sm text-secondary">Specialists</span>
 </div>
 <div class="mt-2 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-label-sm text-[10px] font-bold">
           Active Pipelines
         </span>
-<span class="font-code-num text-code-num text-secondary">42 daily reviews avg</span>
+<span class="font-code-num text-code-num text-secondary">Application Vetting</span>
 </div>
 </div>
 <!-- Card 4 -->
@@ -319,14 +438,14 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <span class="material-symbols-outlined text-[18px] text-tertiary">home_repair_service</span>
 </div>
 <div class="flex items-baseline gap-2">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight">13</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-tight"><?= (int)($tier3Count + $tier4Count) ?></span>
 <span class="font-label-sm text-label-sm text-secondary">Field Staff</span>
 </div>
 <div class="mt-2 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-label-sm text-[10px] font-bold">
           Care &amp; Field Teams
         </span>
-<span class="font-code-num text-code-num text-secondary">8 Caretakers · 5 Inspectors</span>
+<span class="font-code-num text-code-num text-secondary"><?= (int)$tier3Count ?> Caretakers · <?= (int)$tier4Count ?> Inspectors</span>
 </div>
 </div>
 </div>
@@ -335,7 +454,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <!-- Left Column (~65% width: 8 cols) -->
 <div class="lg:col-span-8 flex flex-col gap-space-lg">
 <!-- Role Matrix Breakdown Cards -->
-<div class="flex flex-col gap-space-sm">
+<div id="role-tiers-section" class="flex flex-col gap-space-sm">
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
 <span class="material-symbols-outlined text-secondary text-[20px]">badge</span>
@@ -373,7 +492,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </ul>
 </div>
 <div class="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
-<span class="font-code-num text-code-num text-on-surface font-bold">4 Staff Members</span>
+<span class="font-code-num text-code-num text-on-surface font-bold"><?= (int)$tier1Count ?> Staff Member<?= $tier1Count === 1 ? '' : 's' ?></span>
 <span class="font-label-sm text-label-sm text-primary font-semibold flex items-center gap-0.5">Tier 1 Highest <span class="material-symbols-outlined text-[14px]">north</span></span>
 </div>
 </div>
@@ -406,7 +525,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </ul>
 </div>
 <div class="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
-<span class="font-code-num text-code-num text-on-surface font-bold">11 Staff Members</span>
+<span class="font-code-num text-code-num text-on-surface font-bold"><?= (int)$tier2Count ?> Staff Member<?= $tier2Count === 1 ? '' : 's' ?></span>
 <span class="font-label-sm text-label-sm text-amber-700 font-semibold">Tier 2 Operations</span>
 </div>
 </div>
@@ -439,7 +558,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </ul>
 </div>
 <div class="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
-<span class="font-code-num text-code-num text-on-surface font-bold">8 Staff Members</span>
+<span class="font-code-num text-code-num text-on-surface font-bold"><?= (int)$tier3Count ?> Staff Member<?= $tier3Count === 1 ? '' : 's' ?></span>
 <span class="font-label-sm text-label-sm text-emerald-700 font-semibold">Tier 3 Animal Care</span>
 </div>
 </div>
@@ -472,7 +591,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </ul>
 </div>
 <div class="pt-2 border-t border-outline-variant/20 flex items-center justify-between text-secondary">
-<span class="font-code-num text-code-num text-on-surface font-bold">5 Staff Members</span>
+<span class="font-code-num text-code-num text-on-surface font-bold"><?= (int)$tier4Count ?> Staff Member<?= $tier4Count === 1 ? '' : 's' ?></span>
 <span class="font-label-sm text-label-sm text-tertiary font-semibold">Tier 4 Field Scope</span>
 </div>
 </div>
@@ -512,7 +631,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </div>
 <div class="flex items-center gap-2 shrink-0">
 <span id="showingCount" class="font-code-num text-code-num text-secondary">Showing <?= count($staffRoster) ?> of <?= count($staffRoster) ?></span>
-<button onclick="window.location.href='ADOPTION_METRICS_V1_.php?tab=export'" class="p-1 rounded hover:bg-surface-container text-secondary transition-colors" title="Export CSV" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php?export=csv'" class="p-1 rounded hover:bg-surface-container text-secondary transition-colors" title="Export CSV" type="button">
 <span class="material-symbols-outlined text-[18px]">download</span>
 </button>
 <button onclick="window.location.reload()" class="p-1 rounded hover:bg-surface-container text-secondary transition-colors" title="Reload List" type="button">
@@ -548,6 +667,11 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <div class="flex items-center gap-1.5 flex-wrap">
 <span class="font-headline-sm text-headline-sm font-semibold <?= $isActive ? 'text-primary' : 'text-on-surface' ?> truncate"><?= htmlspecialchars($staff['name']) ?></span>
 <span class="font-code-num text-[11px] <?= $isActive ? 'text-primary font-bold' : 'text-secondary' ?>"><?= htmlspecialchars($staff['id']) ?></span>
+<?php if (($staff['status'] ?? 'active') === 'active'): ?>
+<span class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold uppercase tracking-wider">Verified Admin</span>
+<?php else: ?>
+<span class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-error-container text-error border border-error/40 text-[9px] font-bold uppercase tracking-wider">Suspended</span>
+<?php endif; ?>
 <?php if ($isActive): ?>
 <span class="px-1 py-0.2 rounded bg-primary text-on-primary text-[9px] font-bold uppercase tracking-wider">Active View</span>
 <?php endif; ?>
@@ -612,7 +736,7 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 </div>
 </div>
 <!-- Right Column (~35% width: 4 cols) - Selected Staff Profile & Permission Inspector -->
-<div class="lg:col-span-4 flex flex-col gap-space-md">
+<div class="lg:col-span-4 flex flex-col gap-space-md" id="staff-inspector">
 <div class="bg-surface-container-lowest border border-outline-variant/30 rounded-lg flex flex-col overflow-hidden shadow-sm">
 <!-- Inspector Top Header & Identity Card -->
 <div class="p-space-md border-b border-outline-variant/20 bg-surface-container-low flex flex-col gap-space-sm">
@@ -624,44 +748,55 @@ $isInspectedCurrent = ($inspectedStaff['id'] === $activeAdmin['id'] || strtolowe
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5 flex-wrap">
 <h3 class="font-headline-md text-headline-md text-on-surface font-bold"><?= htmlspecialchars($inspectedStaff['full_name'] ?? $inspectedStaff['name']) ?></h3>
-<?php if ($isInspectedCurrent): ?>
+<?php if (($inspectedStaff['status'] ?? 'active') === 'suspended'): ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.2 rounded bg-error-container text-error border border-error/40 font-label-sm text-[10px] font-bold">
+Suspended • Unverified
+</span>
+<?php elseif ($isInspectedCurrent): ?>
 <span class="inline-flex items-center gap-1 px-2 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-label-sm text-[10px] font-bold">
-Active Now
+<span class="material-symbols-outlined text-[12px]">verified</span>
+Verified Admin • Active Now
 </span>
 <?php else: ?>
-<span class="inline-flex items-center gap-1 px-2 py-0.2 rounded bg-surface-container text-secondary border border-outline-variant/30 font-label-sm text-[10px] font-bold">
-Active
+<span class="inline-flex items-center gap-1 px-2 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-label-sm text-[10px] font-bold">
+<span class="material-symbols-outlined text-[12px]">verified</span>
+Verified Admin
 </span>
 <?php endif; ?>
 </div>
 <span class="font-code-num text-code-num text-secondary">Staff ID: <?= htmlspecialchars($inspectedStaff['id']) ?></span>
-<span class="font-label-sm text-[11px] text-secondary"><?= htmlspecialchars($inspectedStaff['joined']) ?> · <?= htmlspecialchars($inspectedStaff['hub']) ?></span>
+<span class="font-label-sm text-[11px] text-secondary"><?= htmlspecialchars($inspectedStaff['joined']) ?></span>
 </div>
 </div>
-<button class="p-1 rounded hover:bg-surface-container text-secondary transition-colors" type="button" title="Staff Profile Options" onclick="alert('Staff ID <?= htmlspecialchars($inspectedStaff['id']) ?> options menu');">
-<span class="material-symbols-outlined text-[20px]">more_horiz</span>
-</button>
+<a href="Provision_New_Staff_Account_V1.php" class="p-1 rounded hover:bg-surface-container text-secondary transition-colors" title="Provision New Staff Member">
+<span class="material-symbols-outlined text-[20px]">person_add</span>
+</a>
 </div>
 <!-- Inspector Tabs -->
 <div class="flex items-center gap-1 border-b border-outline-variant/20 -mb-space-md pt-2">
-<button class="px-3 py-1.5 font-label-sm text-label-sm font-bold text-primary border-b-2 border-primary" type="button">
+<button id="staffTabAll" class="staff-tab px-3 py-1.5 font-label-sm text-label-sm font-bold text-primary border-b-2 border-primary" type="button" onclick="switchStaffInspectorTab('all')">
 Permissions &amp; Scope
 </button>
-<button class="px-3 py-1.5 font-label-sm text-label-sm font-medium text-secondary hover:text-on-surface transition-colors" type="button" onclick="alert('Activity log for <?= htmlspecialchars($inspectedStaff['name']) ?>');">
+<button id="staffTabAudit" class="staff-tab px-3 py-1.5 font-label-sm text-label-sm font-medium text-secondary hover:text-on-surface transition-colors" type="button" onclick="switchStaffInspectorTab('audit')">
 Activity Audit Log
 </button>
-<button class="px-3 py-1.5 font-label-sm text-label-sm font-medium text-secondary hover:text-on-surface transition-colors" type="button" onclick="alert('Assigned review tasks for <?= htmlspecialchars($inspectedStaff['name']) ?>');">
+<button class="px-3 py-1.5 font-label-sm text-label-sm font-medium text-secondary hover:text-on-surface transition-colors" type="button" onclick="window.location.href='ADOPTION_REVIEW_V1.php'">
 Assigned Queue
 </button>
 </div>
 </div>
 <!-- Inspector Body Scrollable Contents -->
+<form method="POST" action="STAFF_ACCESS_AND_ROLE_PERMISION_.php" id="staff-permissions-form">
+<input type="hidden" name="action" value="save_permissions">
+<input type="hidden" name="staff_email" value="<?= htmlspecialchars($inspectedStaff['email']) ?>">
+<input type="hidden" name="inspect_key" value="<?= htmlspecialchars($inspectedStaff['key']) ?>">
+<input type="hidden" name="staff_hub" value="<?= htmlspecialchars($inspectedStaff['hub']) ?>">
 <div class="p-space-md flex flex-col gap-space-md">
 <!-- Section A: Identity & Contact -->
-<div class="flex flex-col gap-2">
+<div class="flex flex-col gap-2 staff-mod staff-mod-perm">
 <div class="flex items-center justify-between">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Staff Identity &amp; Role</span>
-<button class="text-primary font-label-sm text-[11px] font-semibold hover:underline" type="button" onclick="alert('Editing contact record for <?= htmlspecialchars($inspectedStaff['name']) ?>');">Edit Contact</button>
+<button class="text-primary font-label-sm text-[11px] font-semibold hover:underline" type="button" onclick="toggleStaffContactEdit()">Edit Contact</button>
 </div>
 <div class="p-space-sm rounded bg-surface-container-low border border-outline-variant/20 space-y-1.5">
 <div class="flex justify-between items-center text-[13px]">
@@ -669,12 +804,19 @@ Assigned Queue
 <span class="font-code-num text-[12px] font-semibold text-on-surface select-all"><?= htmlspecialchars($inspectedStaff['email']) ?></span>
 </div>
 <div class="flex justify-between items-center text-[13px]">
+<span class="text-secondary">Full Name</span>
+<span class="staff-view-field font-medium text-on-surface"><?= htmlspecialchars($inspectedStaff['name']) ?></span>
+<input name="staff_name" value="<?= htmlspecialchars($inspectedStaff['name']) ?>" class="staff-edit-field hidden h-7 px-2 rounded border border-outline-variant/40 text-xs text-on-surface w-44" type="text">
+</div>
+<div class="flex justify-between items-center text-[13px]">
 <span class="text-secondary">Department</span>
-<span class="font-medium text-on-surface"><?= htmlspecialchars($inspectedStaff['department']) ?></span>
+<span class="staff-view-field font-medium text-on-surface"><?= htmlspecialchars($inspectedStaff['department']) ?></span>
+<input name="staff_department" value="<?= htmlspecialchars($inspectedStaff['department']) ?>" class="staff-edit-field hidden h-7 px-2 rounded border border-outline-variant/40 text-xs text-on-surface w-44" type="text">
 </div>
 <div class="flex justify-between items-center text-[13px]">
 <span class="text-secondary">Work Phone</span>
-<span class="font-code-num text-[12px] text-on-surface"><?= htmlspecialchars($inspectedStaff['phone']) ?></span>
+<span class="staff-view-field font-code-num text-[12px] text-on-surface"><?= htmlspecialchars($inspectedStaff['phone']) ?></span>
+<input name="staff_phone" value="<?= htmlspecialchars($inspectedStaff['phone']) ?>" class="staff-edit-field hidden h-7 px-2 rounded border border-outline-variant/40 text-xs font-code-num text-on-surface w-44" type="text">
 </div>
 <div class="flex justify-between items-center text-[13px]">
 <span class="text-secondary">Work Station</span>
@@ -683,19 +825,24 @@ Assigned Queue
 </div>
 </div>
 <!-- Section B: Role Assignment & Granular Overrides -->
-<div class="flex flex-col gap-2">
+<?php
+$savedFlags = is_array($inspectedStaff['permissions']['flags'] ?? null) ? $inspectedStaff['permissions']['flags'] : ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet'];
+$canFinalSign = in_array($inspectedStaff['role'], ['Super Administration', 'Shelter Admin'], true);
+$canMedical = in_array($inspectedStaff['role'], ['Super Administration', 'Shelter Admin', 'Shelter Caretaker'], true);
+?>
+<div class="flex flex-col gap-2 staff-mod staff-mod-perm">
 <div class="flex items-center justify-between">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Role Matrix &amp; Overrides</span>
 <span class="font-code-num text-[11px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200"><?= htmlspecialchars($inspectedStaff['tier']) ?></span>
 </div>
 <div class="space-y-2">
 <label class="block font-label-sm text-[11px] text-secondary font-semibold">Assigned Access Profile</label>
-<select class="w-full h-8 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 font-body-sm text-body-sm text-on-surface font-medium focus:outline-none focus:border-primary">
-<option <?= ($inspectedStaff['role'] === 'Super Administration') ? 'selected=""' : '' ?>>Tier 1: Super Administration (Root Access)</option>
-<option <?= ($inspectedStaff['role'] === 'Shelter Admin') ? 'selected=""' : '' ?>>Tier 1: Shelter Admin (Full Access)</option>
-<option <?= ($inspectedStaff['role'] === 'Adoption Screener') ? 'selected=""' : '' ?>>Tier 2: Adoption Screener (Vetting Access)</option>
-<option <?= ($inspectedStaff['role'] === 'Shelter Caretaker') ? 'selected=""' : '' ?>>Tier 3: Shelter Caretaker (Pet &amp; Health Log Access)</option>
-<option <?= ($inspectedStaff['role'] === 'Home Inspector') ? 'selected=""' : '' ?>>Tier 4: Home Inspector (Field Verification Access)</option>
+<select name="assigned_role_profile" class="w-full h-8 px-2.5 rounded bg-surface-container-lowest border border-outline-variant/40 font-body-sm text-body-sm text-on-surface font-medium focus:outline-none focus:border-primary">
+<option value="Tier 1: Super Administration (Root Access)" <?= ($inspectedStaff['role'] === 'Super Administration') ? 'selected=""' : '' ?>>Tier 1: Super Administration (Root Access)</option>
+<option value="Tier 1: Shelter Admin (Full Access)" <?= ($inspectedStaff['role'] === 'Shelter Admin') ? 'selected=""' : '' ?>>Tier 1: Shelter Admin (Full Access)</option>
+<option value="Tier 2: Adoption Screener (Vetting Access)" <?= ($inspectedStaff['role'] === 'Adoption Screener') ? 'selected=""' : '' ?>>Tier 2: Adoption Screener (Vetting Access)</option>
+<option value="Tier 3: Shelter Caretaker (Pet & Health Log Access)" <?= ($inspectedStaff['role'] === 'Shelter Caretaker') ? 'selected=""' : '' ?>>Tier 3: Shelter Caretaker (Pet &amp; Health Log Access)</option>
+<option value="Tier 4: Home Inspector (Field Verification Access)" <?= ($inspectedStaff['role'] === 'Home Inspector') ? 'selected=""' : '' ?>>Tier 4: Home Inspector (Field Verification Access)</option>
 </select>
 </div>
 <!-- Granular Checkbox Permissions -->
@@ -703,7 +850,7 @@ Assigned Queue
 <span class="block font-label-sm text-[11px] text-secondary uppercase tracking-wider font-semibold">Granular Access Flags</span>
 <!-- Active Toggle 1 -->
 <label class="flex items-start gap-2.5 p-2 rounded hover:bg-surface-container-low transition-colors cursor-pointer border border-outline-variant/20">
-<input checked="" class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
+<input name="perm_flags[]" value="pipeline_approval" <?= in_array('pipeline_approval', $savedFlags, true) ? 'checked=""' : '' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-body-sm text-[12px] font-semibold text-on-surface leading-tight">Application Pipeline Approval (Stage 1-3)</span>
 <span class="font-label-sm text-[11px] text-secondary">Permits moving applicants through preliminary reviews</span>
@@ -711,24 +858,23 @@ Assigned Queue
 </label>
 <!-- Active Toggle 2 -->
 <label class="flex items-start gap-2.5 p-2 rounded hover:bg-surface-container-low transition-colors cursor-pointer border border-outline-variant/20">
-<input checked="" class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
+<input name="perm_flags[]" value="gov_id_audit" <?= in_array('gov_id_audit', $savedFlags, true) ? 'checked=""' : '' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
 <div class="flex flex-col">
-<span class="font-body-sm text-[12px] font-semibold text-on-surface leading-tight">Gov ID &amp; Landlord Letter Verification</span>
-<span class="font-label-sm text-[11px] text-secondary">Authorized to inspect and stamp sensitive tenant documents</span>
+<span class="font-body-sm text-[12px] font-semibold text-on-surface leading-tight">Gov ID &amp; Barangay Clearance Verification</span>
+<span class="font-label-sm text-[11px] text-secondary">Authorized to inspect PhilSys IDs and landlord consent letters</span>
 </div>
 </label>
 <!-- Active Toggle 3 -->
 <label class="flex items-start gap-2.5 p-2 rounded hover:bg-surface-container-low transition-colors cursor-pointer border border-outline-variant/20">
-<input checked="" class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
+<input name="perm_flags[]" value="schedule_meet_greet" <?= in_array('schedule_meet_greet', $savedFlags, true) ? 'checked=""' : '' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-body-sm text-[12px] font-semibold text-on-surface leading-tight">Schedule Meet &amp; Greet Sessions</span>
 <span class="font-label-sm text-[11px] text-secondary">Direct calendar booking access for shelter visitation rooms</span>
 </div>
 </label>
 <!-- Toggle 4: Final Contract Sign-off -->
-<?php $canFinalSign = in_array($inspectedStaff['role'], ['Super Administration', 'Shelter Admin'], true); ?>
 <label class="flex items-start gap-2.5 p-2 rounded <?= $canFinalSign ? 'hover:bg-surface-container-low cursor-pointer' : 'bg-surface-container/50 cursor-not-allowed opacity-75' ?> border border-outline-variant/20">
-<input <?= $canFinalSign ? 'checked=""' : 'disabled=""' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4 <?= $canFinalSign ? '' : 'opacity-40' ?>" type="checkbox"/>
+<input name="perm_flags[]" value="final_contract" <?= ($canFinalSign || in_array('final_contract', $savedFlags, true)) ? 'checked=""' : '' ?> <?= $canFinalSign ? '' : 'disabled=""' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4 <?= $canFinalSign ? '' : 'opacity-40' ?>" type="checkbox"/>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
 <span class="font-body-sm text-[12px] font-semibold <?= $canFinalSign ? 'text-on-surface' : 'text-secondary' ?> leading-tight">Final Contract Sign-off</span>
@@ -740,9 +886,8 @@ Assigned Queue
 </div>
 </label>
 <!-- Toggle 5: Modify Pet Medical & Clinical Records -->
-<?php $canMedical = in_array($inspectedStaff['role'], ['Super Administration', 'Shelter Admin', 'Shelter Caretaker'], true); ?>
 <label class="flex items-start gap-2.5 p-2 rounded <?= $canMedical ? 'hover:bg-surface-container-low cursor-pointer' : 'bg-surface-container/50 cursor-not-allowed opacity-75' ?> border border-outline-variant/20">
-<input <?= $canMedical ? 'checked=""' : 'disabled=""' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4 <?= $canMedical ? '' : 'opacity-40' ?>" type="checkbox"/>
+<input name="perm_flags[]" value="medical_records" <?= ($canMedical || in_array('medical_records', $savedFlags, true)) ? 'checked=""' : '' ?> <?= $canMedical ? '' : 'disabled=""' ?> class="mt-0.5 rounded text-primary focus:ring-primary accent-primary h-4 w-4 <?= $canMedical ? '' : 'opacity-40' ?>" type="checkbox"/>
 <div class="flex flex-col">
 <div class="flex items-center gap-1.5">
 <span class="font-body-sm text-[12px] font-semibold <?= $canMedical ? 'text-on-surface' : 'text-secondary' ?> leading-tight">Modify Pet Medical &amp; Clinical Records</span>
@@ -756,7 +901,7 @@ Assigned Queue
 </div>
 </div>
 <!-- Section C: Security & Authentication Controls -->
-<div class="flex flex-col gap-2">
+<div class="flex flex-col gap-2 staff-mod staff-mod-perm">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Authentication &amp; Security Shield</span>
 <div class="p-space-sm rounded bg-surface-container-low border border-outline-variant/20 space-y-2">
 <div class="flex items-center justify-between">
@@ -767,78 +912,52 @@ Assigned Queue
 <span class="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-code-num text-[10px] font-bold">Enforced</span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-secondary">
-<span class="">Session Timeout</span>
+<span>Session Timeout</span>
 <span class="font-code-num text-on-surface font-semibold"><?= ($inspectedStaff['role'] === 'Super Administration') ? '15 Min (Root Policy)' : '30 Min Inactivity' ?></span>
 </div>
 <div class="flex items-center justify-between text-[12px] text-secondary">
-<span class="">IP Whitelist Boundary</span>
-<span class="font-code-num text-on-surface font-semibold">Austin HQ (198.51.100.0/24)</span>
+<span>IP Whitelist Boundary</span>
+<span class="font-code-num text-on-surface font-semibold">Quezon City HQ (PH-MNL-QC LAN)</span>
 </div>
 </div>
 </div>
 <!-- Section D: Recent Access & Action Trail -->
-<div class="flex flex-col gap-2">
+<div class="flex flex-col gap-2 staff-mod staff-mod-audit">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">Recent Staff Action Trail</span>
 <div class="space-y-2 font-body-sm text-[12px]">
 <?php if ($inspectedStaff['role'] === 'Super Administration'): ?>
 <div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
 <span class="material-symbols-outlined text-[16px] text-emerald-700 shrink-0 mt-0.5">verified_user</span>
 <div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Root session authenticated via hardware biometric key</span>
+<span class="text-on-surface font-medium">Root session authenticated on Adoptly PH Console</span>
 <div class="flex items-center justify-between text-[11px] text-secondary">
 <span class="font-code-num">#AUTH-ROOT</span>
-<span class="font-code-num">Just now</span>
+<span class="font-code-num">Active PHT</span>
 </div>
 </div>
 </div>
+<?php endif; ?>
+<?php if (!empty($recentApps)): ?>
+<?php foreach ($recentApps as $rApp): ?>
 <div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
-<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">security</span>
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5">fact_check</span>
 <div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Validated RBAC role permissions &amp; administrative roster</span>
+<span class="text-on-surface font-medium">Reviewed <?= htmlspecialchars((string)($rApp['applicant_name'] ?? 'Adopter')) ?> &rarr; <?= htmlspecialchars((string)($rApp['pet_name'] ?? 'Pet')) ?></span>
 <div class="flex items-center justify-between text-[11px] text-secondary">
-<span class="font-code-num">#SEC-9812</span>
-<span class="font-code-num">10:42 AM</span>
+<span class="font-code-num"><?= htmlspecialchars((string)($rApp['reference_id'] ?? '#APP')) ?></span>
+<span class="font-code-num"><?= htmlspecialchars(!empty($rApp['updated_at']) ? date('M d, g:i A', strtotime((string)$rApp['updated_at'])) . ' PHT' : 'Recent') ?></span>
 </div>
 </div>
 </div>
-<div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
-<span class="material-symbols-outlined text-[16px] text-amber-600 shrink-0 mt-0.5">published_with_changes</span>
-<div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Synchronized shelter operations policy matrix</span>
-<div class="flex items-center justify-between text-[11px] text-secondary">
-<span class="font-code-num">#POL-4401</span>
-<span class="font-code-num">09:15 AM</span>
-</div>
-</div>
-</div>
+<?php endforeach; ?>
 <?php else: ?>
 <div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
-<span class="material-symbols-outlined text-[16px] text-emerald-700 shrink-0 mt-0.5">verified</span>
+<span class="material-symbols-outlined text-[16px] text-emerald-700 shrink-0 mt-0.5">security</span>
 <div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Verified Landlord Letter for Sophia Martinez</span>
+<span class="text-on-surface font-medium">Validated RBAC role permissions &amp; Quezon City shelter roster</span>
 <div class="flex items-center justify-between text-[11px] text-secondary">
-<span class="font-code-num">#USR-9024</span>
-<span class="font-code-num">10:42 AM</span>
-</div>
-</div>
-</div>
-<div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
-<span class="material-symbols-outlined text-[16px] text-amber-600 shrink-0 mt-0.5">event</span>
-<div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Approved Stage 2 Meet &amp; Greet for Bella</span>
-<div class="flex items-center justify-between text-[11px] text-secondary">
-<span class="font-code-num">#APP-8842</span>
-<span class="font-code-num">09:15 AM</span>
-</div>
-</div>
-</div>
-<div class="flex items-start gap-2 p-1.5 rounded hover:bg-surface-container-low transition-colors">
-<span class="material-symbols-outlined text-[16px] text-error shrink-0 mt-0.5">flag</span>
-<div class="flex flex-col flex-1">
-<span class="text-on-surface font-medium">Flagged invalid lease agreement attachment</span>
-<div class="flex items-center justify-between text-[11px] text-secondary">
-<span class="font-code-num">#USR-8965</span>
-<span class="font-code-num">Yesterday 4:30 PM</span>
+<span class="font-code-num">#SEC-PH01</span>
+<span class="font-code-num">Active Today (PHT)</span>
 </div>
 </div>
 </div>
@@ -847,15 +966,23 @@ Assigned Queue
 </div>
 <!-- Section E: Staff Action Bar -->
 <div class="pt-2 border-t border-outline-variant/20 flex items-center justify-between gap-2">
-<button onclick="if(confirm('Are you sure you want to suspend this staff account?')){ alert('Account suspended.'); }" class="h-8 px-3 rounded bg-surface-container-lowest border border-error/40 text-error hover:bg-error-container hover:text-on-error-container font-label-md text-label-md transition-colors flex items-center gap-1" type="button">
-<span class="material-symbols-outlined text-[16px]">block</span>
-Suspend Account
+<button form="staff-status-toggle-form" onclick="return confirm('Update activation status for <?= htmlspecialchars(addslashes($inspectedStaff['name'])) ?>?');" class="h-8 px-3 rounded bg-surface-container-lowest border <?= ($inspectedStaff['status'] ?? 'active') === 'suspended' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50' : 'border-error/40 text-error hover:bg-error-container hover:text-on-error-container' ?> font-label-md text-label-md transition-colors flex items-center gap-1" type="submit">
+<span class="material-symbols-outlined text-[16px]"><?= ($inspectedStaff['status'] ?? 'active') === 'suspended' ? 'check_circle' : 'block' ?></span>
+<?= ($inspectedStaff['status'] ?? 'active') === 'suspended' ? 'Reactivate Account' : 'Suspend Account' ?>
 </button>
-<button onclick="alert('Permissions successfully saved and applied to active staff credential.');" class="h-8 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors flex items-center gap-1 shadow-sm" type="button">
+<button class="h-8 px-4 rounded bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors flex items-center gap-1 shadow-sm" type="submit">
 <span class="material-symbols-outlined text-[16px]">save</span>
 Save &amp; Update Permissions
 </button>
 </div>
+</div>
+</form>
+<form method="POST" action="STAFF_ACCESS_AND_ROLE_PERMISION_.php" id="staff-status-toggle-form" class="hidden">
+<input type="hidden" name="action" value="toggle_status">
+<input type="hidden" name="staff_db_id" value="<?= (int)($inspectedStaff['db_id'] ?? 0) ?>">
+<input type="hidden" name="inspect_key" value="<?= htmlspecialchars($inspectedStaff['key']) ?>">
+<input type="hidden" name="new_status" value="<?= ($inspectedStaff['status'] ?? 'active') === 'suspended' ? 'active' : 'suspended' ?>">
+</form>
 </div>
 </div>
 </div>
@@ -863,6 +990,22 @@ Save &amp; Update Permissions
 </div></main></div>
 
 <script>
+function toggleStaffContactEdit() {
+  document.querySelectorAll('.staff-view-field').forEach(function(el) { el.classList.toggle('hidden'); });
+  document.querySelectorAll('.staff-edit-field').forEach(function(el) { el.classList.toggle('hidden'); });
+}
+function switchStaffInspectorTab(mode) {
+  document.querySelectorAll('.staff-tab').forEach(function(b) {
+    b.className = 'staff-tab px-3 py-1.5 font-label-sm text-label-sm font-medium text-secondary hover:text-on-surface transition-colors';
+  });
+  var active = document.getElementById(mode === 'audit' ? 'staffTabAudit' : 'staffTabAll');
+  if (active) {
+    active.className = 'staff-tab px-3 py-1.5 font-label-sm text-label-sm font-bold text-primary border-b-2 border-primary';
+  }
+  document.querySelectorAll('.staff-mod-perm').forEach(function(el) {
+    el.style.display = (mode === 'audit') ? 'none' : '';
+  });
+}
 function filterStaffTable() {
   var term = (document.getElementById('staffSearchInput') ? document.getElementById('staffSearchInput').value : '').toLowerCase().trim();
   var role = (document.getElementById('roleFilterSelect') ? document.getElementById('roleFilterSelect').value : '').toLowerCase().trim();

@@ -5,6 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once __DIR__ . '/../database/db.php';
 require_once __DIR__ . '/admin_helpers.php';
+admin_require_login();
 
 if (!function_exists('get_application_stage_level')) {
     /**
@@ -50,70 +51,119 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
     $targetPet = $targetApp['pet_name'] ?? 'Pet';
 
     $isCurrentSessionUser = (!empty($_SESSION['current_app_ref']) && $_SESSION['current_app_ref'] === $targetRef)
-        || (!empty($_SESSION['loggedInUser']) && strtolower((string)$_SESSION['loggedInUser']) === strtolower((string)($targetApp['user_email'] ?? '')))
-        || ($targetRef === '#APP-8492' || $targetApplicant === 'Sarah Jenkins');
+        || (!empty($_SESSION['loggedInUser']) && strtolower((string)$_SESSION['loggedInUser']) === strtolower((string)($targetApp['user_email'] ?? '')));
 
     if ($_POST['admin_action'] === 'reject') {
-        $now = date('Y-m-d H:i:s');
-        db_update_application_stage($targetRef, 'record_adoptions', 4, 'rejected', 'Application Rejected', $now, true);
-        try {
-            $pdo = db_get_connection();
-            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
-        } catch (Throwable $e) {}
-        if ($isCurrentSessionUser) {
-            $_SESSION['adoption_submitted'] = true;
-            $_SESSION['adoption_milestone_stage'] = 3;
-            $_SESSION['adoption_decision'] = 'rejected';
+        $verifiedStaffId = trim((string)($_POST['verified_admin_id'] ?? ($_SESSION['admin_id'] ?? ($_SESSION['admin_email'] ?? ''))));
+        $verifiedStaff = $verifiedStaffId !== '' && function_exists('db_get_verified_staff_by_identifier')
+            ? db_get_verified_staff_by_identifier($verifiedStaffId)
+            : null;
+        $customPosition = trim((string)($_POST['admin_position'] ?? ''));
+        $reasonCategory = trim((string)($_POST['reason_category'] ?? 'Pet Compatibility'));
+        $headline = trim((string)($_POST['headline'] ?? ''));
+        $personalNote = trim((string)($_POST['note'] ?? ''));
+
+        if (!$verifiedStaff) {
+            $adminFeedback = ['type' => 'rejected', 'text' => 'Action blocked: Only Verified Active Administrators can issue a rejection decision.'];
+        } elseif ($personalNote === '') {
+            $adminFeedback = ['type' => 'rejected', 'text' => "Rejection paused for {$targetApplicant}: Please write a personalized note explaining the decision."];
+        } else {
+            $now = date('Y-m-d H:i:s');
+            db_update_application_stage($targetRef, 'record_adoptions', 4, 'rejected', 'Application Rejected', $now, true);
+            $saveRes = function_exists('db_save_application_rejection') ? db_save_application_rejection($targetRef ?: (int)($targetApp['id'] ?? 0), [
+                'verified_admin_id' => (int)($verifiedStaff['id'] ?? 0),
+                'admin_identifier' => (string)($verifiedStaff['email'] ?? $verifiedStaffId),
+                'admin_position' => $customPosition !== '' ? $customPosition : (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator'),
+                'reason_category' => $reasonCategory,
+                'headline' => $headline,
+                'note' => $personalNote,
+            ]) : ['success' => true];
+            try {
+                $pdo = db_get_connection();
+                $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
+            } catch (Throwable $e) {}
+            if ($isCurrentSessionUser) {
+                $_SESSION['adoption_submitted'] = true;
+                $_SESSION['adoption_milestone_stage'] = 3;
+                $_SESSION['adoption_decision'] = 'rejected';
+            }
+            $savedName = (string)($verifiedStaff['full_name'] ?? 'Verified Admin');
+            $savedPos = $saveRes['rejection_feedback']['admin_position'] ?? ($customPosition ?: (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator'));
+            $adminFeedback = ['type' => 'rejected', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) marked REJECTED with personalized note signed by Verified Admin {$savedName} ({$savedPos})."];
         }
-        $adminFeedback = ['type' => 'rejected', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) marked REJECTED."];
+    } elseif ($_POST['admin_action'] === 'save_rejection_note') {
+        $verifiedStaffId = trim((string)($_POST['verified_admin_id'] ?? ($_SESSION['admin_id'] ?? ($_SESSION['admin_email'] ?? ''))));
+        $verifiedStaff = $verifiedStaffId !== '' && function_exists('db_get_verified_staff_by_identifier')
+            ? db_get_verified_staff_by_identifier($verifiedStaffId)
+            : null;
+        $customPosition = trim((string)($_POST['admin_position'] ?? ''));
+        $reasonCategory = trim((string)($_POST['reason_category'] ?? 'Pet Compatibility'));
+        $headline = trim((string)($_POST['headline'] ?? ''));
+        $personalNote = trim((string)($_POST['note'] ?? ''));
+
+        if (!$verifiedStaff) {
+            $adminFeedback = ['type' => 'rejected', 'text' => 'Action blocked: Only Verified Active Administrators can sign or edit a rejection note.'];
+        } elseif ($personalNote === '') {
+            $adminFeedback = ['type' => 'rejected', 'text' => "Could not save note for {$targetApplicant}: Personalized rejection note cannot be blank."];
+        } else {
+            $saveRes = db_save_application_rejection($targetRef ?: (int)($targetApp['id'] ?? 0), [
+                'verified_admin_id' => (int)($verifiedStaff['id'] ?? 0),
+                'admin_identifier' => (string)($verifiedStaff['email'] ?? $verifiedStaffId),
+                'admin_position' => $customPosition !== '' ? $customPosition : (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator'),
+                'reason_category' => $reasonCategory,
+                'headline' => $headline,
+                'note' => $personalNote,
+            ]);
+            if (!empty($saveRes['success'])) {
+                $savedName = (string)($verifiedStaff['full_name'] ?? 'Verified Admin');
+                $savedPos = (string)($saveRes['rejection_feedback']['admin_position'] ?? ($customPosition ?: 'Adoption Coordinator'));
+                $adminFeedback = ['type' => 'approved', 'text' => "Personalized rejection note for {$targetApplicant} updated and verified under {$savedName} ({$savedPos})."];
+            } else {
+                $adminFeedback = ['type' => 'rejected', 'text' => 'Could not save rejection note: ' . (string)($saveRes['error'] ?? 'Unknown error')];
+            }
+        }
     } elseif ($_POST['admin_action'] === 'advance_verify') {
-        // Stage 1 -> Stage 2: Review Applications to Verify Documents
+        // Stage 1 -> Stage 2: Review Applications to Verify Documents (still Stage 01 on User Dashboard)
         db_update_application_stage($targetRef, 'verify_documents', 2, 'verify_docs', 'Docs in Review', null, true);
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 1;
+            $_SESSION['adoption_decision'] = 'pending';
         }
-        $adminFeedback = ['type' => 'verify', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) accepted &amp; advanced to Verify Documents (Stage 02)."];
+        $adminFeedback = ['type' => 'verify', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) accepted & advanced to Verify Documents (Stage 02)."];
     } elseif ($_POST['admin_action'] === 'advance_meet') {
-        // Stage 2 -> Stage 3: Verify Documents to Schedule Interviews
+        // Stage 2 -> Stage 3: Approve application to proceed to Meet & Greet (User Dashboard Stage 02)
         db_update_application_stage($targetRef, 'schedule_interviews', 3, 'interview_scheduled', 'Interview Scheduled', null, true);
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 2;
+            $_SESSION['adoption_decision'] = 'pending';
         }
         $petParam = urlencode($targetPet);
         $adminFeedback = [
             'type' => 'meet',
-            'text' => "Application for {$targetApplicant} (adopting {$targetPet}) advanced to Schedule Interviews (Stage 03)! <a href='Meet_and_Greet_V1_.php?pet={$petParam}' class='underline font-bold ml-1.5 hover:text-emerald-900 inline-flex items-center gap-0.5'>Open Meet &amp; Greet Room &rarr;</a>"
+            'text' => "Application for {$targetApplicant} (adopting {$targetPet}) advanced to Schedule Interviews (Stage 03)!",
+            'link_href' => "Meet_and_Greet_V1_.php?pet={$petParam}",
+            'link_label' => 'Open Meet & Greet Room →',
         ];
     } elseif ($_POST['admin_action'] === 'advance_records') {
-        // Stage 3 -> Stage 4: Schedule Interviews to Record Adoptions
-        $now = date('Y-m-d H:i:s');
-        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized', $now, true);
-        try {
-            $pdo = db_get_connection();
-            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
-        } catch (Throwable $e) {}
+        // Stage 3 -> Stage 4: Approve for Ready for Adoption (User Dashboard Stage 03 Approved)
+        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Ready for Adoption', null, true);
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 3;
             $_SESSION['adoption_decision'] = 'approved';
         }
-        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) interview completed &amp; advanced to Record Adoptions (Stage 04)!"];
+        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) approved & advanced to Ready for Adoption (Stage 04)!"];
     } elseif ($_POST['admin_action'] === 'approve_advance') {
-        // Finalize / Approve adoption in Stage 4
-        $now = date('Y-m-d H:i:s');
-        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Adopted / Finalized', $now, true);
-        try {
-            $pdo = db_get_connection();
-            $pdo->prepare("UPDATE adoption_applications SET finalized_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")->execute([':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
-        } catch (Throwable $e) {}
+        // Approve adoption to Ready for Adoption (Stage 4)
+        db_update_application_stage($targetRef, 'record_adoptions', 4, 'approved', 'Ready for Adoption', null, true);
         if ($isCurrentSessionUser) {
             $_SESSION['adoption_submitted'] = true;
             $_SESSION['adoption_milestone_stage'] = 3;
             $_SESSION['adoption_decision'] = 'approved';
         }
-        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) APPROVED &amp; Finalized (Stage 04)!"];
+        $adminFeedback = ['type' => 'approved', 'text' => "Application for {$targetApplicant} (adopting {$targetPet}) APPROVED for Ready for Adoption (Stage 04)!"];
     } elseif ($_POST['admin_action'] === 'review_document') {
         $docKey = trim((string)($_POST['doc_key'] ?? ''));
         $decision = trim((string)($_POST['doc_decision'] ?? $_POST['decision'] ?? 'accept'));
@@ -143,18 +193,50 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
             'text' => "{$docTitle} for {$targetApplicant} {$statusWord}."
         ];
     } elseif ($_POST['admin_action'] === 'switch_admin_user') {
-        $newAdmin = trim((string)($_POST['new_admin_username'] ?? ''));
-        if ($newAdmin !== '') {
-            if (strpos($newAdmin, '@') !== false) {
-                $newAdmin = explode('@', $newAdmin)[0];
-            }
-            $_SESSION['admin_username'] = $newAdmin;
-            $_SESSION['admin_user'] = $newAdmin;
-            $currentAdminName = $newAdmin;
+        $staffIdentifier = trim((string)($_POST['verified_staff_id'] ?? ($_POST['new_admin_username'] ?? '')));
+        $verifiedStaff = $staffIdentifier !== '' && function_exists('db_get_verified_staff_by_identifier')
+            ? db_get_verified_staff_by_identifier($staffIdentifier)
+            : null;
+        if ($verifiedStaff) {
+            $verifiedName = (string)($verifiedStaff['full_name'] ?? $verifiedStaff['username'] ?? 'Verified Admin');
+            $verifiedRole = (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator');
+            $_SESSION['admin_id'] = (int)($verifiedStaff['id'] ?? 0);
+            $_SESSION['admin_email'] = (string)($verifiedStaff['email'] ?? '');
+            $_SESSION['admin_raw_login'] = (string)($verifiedStaff['email'] ?? '');
+            $_SESSION['admin_username'] = $verifiedName;
+            $_SESSION['admin_user'] = $verifiedName;
+            $_SESSION['admin_role'] = $verifiedRole;
+            $currentAdminName = $verifiedName;
             $adminFeedback = [
                 'type' => 'approved',
-                'text' => "Active Administrator session updated to: {$newAdmin}"
+                'text' => "Active Verified Administrator switched to: {$verifiedName} ({$verifiedRole})"
             ];
+        } else {
+            $adminFeedback = [
+                'type' => 'rejected',
+                'text' => 'Switch denied: Selected account is not an active Verified Administrator.'
+            ];
+        }
+    } elseif ($_POST['admin_action'] === 'reassign_reviewer') {
+        $staffIdentifier = trim((string)($_POST['verified_staff_id'] ?? ''));
+        $verifiedStaff = $staffIdentifier !== '' && function_exists('db_get_verified_staff_by_identifier')
+            ? db_get_verified_staff_by_identifier($staffIdentifier)
+            : null;
+        if ($verifiedStaff && ($targetRef !== '' || !empty($targetApp['id']))) {
+            $verifiedName = (string)($verifiedStaff['full_name'] ?? 'Verified Admin');
+            try {
+                $pdo = db_get_connection();
+                $pdo->prepare("UPDATE adoption_applications SET reviewer = :rev, updated_at = CURRENT_TIMESTAMP WHERE reference_id = :ref OR id = :id")
+                    ->execute([':rev' => $verifiedName, ':ref' => $targetRef, ':id' => (int)($targetApp['id'] ?? 0)]);
+                $adminFeedback = [
+                    'type' => 'approved',
+                    'text' => "Application {$targetRef} reassigned to Verified Admin {$verifiedName} (" . (string)($verifiedStaff['role_level'] ?? 'Adoption Coordinator') . ")."
+                ];
+            } catch (Throwable $e) {
+                $adminFeedback = ['type' => 'rejected', 'text' => 'Failed to reassign verified reviewer.'];
+            }
+        } else {
+            $adminFeedback = ['type' => 'rejected', 'text' => 'Reassignment denied: Only Verified Active Administrators can be assigned as reviewers.'];
         }
     }
 }
@@ -276,7 +358,7 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
 <div class="flex items-center gap-2 text-slate-500">
 <button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Notifications">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
-<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
+<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span>
 </button>
 <button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" title="Help &amp; Support">
 <span class="material-symbols-outlined text-[20px]">help</span>
@@ -285,19 +367,23 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- User Profile -->
 <div class="flex items-center gap-3">
-  <div onclick="openSwitchAdminModal()" class="flex items-center gap-2.5 cursor-pointer group p-1.5 rounded-xl hover:bg-slate-100 transition-colors" title="Logged in as <?= htmlspecialchars($currentAdminName) ?>. Click to change username.">
-    <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
+  <div onclick="openSwitchAdminModal()" class="flex items-center gap-2.5 cursor-pointer group p-1.5 rounded-xl hover:bg-slate-100 transition-colors" title="Verified Active Admin: <?= htmlspecialchars($currentAdminName) ?>. Click to switch verified operator.">
+    <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors relative">
       <span class="material-symbols-outlined text-[20px]">person</span>
+      <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white border-2 border-white flex items-center justify-center" title="Verified Admin">
+        <span class="material-symbols-outlined text-[10px]">verified</span>
+      </span>
     </div>
     <div class="flex flex-col text-left">
       <span class="text-xs font-semibold text-slate-900 leading-tight flex items-center gap-1">
         <?= htmlspecialchars($currentAdminName) ?>
-        <span class="material-symbols-outlined text-[13px] text-slate-400 group-hover:text-brand transition-colors">edit</span>
+        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-bold uppercase tracking-wider">Verified</span>
+        <span class="material-symbols-outlined text-[13px] text-slate-400 group-hover:text-brand transition-colors">swap_horiz</span>
       </span>
       <span class="text-[11px] text-slate-400 leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span>
     </div>
   </div>
-  <a href="LOG_IN_ADMIN.php" class="p-1.5 text-slate-400 hover:text-brand rounded-lg transition-colors" title="Admin Login / Re-authenticate">
+  <a href="LOG_IN_ADMIN.php?logout=1" class="p-1.5 text-slate-400 hover:text-brand rounded-lg transition-colors" title="Sign Out">
     <span class="material-symbols-outlined text-[18px]">logout</span>
   </a>
 </div>
@@ -309,7 +395,7 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
 <div class="p-4 rounded-xl <?= ($adminFeedback['type'] === 'rejected') ? 'bg-rose-50 border border-rose-200 text-rose-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800' ?> text-xs font-bold flex items-center justify-between shadow-sm">
   <div class="flex items-center gap-2">
     <span class="material-symbols-outlined text-[20px]"><?= ($adminFeedback['type'] === 'rejected') ? 'cancel' : 'check_circle' ?></span>
-    <span><?= htmlspecialchars($adminFeedback['text']) ?></span>
+    <span><?= htmlspecialchars($adminFeedback['text']) ?><?php if (!empty($adminFeedback['link_href'])): ?> <a href="<?= htmlspecialchars($adminFeedback['link_href']) ?>" class="underline font-bold ml-1.5 hover:text-emerald-900 inline-flex items-center gap-0.5"><?= htmlspecialchars($adminFeedback['link_label']) ?></a><?php endif; ?></span>
   </div>
   <a href="../Dashboard_userProfile.php" target="_blank" class="underline font-bold ml-4 hover:opacity-80">
     Preview User Dashboard ↗
@@ -347,7 +433,7 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
             </p>
 </div>
 <div class="flex items-center gap-2.5">
-<button onclick="alert('Batch Actions: Selected applicant records updated.');" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm">
+<button onclick="const lbl = this.querySelector('span:last-child'); if (lbl) { lbl.textContent = 'Queue Synced'; setTimeout(() => { lbl.textContent = 'Batch Actions'; }, 1800); }" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center gap-1.5 shadow-sm" type="button">
 <span class="material-symbols-outlined text-slate-500 text-[18px]">checklist</span>
 <span>Batch Actions</span>
 </button>
@@ -581,11 +667,17 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
     </span>
   </td>
   <td class="px-3 py-3.5 align-middle">
-    <div class="flex items-center gap-1.5">
+    <?php
+      $rowReviewerMeta = function_exists('db_resolve_verified_staff_meta')
+          ? db_resolve_verified_staff_meta($app['reviewer'] ?? '')
+          : ['name' => $app['reviewer'] ?: 'Marco Reyes', 'initials' => 'MR', 'position' => 'Adoption Coordinator'];
+    ?>
+    <div class="flex items-center gap-1.5" title="Verified Admin • <?= htmlspecialchars($rowReviewerMeta['position']) ?>">
       <div class="w-6 h-6 rounded-full bg-slate-800 text-white font-mono text-[10px] flex items-center justify-center font-bold">
-        <?= strtoupper(substr($app['reviewer'], 0, 1) . substr(strrchr($app['reviewer'], ' ') ?: '', 1, 1)) ?: 'SK' ?>
+        <?= htmlspecialchars($rowReviewerMeta['initials']) ?>
       </div>
-      <span class="text-slate-800 font-medium"><?= htmlspecialchars($app['reviewer']) ?></span>
+      <span class="text-slate-800 font-medium"><?= htmlspecialchars($rowReviewerMeta['name']) ?></span>
+      <span class="material-symbols-outlined text-emerald-600 text-[13px]" title="Verified Active Admin">verified</span>
     </div>
   </td>
 </tr>
@@ -850,6 +942,31 @@ $platformMap = [
     'zoom' => 'Zoom Video Meeting',
     'viber' => 'WhatsApp / Viber Direct Video Call'
 ];
+$incomeSourceMap = [
+    'employed' => 'Employed (Full-time)',
+    'freelance' => 'Freelance / Remote Contractor',
+    'allowance' => 'Allowance / Student Support',
+    'retired' => 'Retired / Pensioner',
+    'other' => 'Other Income Source',
+];
+$incomeSourceRaw = $formData['income_source'] ?? [];
+$incomeSourceOtherText = trim((string)($formData['income_source_other'] ?? ''));
+if (is_array($incomeSourceRaw)) {
+    $incomeSourceParts = array_map(function ($v) use ($incomeSourceMap, $incomeSourceOtherText) {
+        if ($v === 'other' && $incomeSourceOtherText !== '') {
+            return 'Other: ' . $incomeSourceOtherText;
+        }
+        return $incomeSourceMap[$v] ?? ucfirst((string)$v);
+    }, $incomeSourceRaw);
+    $incomeSourceDisplay = !empty($incomeSourceParts) ? implode(', ', $incomeSourceParts) : 'Employed';
+} else {
+    $incKey = trim((string)$incomeSourceRaw);
+    if ($incKey === 'other' && $incomeSourceOtherText !== '') {
+        $incomeSourceDisplay = 'Other: ' . $incomeSourceOtherText;
+    } else {
+        $incomeSourceDisplay = $incomeSourceMap[$incKey] ?? ($incKey !== '' ? ucfirst($incKey) : 'Employed');
+    }
+}
 $platformVal = $getAns('platform', 'meet');
 $platformDisplay = $platformMap[$platformVal] ?? ($platformVal ?: 'Google Meet');
 
@@ -931,7 +1048,7 @@ $docChecklist = [
         'title' => 'Government Photo ID',
         'icon' => 'badge',
         'filename' => (!empty($appUploadedIdPhotos) ? $appUploadedIdPhotos[0]['name'] : 'Gov_ID_' . $appCleanName . '.pdf'),
-        'badge_label' => 'Valid State Photo ID',
+        'badge_label' => 'Valid PH Government ID',
         'type' => 'id_card',
     ],
     'home_proof' => [
@@ -939,7 +1056,7 @@ $docChecklist = [
         'title' => 'Proof of Home Ownership / Deed',
         'icon' => 'receipt_long',
         'filename' => 'Address_Verification_Deed.pdf',
-        'badge_label' => 'County Property Title',
+        'badge_label' => 'Barangay Residency / Title',
         'type' => 'deed_certificate',
     ],
     'home_photos' => [
@@ -1063,8 +1180,8 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
         </div>
         <div>
           <span class="text-[11px] text-slate-400 block">Location &amp; Facility</span>
-          <span class="text-slate-800 text-xs font-semibold"><?= htmlspecialchars($selectedApp['location'] ?: 'Austin, TX') ?></span>
-          <span class="text-slate-500 text-[11px] block"><?= htmlspecialchars($selectedApp['shelter_location'] ?: 'Austin Animal Center') ?></span>
+          <span class="text-slate-800 text-xs font-semibold"><?= htmlspecialchars(db_normalize_ph_location($selectedApp['location'] ?? '') ?: 'Quezon City, Metro Manila') ?></span>
+          <span class="text-slate-500 text-[11px] block"><?= htmlspecialchars(db_normalize_ph_location($selectedApp['shelter_location'] ?? '') ?: 'Quezon City Animal Shelter') ?></span>
         </div>
       </div>
       <?php if ($getAns('household_notes')): ?>
@@ -1097,7 +1214,7 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-brand text-[20px]">local_hospital</span>
           <div class="flex flex-col">
-            <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($getAns('clinic', 'Austin Central Animal Clinic')) ?></span>
+            <span class="font-semibold text-slate-900 text-xs"><?= htmlspecialchars($getAns('clinic', 'Makati Pet Care Veterinary Clinic')) ?></span>
             <span class="text-[10px] font-mono text-slate-400"><?= htmlspecialchars($getAns('clinic_location', 'Veterinary Ref #VET-8820')) ?> • <?= htmlspecialchars($emergencyMap[$getAns('emergency', 'yes')] ?? '24/7 Facility') ?></span>
           </div>
         </div>
@@ -1145,7 +1262,7 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
         </div>
         <div class="p-2 bg-white rounded-lg border border-slate-200">
           <span class="text-slate-400 block text-[10px]">INCOME SOURCE</span>
-          <span class="font-semibold text-slate-900"><?= htmlspecialchars(ucfirst($getAns('income_source', 'Employed'))) ?></span>
+          <span class="font-semibold text-slate-900"><?= htmlspecialchars($incomeSourceDisplay) ?></span>
         </div>
       </div>
       <!-- 5-Point Readiness Scale Summary -->
@@ -1504,8 +1621,13 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
       </div>
 
       <!-- Counselor Attribution & Notification Dispatch Footer -->
+      <?php
+        $interviewLeadMeta = function_exists('db_resolve_verified_staff_meta')
+            ? db_resolve_verified_staff_meta($selectedApp['reviewer'] ?? '')
+            : ['name' => 'Marco Reyes', 'position' => 'Adoption Coordinator'];
+      ?>
       <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-[11px] text-slate-600">
-        <span>Lead Counselor: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($selectedApp['reviewer'] ?: 'Sarah K. (Intake Lead)') ?></strong></span>
+        <span class="inline-flex items-center gap-1">Lead Counselor: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($interviewLeadMeta['name']) ?> (<?= htmlspecialchars($interviewLeadMeta['position']) ?>)</strong> <span class="material-symbols-outlined text-emerald-600 text-[13px]" title="Verified Admin">verified</span></span>
         <span class="text-emerald-700 font-medium flex items-center gap-0.5">
           <span class="material-symbols-outlined text-[13px]">mark_email_read</span>
           <span>Invite Dispatched via <?= htmlspecialchars($platformShort) ?></span>
@@ -1618,17 +1740,17 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
       </div>
       <div class="p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between text-xs">
         <div>
-          <span class="font-bold text-slate-900 block text-sm">$150.00 / ₱1,500.00 Non-Profit Adoption Fee</span>
+          <span class="font-bold text-slate-900 block text-sm">₱1,500.00 Non-Profit Adoption Fee</span>
           <span class="text-[11px] text-slate-500">Includes core vaccines, microchip registration, deworming, and health clearance certificate.</span>
         </div>
         <span class="px-2 py-1 rounded bg-slate-100 text-slate-700 font-mono text-[11px] font-bold shrink-0">REC-#<?= strtoupper(substr(md5($selectedApp['reference_id'] ?? 'fee'), 0, 5)) ?></span>
       </div>
       <div class="flex items-center gap-2 pt-1">
-        <button type="button" onclick="alert('Downloading executed Adoption Agreement for <?= htmlspecialchars($selectedApp['applicant_name']) ?>...')" class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
+        <button type="button" onclick="window.location.href='Adoption_Contracts_.php?app_id=<?= (int)($selectedApp['id'] ?? 0) ?>';" class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
           <span class="material-symbols-outlined text-[16px] text-slate-500">download</span>
           <span>Download Contract PDF</span>
         </button>
-        <button type="button" onclick="alert('Official Adoption Certificate generated and logged to registry.')" class="flex-1 px-3 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer">
+        <button type="button" onclick="window.print()" class="flex-1 px-3 py-2 rounded-lg bg-brand text-white text-xs font-bold hover:bg-brand-600 transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer">
           <span class="material-symbols-outlined text-[16px]">verified</span>
           <span>Adoption Registry Cert</span>
         </button>
@@ -1645,13 +1767,58 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
   $selectedAppStage = get_application_stage_level($selectedApp);
   $isSelectedAppRejected = (($selectedApp['status'] ?? '') === 'rejected') || str_contains(strtolower($selectedApp['status_label'] ?? ''), 'reject');
   $isSelectedAppFinalized = (($selectedApp['status'] ?? '') === 'approved') || (($selectedApp['status'] ?? '') === 'finalized') || (!empty($selectedApp['finalized_at']) && $selectedAppStage >= 4);
+  $selectedAppRejection = function_exists('db_get_application_rejection_data')
+      ? db_get_application_rejection_data($selectedApp)
+      : [];
+  $verifiedAdminRoster = function_exists('get_verified_admin_staff_list')
+      ? get_verified_admin_staff_list()
+      : [];
+  $drawerReviewerMeta = function_exists('db_resolve_verified_staff_meta')
+      ? db_resolve_verified_staff_meta($selectedApp['reviewer'] ?? '')
+      : ['name' => 'Marco Reyes', 'position' => 'Adoption Coordinator', 'initials' => 'MR'];
 ?>
+<?php if ($isSelectedAppRejected): ?>
+  <div class="p-3 rounded-xl bg-rose-50/80 border border-rose-200 space-y-1.5 text-xs">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 font-bold text-rose-800">
+        <span class="material-symbols-outlined text-[16px]">edit_note</span>
+        <span>Personalized Applicant Rejection Note</span>
+      </div>
+      <?php if (!empty($selectedAppRejection['admin_verified'])): ?>
+        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+          <span class="material-symbols-outlined text-[12px]">verified</span>
+          Verified Admin
+        </span>
+      <?php endif; ?>
+    </div>
+    <div class="text-[11px] text-slate-600">
+      <strong class="text-slate-900"><?= htmlspecialchars((string)($selectedAppRejection['admin_name'] ?? 'Marco Reyes')) ?></strong>
+      • <span><?= htmlspecialchars((string)($selectedAppRejection['admin_position'] ?? 'Adoption Coordinator')) ?></span>
+      <?php if (!empty($selectedAppRejection['reason_category'])): ?>
+        • <span class="px-1.5 py-0.2 rounded bg-white border border-rose-200 text-rose-700 font-semibold text-[10px]"><?= htmlspecialchars((string)$selectedAppRejection['reason_category']) ?></span>
+      <?php endif; ?>
+    </div>
+    <?php if (!empty($selectedAppRejection['has_custom_note']) && !empty($selectedAppRejection['note'])): ?>
+      <p class="text-[11px] text-slate-700 bg-white/90 border border-rose-100 rounded-lg p-2 leading-relaxed italic">
+        “<?= htmlspecialchars((string)$selectedAppRejection['note']) ?>”
+      </p>
+    <?php else: ?>
+      <p class="text-[11px] text-rose-700 bg-white/80 border border-dashed border-rose-300 rounded-lg p-2">
+        No custom personalized note saved yet. Click below to write a note signed by a Verified Admin for <?= htmlspecialchars((string)($selectedApp['applicant_name'] ?? 'this applicant')) ?>.
+      </p>
+    <?php endif; ?>
+  </div>
+<?php endif; ?>
 <div class="flex items-center justify-between gap-2">
 <?php if ($isSelectedAppRejected): ?>
   <!-- Application Rejected State -->
-  <button type="button" disabled class="w-full px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold shadow-xs flex items-center justify-center gap-2 cursor-not-allowed select-none" title="This application has been rejected and cannot advance further.">
-    <span class="material-symbols-outlined text-[18px]">block</span>
-    <span>Cannot Advance (Application Rejected)</span>
+  <button type="button" disabled class="px-3 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 cursor-not-allowed select-none" title="This application has been rejected and cannot advance further.">
+    <span class="material-symbols-outlined text-[16px]">block</span>
+    <span>Rejected</span>
+  </button>
+  <button type="button" onclick="openRejectDecisionModal('save_rejection_note')" class="flex-1 px-3.5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
+    <span class="material-symbols-outlined text-[16px]">edit_note</span>
+    <span><?= !empty($selectedAppRejection['has_custom_note']) ? 'Edit Personalized Rejection Note' : 'Write Personalized Rejection Note' ?></span>
   </button>
 <?php elseif ($selectedAppStage >= 4 && $isSelectedAppFinalized): ?>
   <!-- Stage 4 Finalized State -->
@@ -1660,16 +1827,11 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
     <span>Adoption Finalized &amp; Recorded</span>
   </div>
 <?php else: ?>
-  <!-- Standard Action Bar: Left = Reject Button -->
-  <form method="post" class="inline">
-    <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
-    <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
-    <input type="hidden" name="admin_action" value="reject">
-    <button type="submit" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 hover:border-rose-200 transition-colors flex items-center gap-1 shadow-xs cursor-pointer">
-      <span class="material-symbols-outlined text-[16px]">close</span>
-      <span>Reject</span>
-    </button>
-  </form>
+  <!-- Standard Action Bar: Left = Reject Button (Opens Verified Admin Personalized Note Modal) -->
+  <button type="button" onclick="openRejectDecisionModal('reject')" class="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-semibold hover:bg-rose-50 hover:border-rose-200 transition-colors flex items-center gap-1 shadow-xs cursor-pointer">
+    <span class="material-symbols-outlined text-[16px]">close</span>
+    <span>Reject</span>
+  </button>
 
   <?php if ($selectedAppStage === 1): ?>
     <!-- Stage 1 (Review Applications) -> Advance to Stage 2 (Verify Documents) -->
@@ -1723,8 +1885,8 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
 <?php endif; ?>
 </div>
 <div class="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-1">
-<span>Assigned to: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($selectedApp['reviewer'] ?: 'Sarah K. (Intake Lead)') ?></strong></span>
-<span class="cursor-pointer text-brand hover:underline font-medium">Reassign Reviewer</span>
+<span class="inline-flex items-center gap-1">Assigned to: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($drawerReviewerMeta['name']) ?></strong> <span class="text-slate-400">(<?= htmlspecialchars($drawerReviewerMeta['position']) ?>)</span> <span class="material-symbols-outlined text-emerald-600 text-[13px]" title="Verified Active Admin">verified</span></span>
+<button type="button" onclick="openReassignReviewerModal()" class="cursor-pointer text-brand hover:underline font-medium">Reassign Verified Reviewer</button>
 </div>
 </div>
 <?php else: ?>
@@ -1858,29 +2020,184 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
 </div>
 
 <!-- ============================================================== -->
-<!-- SWITCH ADMIN USER MODAL                                        -->
+<!-- SWITCH VERIFIED ADMIN MODAL                                      -->
 <!-- ============================================================== -->
+<?php
+  $modalVerifiedAdmins = isset($verifiedAdminRoster) && is_array($verifiedAdminRoster) && !empty($verifiedAdminRoster)
+      ? $verifiedAdminRoster
+      : (function_exists('get_verified_admin_staff_list') ? get_verified_admin_staff_list() : []);
+  $activeAdminId = (int)($loggedInAdmin['db_id'] ?? ($_SESSION['admin_id'] ?? 0));
+  $modalRej = isset($selectedAppRejection) && is_array($selectedAppRejection)
+      ? $selectedAppRejection
+      : (isset($selectedApp) && function_exists('db_get_application_rejection_data') ? db_get_application_rejection_data($selectedApp) : []);
+  $defaultRejAdminId = (int)($modalRej['admin_id'] ?? 0);
+  if ($defaultRejAdminId <= 0) {
+      $defaultRejAdminId = $activeAdminId;
+  }
+  $defaultRejPos = trim((string)($modalRej['admin_position'] ?? ''));
+  if ($defaultRejPos === '') {
+      $defaultRejPos = (string)($loggedInAdmin['role'] ?? get_current_admin_role());
+  }
+  $defaultRejCategory = trim((string)($modalRej['reason_category'] ?? 'Pet Compatibility')) ?: 'Pet Compatibility';
+  $defaultRejHeadline = trim((string)($modalRej['headline'] ?? ''));
+  $defaultRejNote = trim((string)($modalRej['note'] ?? ''));
+?>
 <div id="switchAdminModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
   <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
     <div class="flex items-center justify-between border-b border-slate-100 pb-3">
       <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-brand text-[22px]">admin_panel_settings</span>
-        <h3 class="text-sm font-bold text-slate-900">Switch Admin Operator</h3>
+        <span class="material-symbols-outlined text-emerald-600 text-[22px]">verified_user</span>
+        <h3 class="text-sm font-bold text-slate-900">Switch Verified Administrator</h3>
       </div>
-      <button type="button" onclick="closeSwitchAdminModal()" class="text-slate-400 hover:text-slate-600">✕</button>
+      <button type="button" onclick="closeSwitchAdminModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
     </div>
     <form method="POST" action="ADOPTION_REVIEW_V1.php" class="space-y-4">
       <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
       <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
       <input type="hidden" name="admin_action" value="switch_admin_user">
       <div>
-        <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Username / Operator Identity</label>
-        <input type="text" name="new_admin_username" value="<?= htmlspecialchars($currentAdminName) ?>" placeholder="e.g. ops-lead, admin, or Sarah_Admin" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
-        <p class="text-[11px] text-slate-400 mt-1">All subsequent document approvals and rejections will be recorded as "Verified by &lt;username&gt;".</p>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Select Verified Active Administrator</label>
+        <select name="verified_staff_id" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+          <?php foreach ($modalVerifiedAdmins as $va): ?>
+            <option value="<?= (int)($va['db_id'] ?? 0) ?>" <?= ((int)($va['db_id'] ?? 0) === $activeAdminId) ? 'selected' : '' ?>>
+              <?= htmlspecialchars((string)$va['name']) ?> — <?= htmlspecialchars((string)($va['role'] ?? 'Admin')) ?> (<?= htmlspecialchars((string)($va['hub'] ?? 'PH Hub')) ?>)
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <p class="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 mt-2 flex items-start gap-1.5">
+          <span class="material-symbols-outlined text-[15px] shrink-0 mt-0.5">verified</span>
+          <span>Only active Verified Administrators registered in Staff Access &amp; Role Permissions can act, approve, or author rejection notes.</span>
+        </p>
       </div>
       <div class="flex items-center justify-end gap-2 pt-2">
-        <button type="button" onclick="closeSwitchAdminModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium">Cancel</button>
-        <button type="submit" class="px-4 py-2 rounded-lg bg-brand hover:bg-brand-600 text-white text-xs font-bold shadow-sm">Save &amp; Switch</button>
+        <button type="button" onclick="closeSwitchAdminModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium cursor-pointer">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg bg-brand hover:bg-brand-600 text-white text-xs font-bold shadow-sm cursor-pointer">Switch Verified Admin</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- REASSIGN VERIFIED REVIEWER MODAL -->
+<div id="reassignReviewerModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-brand text-[22px]">assignment_ind</span>
+        <h3 class="text-sm font-bold text-slate-900">Assign Verified Application Reviewer</h3>
+      </div>
+      <button type="button" onclick="closeReassignReviewerModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
+    </div>
+    <form method="POST" action="ADOPTION_REVIEW_V1.php" class="space-y-4">
+      <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" value="reassign_reviewer">
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Verified Active Reviewer</label>
+        <select name="verified_staff_id" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+          <?php foreach ($modalVerifiedAdmins as $va): ?>
+            <option value="<?= (int)($va['db_id'] ?? 0) ?>" <?= (strcasecmp((string)$va['name'], (string)($drawerReviewerMeta['name'] ?? '')) === 0) ? 'selected' : '' ?>>
+              <?= htmlspecialchars((string)$va['name']) ?> — <?= htmlspecialchars((string)($va['role'] ?? 'Admin')) ?> (Verified)
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <p class="text-[11px] text-slate-500 mt-1.5">Unverified or suspended accounts are excluded automatically.</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closeReassignReviewerModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium cursor-pointer">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg bg-brand hover:bg-brand-600 text-white text-xs font-bold shadow-sm cursor-pointer">Save Reviewer</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- PERSONALIZED REJECTION DECISION & NOTE MODAL (Verified Admin Only) -->
+<div id="rejectDecisionModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
+    <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">edit_note</span>
+        </div>
+        <div>
+          <h3 id="rejectModalTitle" class="text-sm font-bold text-slate-900">Reject Application &amp; Write Personalized Note</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">
+            Applicant: <strong class="text-slate-800"><?= htmlspecialchars((string)($selectedApp['applicant_name'] ?? 'Applicant')) ?></strong>
+            • Pet: <strong class="text-slate-800"><?= htmlspecialchars((string)($selectedApp['pet_name'] ?? 'Pet')) ?></strong>
+            • Ref: <span class="font-mono"><?= htmlspecialchars((string)($selectedApp['reference_id'] ?? '')) ?></span>
+          </p>
+        </div>
+      </div>
+      <button type="button" onclick="closeRejectDecisionModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">✕</button>
+    </div>
+
+    <form method="POST" action="ADOPTION_REVIEW_V1.php" class="space-y-3.5">
+      <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+      <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+      <input type="hidden" name="admin_action" id="rejectModalActionInput" value="reject">
+
+      <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-[11px] text-emerald-800">
+        <span class="inline-flex items-center gap-1.5 font-semibold">
+          <span class="material-symbols-outlined text-[16px]">verified</span>
+          <span>Verified Admin Attribution Required</span>
+        </span>
+        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white border border-emerald-200">Active Staff Only</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Verified Admin Name *</label>
+          <select name="verified_admin_id" id="rejectModalAdminSelect" onchange="onVerifiedRejectAdminChange()" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+            <?php foreach ($modalVerifiedAdmins as $va):
+              $vaId = (int)($va['db_id'] ?? 0);
+              $vaName = (string)($va['name'] ?? '');
+              $vaPos = (string)($va['role'] ?? 'Adoption Coordinator');
+              $vaHub = (string)($va['hub'] ?? 'Quezon City Shelter Hub');
+            ?>
+              <option value="<?= $vaId ?>"
+                      data-name="<?= htmlspecialchars($vaName) ?>"
+                      data-position="<?= htmlspecialchars($vaPos) ?>"
+                      data-hub="<?= htmlspecialchars($vaHub) ?>"
+                      <?= ($vaId === $defaultRejAdminId) ? 'selected' : '' ?>>
+                <?= htmlspecialchars($vaName) ?> (Verified)
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Position / Role Title *</label>
+          <input type="text" name="admin_position" id="rejectModalAdminPosition" value="<?= htmlspecialchars($defaultRejPos) ?>" placeholder="e.g. Adoption Coordinator" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Primary Reason Category</label>
+          <select name="reason_category" id="rejectModalReasonCategory" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 bg-white focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+            <?php foreach (['Pet Compatibility', 'Housing & Landlord Approval', 'Household Readiness', 'Incomplete Verification Documents', 'Meet & Greet Assessment', 'Other Shelter Criteria'] as $cat): ?>
+              <option value="<?= htmlspecialchars($cat) ?>" <?= ($defaultRejCategory === $cat) ? 'selected' : '' ?>><?= htmlspecialchars($cat) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Short Summary Headline (Optional)</label>
+          <input type="text" name="headline" id="rejectModalHeadline" value="<?= htmlspecialchars($defaultRejHeadline) ?>" placeholder="e.g. Specific pet compatibility note" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-brand focus:border-brand outline-none">
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-xs font-semibold text-slate-700">Personalized Note to Applicant *</label>
+          <button type="button" onclick="fillRejectStarterTemplate()" class="text-[11px] font-semibold text-brand hover:underline cursor-pointer">
+            Insert Helpful Starter Template
+          </button>
+        </div>
+        <textarea name="note" id="rejectModalNoteInput" rows="4" required placeholder="Write a personal, constructive explanation tailored to <?= htmlspecialchars((string)($selectedApp['applicant_name'] ?? 'this applicant')) ?> and <?= htmlspecialchars((string)($selectedApp['pet_name'] ?? 'this pet')) ?>..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-800 leading-relaxed focus:ring-2 focus:ring-brand focus:border-brand outline-none"><?= htmlspecialchars($defaultRejNote) ?></textarea>
+        <p class="text-[11px] text-slate-400 mt-1">Visible immediately on this adopter's Dashboard and Decision Notice with your verified admin name &amp; position.</p>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeRejectDecisionModal()" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium cursor-pointer">Cancel</button>
+        <button type="submit" id="rejectModalSubmitBtn" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer">Confirm Rejection &amp; Publish Note</button>
       </div>
     </form>
   </div>
@@ -1985,9 +2302,9 @@ const appData = {
   isRejected: <?= (!empty($selectedApp) && ((($selectedApp['status'] ?? '') === 'rejected') || str_contains(strtolower($selectedApp['status_label'] ?? ''), 'reject'))) ? 'true' : 'false' ?>,
   referenceId: <?= json_encode($selectedApp['reference_id'] ?? '#APP-8492') ?>,
   applicantName: <?= json_encode($selectedApp['applicant_name'] ?? 'Applicant') ?>,
-  location: <?= json_encode(($selectedApp['location'] ?? '') ?: 'Austin, TX') ?>,
-  email: <?= json_encode($selectedApp['email'] ?? 'applicant@adoptly.org') ?>,
-  phone: <?= json_encode($selectedApp['phone'] ?? '(512) 555-0199') ?>,
+  location: <?= json_encode(db_normalize_ph_location($selectedApp['location'] ?? '') ?: 'Quezon City, Metro Manila') ?>,
+  email: <?= json_encode($selectedApp['email'] ?? 'adopter@adoptly.ph') ?>,
+  phone: <?= json_encode($selectedApp['phone'] ?? '+63 917 555 0199') ?>,
   adminName: <?= json_encode($currentAdminName) ?>,
   activeTab: <?= json_encode($activeTab) ?>,
   stageLevel: <?= json_encode($appStageLevel ?? 1) ?>,
@@ -2191,23 +2508,100 @@ function copyMeetingDetails(plat) {
       toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }).catch(() => {
-    alert('Meeting details:\n\n' + text);
+    const toast = document.getElementById('lockedStageToast');
+    const toastMsg = document.getElementById('lockedStageToastMsg');
+    if (toast && toastMsg) {
+      toastMsg.textContent = text;
+      toast.classList.remove('hidden');
+    }
   });
 }
 
 function openSwitchAdminModal() {
-  document.getElementById('switchAdminModal').classList.remove('hidden');
+  const modal = document.getElementById('switchAdminModal');
+  if (modal) modal.classList.remove('hidden');
 }
 
 function closeSwitchAdminModal() {
-  document.getElementById('switchAdminModal').classList.add('hidden');
+  const modal = document.getElementById('switchAdminModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function openReassignReviewerModal() {
+  const modal = document.getElementById('reassignReviewerModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeReassignReviewerModal() {
+  const modal = document.getElementById('reassignReviewerModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function onVerifiedRejectAdminChange() {
+  const sel = document.getElementById('rejectModalAdminSelect');
+  const posInput = document.getElementById('rejectModalAdminPosition');
+  if (!sel || !posInput) return;
+  const opt = sel.options[sel.selectedIndex];
+  if (opt && opt.dataset.position) {
+    posInput.value = opt.dataset.position;
+  }
+}
+
+function openRejectDecisionModal(actionMode) {
+  const modal = document.getElementById('rejectDecisionModal');
+  const actionInput = document.getElementById('rejectModalActionInput');
+  const titleEl = document.getElementById('rejectModalTitle');
+  const btnEl = document.getElementById('rejectModalSubmitBtn');
+  if (!modal) return;
+  const mode = actionMode === 'save_rejection_note' ? 'save_rejection_note' : 'reject';
+  if (actionInput) actionInput.value = mode;
+  if (mode === 'save_rejection_note') {
+    if (titleEl) titleEl.textContent = 'Write / Update Personalized Rejection Note';
+    if (btnEl) {
+      btnEl.textContent = 'Save Personalized Rejection Note';
+      btnEl.className = 'px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm cursor-pointer';
+    }
+  } else {
+    if (titleEl) titleEl.textContent = 'Reject Application & Write Personalized Note';
+    if (btnEl) {
+      btnEl.textContent = 'Confirm Rejection & Publish Note';
+      btnEl.className = 'px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer';
+    }
+  }
+  const posInput = document.getElementById('rejectModalAdminPosition');
+  if (posInput && !posInput.value.trim()) {
+    onVerifiedRejectAdminChange();
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeRejectDecisionModal() {
+  const modal = document.getElementById('rejectDecisionModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function fillRejectStarterTemplate() {
+  const noteEl = document.getElementById('rejectModalNoteInput');
+  const catEl = document.getElementById('rejectModalReasonCategory');
+  if (!noteEl) return;
+  const applicantName = <?= json_encode((string)($selectedApp['applicant_name'] ?? 'Applicant')) ?>;
+  const firstName = applicantName.trim().split(/\s+/)[0] || 'there';
+  const petName = <?= json_encode((string)($selectedApp['pet_name'] ?? 'this rescue')) ?>;
+  const cat = catEl ? catEl.value : 'Pet Compatibility';
+  noteEl.value = `Hi ${firstName}, thank you for applying to adopt ${petName} and sharing your household details with us. After careful shelter review under ${cat}, we determined ${petName} needs a slightly different match for long-term comfort. Your profile remains verified and in good standing, and we encourage browsing our available rescues for a wonderful alternative fit.`;
 }
 
 let selectedModalPlatform = <?= json_encode($adopterPlatform ?: 'meet') ?>;
 
 function openMeetAndGreetPlatformModal() {
   if (appData.isRejected || appData.status === 'rejected') {
-    alert('This application has been rejected and cannot be advanced to Meet & Greet.');
+    const toast = document.getElementById('lockedStageToast');
+    const toastMsg = document.getElementById('lockedStageToastMsg');
+    if (toast && toastMsg) {
+      toastMsg.textContent = 'This application has been rejected and cannot be advanced to Meet & Greet.';
+      toast.classList.remove('hidden');
+      toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
     return;
   }
   const modal = document.getElementById('meetAndGreetPlatformModal');
@@ -2365,7 +2759,7 @@ function renderGovIdPreview() {
           <span class="material-symbols-outlined text-blue-700 text-[26px]">badge</span>
           <div>
             <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">GOVERNMENT-ISSUED IDENTIFICATION</h4>
-            <p class="text-[10px] text-slate-500">${uploadedId ? 'Applicant Uploaded Document: ' + escapeHtml(uploadedId.name) : 'State Identification & Adopter Record'}</p>
+            <p class="text-[10px] text-slate-500">${uploadedId ? 'Applicant Uploaded Document: ' + escapeHtml(uploadedId.name) : 'Philippine Government Identification &amp; Adopter Record'}</p>
           </div>
         </div>
         <span class="px-2 py-0.5 rounded ${uploadedId ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-blue-50 border border-blue-200 text-blue-700'} text-[10px] font-bold">
@@ -2395,7 +2789,7 @@ function renderGovIdPreview() {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT NUMBER</span>
-              <span class="font-mono font-bold text-slate-800 text-sm">TX-${hash}</span>
+              <span class="font-mono font-bold text-slate-800 text-sm">PH-${hash}</span>
             </div>
             <div>
               <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT FILE</span>
@@ -2410,7 +2804,7 @@ function renderGovIdPreview() {
 
           <div>
             <span class="text-[10px] text-slate-400 font-mono block">RESIDENTIAL ADDRESS</span>
-            <span class="text-slate-800 font-medium">${escapeHtml(appData.location)}, Travis County</span>
+            <span class="text-slate-800 font-medium">${escapeHtml(appData.location)}</span>
           </div>
 
           <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 text-[11px]">
@@ -2451,8 +2845,8 @@ function renderHomeProofPreview() {
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-amber-700 text-[26px]">home_work</span>
           <div>
-            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">COUNTY RECORDER OF DEEDS &amp; PROPERTY TAX REGISTRY</h4>
-            <p class="text-[10px] text-slate-500">TRAVIS COUNTY OFFICIAL RESIDENTIAL CERTIFICATE</p>
+            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">BARANGAY RESIDENCY &amp; PROPERTY REGISTRY</h4>
+            <p class="text-[10px] text-slate-500">PHILIPPINE OFFICIAL RESIDENTIAL &amp; HOUSING CERTIFICATE</p>
           </div>
         </div>
         <span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">SEAL RECORDED</span>
@@ -2478,7 +2872,7 @@ function renderHomeProofPreview() {
             <span class="text-slate-800 font-semibold">Single-Family Freehold Residence</span>
           </div>
           <div class="flex justify-between items-center">
-            <span class="text-slate-500 text-[11px]">Pet Policy / HOA Status:</span>
+            <span class="text-slate-500 text-[11px]">Pet Policy / Barangay &amp; HOA Status:</span>
             <span class="text-emerald-700 font-bold flex items-center gap-1">
               <span class="material-symbols-outlined text-[13px]">check_circle</span>
               Pet Friendly / No Restrictions
@@ -2497,7 +2891,7 @@ function renderHomeProofPreview() {
 
       <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-2">
         <span class="material-symbols-outlined text-emerald-600 text-[18px]">task_alt</span>
-        <span>Homeownership deed verified on county cadastral records. Applicant holds full title rights.</span>
+        <span>Homeownership / residency verified on barangay &amp; property records. Applicant holds valid residence clearance.</span>
       </div>
     </div>
   `;

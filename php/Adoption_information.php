@@ -70,7 +70,15 @@ function readiness(array $r): int {
 }
 
 /* ---------- 3. CONTROLLER ---------- */
-$saved  = is_array($_SESSION['adoption_information'] ?? null) ? $_SESSION['adoption_information'] : [];
+$loggedInEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
+$saved = is_array($_SESSION['adoption_information'] ?? null) ? $_SESSION['adoption_information'] : [];
+if ($saved === [] && $loggedInEmail !== '' && function_exists('db_get_user_profile_data')) {
+    $dbProfile = db_get_user_profile_data($loggedInEmail);
+    if (!empty($dbProfile['adoption_information']) && is_array($dbProfile['adoption_information'])) {
+        $saved = $dbProfile['adoption_information'];
+        $_SESSION['adoption_information'] = $saved;
+    }
+}
 $old    = $saved;   // values na ipapakita sa form
 $errors = [];
 
@@ -79,9 +87,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errors = validate($merged);
     $merged['updated_at'] = date('c');
     $_SESSION['adoption_information'] = $merged;
+    if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
+        db_save_user_profile_section($loggedInEmail, 'adoption_information', $merged);
+    }
     if (!$errors) {
         $merged['created_at'] = $saved['created_at'] ?? date('c');
         $_SESSION['adoption_information'] = $merged;
+        if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedInEmail, 'adoption_information', $merged);
+        }
         header('Location: ../Household.php?unlocked=1');
         exit;
     }

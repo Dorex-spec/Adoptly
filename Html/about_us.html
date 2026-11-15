@@ -12,7 +12,6 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="../Css/index.css" />
-    <link rel="stylesheet" href="../php/about_us.php">
     <script>
       tailwind.config = {
         darkMode: "class",
@@ -34,6 +33,95 @@
         },
       };
     </script>
+    <style>
+      @keyframes teamRingSpin {
+        0% {
+          transform: translate(-50%, -50%) rotate(0deg);
+        }
+        100% {
+          transform: translate(-50%, -50%) rotate(360deg);
+        }
+      }
+      @keyframes teamGlowPulse {
+        0%, 100% {
+          box-shadow:
+            0 0 14px rgba(224, 90, 79, 0.45),
+            0 0 28px rgba(224, 90, 79, 0.22);
+        }
+        50% {
+          box-shadow:
+            0 0 22px rgba(224, 90, 79, 0.72),
+            0 0 42px rgba(255, 166, 158, 0.4);
+        }
+      }
+      @keyframes modalZoomIn {
+        0% {
+          opacity: 0;
+          transform: scale(0.92);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      .team-photo-ring {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 3px;
+        background: #ebe7e5;
+        overflow: hidden;
+        cursor: zoom-in;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+      }
+      .team-photo-ring::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 180%;
+        height: 180%;
+        background: conic-gradient(
+          from 0deg,
+          rgba(255, 225, 221, 0.25) 0deg 190deg,
+          #e05a4f 245deg,
+          #ff9d94 300deg,
+          #ffffff 332deg,
+          #e05a4f 350deg,
+          rgba(255, 225, 221, 0.25) 360deg
+        );
+        opacity: 0;
+        transform: translate(-50%, -50%) rotate(0deg);
+        transition: opacity 0.25s ease;
+        z-index: 0;
+      }
+      .team-photo-ring:hover,
+      .team-photo-ring:focus-visible {
+        transform: scale(1.05);
+        outline: none;
+        animation: teamGlowPulse 1.8s ease-in-out infinite;
+      }
+      .team-photo-ring:hover::before,
+      .team-photo-ring:focus-visible::before {
+        opacity: 1;
+        animation: teamRingSpin 1.45s linear infinite;
+      }
+      .team-photo-ring img {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        display: block;
+        background-color: #ffffff;
+      }
+      #teamLightboxModal.is-open {
+        display: flex;
+      }
+      #teamLightboxModal.is-open .lightbox-card {
+        animation: modalZoomIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+    </style>
   </head>
 
   <body
@@ -131,7 +219,7 @@
                     stroke-width="2.5"
                   ></path>
                 </svg>
-                <span>501(c)(3) Verified Rescues</span>
+                <span>PAWS-Accredited &amp; SEC-Registered Rescues</span>
               </div>
               <div
                 class="flex items-center gap-2 bg-white/90 border border-neutral-200 px-3.5 py-2 rounded-xl"
@@ -223,7 +311,7 @@
               <p class="text-sm text-neutral-600 leading-relaxed">
                 We empower rescue facilities with modern digital tooling, intake
                 syndication, and pre-screened applications—completely free of
-                charge for 501(c)(3) organizations.
+                charge for accredited Philippine animal shelters and SEC-registered rescues.
               </p>
             </div>
             <!-- Pillar 2 -->
@@ -389,8 +477,7 @@
           </div>
           <!-- Video Caption / Context Notes -->
           <div class="mt-4 text-center text-xs text-neutral-500 italic">
-            * Video features actual footage from Austin Paws Rescue and
-            Heartland Animal Sanctuary partners.
+            * Video features actual rescue footage from Metro Manila and Laguna shelter partners.
           </div>
         </div>
       </section>
@@ -440,15 +527,24 @@
                 help every pet find their forever lap."
               </blockquote>
               <div class="flex items-center gap-4 pt-2">
-                <!-- Avatar Wireframe -->
-                <div
-                  class="wireframe-box-x w-14 h-14 rounded-full flex-shrink-0 flex items-center justify-center"
+                <button
+                  type="button"
+                  class="team-photo-ring w-16 h-16 rounded-full flex-shrink-0"
+                  data-team-photo="../photos/Dev%20image/Florido.jpg"
+                  data-name="Mariel Jasmine S. Florido"
+                  data-role="Founder, Adoptly Animal Welfare Initiative"
+                  data-bio="Founded Adoptly so shelter directors and volunteers can spend less time on paperwork and more time helping rescue animals find loving homes."
+                  aria-label="Expand photo of Mariel Jasmine S. Florido"
                 >
-                  <span
-                    class="text-[11px] font-bold text-neutral-500 relative z-10"
-                    >X</span
-                  >
-                </div>
+                  <img
+                    src="../photos/Dev%20image/Florido.jpg"
+                    alt="Mariel Jasmine S. Florido"
+                    class="rounded-full object-cover object-center"
+                    style="image-orientation: from-image;"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </button>
                 <div>
                   <div class="font-bold text-neutral-900 text-base">
                     Mariel Jasmine S. Florido
@@ -466,13 +562,23 @@
             <div
               class="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:border-[#E05A4F]/40 transition flex flex-col items-center text-center space-y-3"
             >
-              <div
-                class="wireframe-box-x w-24 h-24 rounded-2xl flex items-center justify-center shadow-inner"
+              <button
+                type="button"
+                class="team-photo-ring w-24 h-24 rounded-2xl"
+                data-team-photo="../photos/Dev%20image/Nica.jpg"
+                data-name="Nica B. Padilla"
+                data-role="Head of Shelter Operations & DVM"
+                data-bio="12+ years in shelter medicine and veterinary advocacy across national rescues."
+                aria-label="Expand photo of Nica B. Padilla"
               >
-                <span class="text-xs font-bold text-neutral-500 relative z-10"
-                  >[ PHOTO X ]</span
-                >
-              </div>
+                <img
+                  src="../photos/Dev%20image/Nica.jpg"
+                  alt="Nica B. Padilla"
+                  class="rounded-[13px] object-cover object-top"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </button>
               <div>
                 <h4 class="font-bold text-neutral-900 text-base">
                   Nica B. Padilla
@@ -490,13 +596,23 @@
             <div
               class="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:border-[#E05A4F]/40 transition flex flex-col items-center text-center space-y-3"
             >
-              <div
-                class="wireframe-box-x w-24 h-24 rounded-2xl flex items-center justify-center shadow-inner"
+              <button
+                type="button"
+                class="team-photo-ring w-24 h-24 rounded-2xl"
+                data-team-photo="../photos/Dev%20image/Labrador.png"
+                data-name="John Rey Darrell T Labrador"
+                data-role="Product & Platform Architect"
+                data-bio="Specializes in streamlined humane UX and transparent non-profit software systems."
+                aria-label="Expand photo of John Rey Darrell T Labrador"
               >
-                <span class="text-xs font-bold text-neutral-500 relative z-10"
-                  >[ PHOTO X ]</span
-                >
-              </div>
+                <img
+                  src="../photos/Dev%20image/Labrador.png"
+                  alt="John Rey Darrell T Labrador"
+                  class="rounded-[13px] object-cover object-top"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </button>
               <div>
                 <h4 class="font-bold text-neutral-900 text-base">
                   John Rey Darrell T Labrador
@@ -514,13 +630,23 @@
             <div
               class="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:border-[#E05A4F]/40 transition flex flex-col items-center text-center space-y-3"
             >
-              <div
-                class="wireframe-box-x w-24 h-24 rounded-2xl flex items-center justify-center shadow-inner"
+              <button
+                type="button"
+                class="team-photo-ring w-24 h-24 rounded-2xl"
+                data-team-photo="../photos/Dev%20image/Marc.jpg"
+                data-name="Marc Lourenz Murillo"
+                data-role="Adoption Experience Lead"
+                data-bio="Dedicated foster parent and community coordinator with over 80+ successful placements."
+                aria-label="Expand photo of Marc Lourenz Murillo"
               >
-                <span class="text-xs font-bold text-neutral-500 relative z-10"
-                  >[ PHOTO X ]</span
-                >
-              </div>
+                <img
+                  src="../photos/Dev%20image/Marc.jpg"
+                  alt="Marc Lourenz Murillo"
+                  class="rounded-[13px] object-cover object-top"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </button>
               <div>
                 <h4 class="font-bold text-neutral-900 text-base">
                   Marc Lourenz Murillo
@@ -536,15 +662,8 @@
             </div>
             <!-- Team Member 4 -->
             <div
-              class="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:border-[#E05A4F]/40 transition flex flex-col items-center text-center space-y-3"
+              class="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:border-[#E05A4F]/40 transition flex flex-col items-center justify-center text-center space-y-3"
             >
-              <div
-                class="wireframe-box-x w-24 h-24 rounded-2xl flex items-center justify-center shadow-inner"
-              >
-                <span class="text-xs font-bold text-neutral-500 relative z-10"
-                  >[ PHOTO X ]</span
-                >
-              </div>
               <div>
                 <h4 class="font-bold text-neutral-900 text-base">
                   Enrico Jazper Oani
@@ -604,9 +723,47 @@
                 </p>
 
                 <!-- Interactive Email Input & Button -->
+                <script>
+                  window.handleAboutNewsletter = async function (event, form) {
+                    if (event) event.preventDefault();
+                    var input = form.querySelector('input[type="email"]');
+                    var btn = form.querySelector('button[type="submit"]');
+                    var msgEl = form.parentElement.querySelector('[data-newsletter-status]');
+                    if (!msgEl) {
+                      msgEl = document.createElement('p');
+                      msgEl.setAttribute('data-newsletter-status', '1');
+                      msgEl.className = 'text-xs font-medium mt-2 text-center';
+                      form.insertAdjacentElement('afterend', msgEl);
+                    }
+                    var email = input ? input.value.trim() : '';
+                    if (!email) {
+                      msgEl.textContent = 'Please enter a valid email address.';
+                      msgEl.style.color = '#b91c1c';
+                      return false;
+                    }
+                    if (btn) btn.disabled = true;
+                    try {
+                      var res = await fetch('../php/public_actions.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'newsletter', email: email })
+                      });
+                      var data = await res.json();
+                      msgEl.textContent = data.message || (data.ok ? 'Subscribed!' : 'Subscription failed.');
+                      msgEl.style.color = data.ok ? '#15803d' : '#b91c1c';
+                      if (data.ok && input) input.value = '';
+                    } catch (err) {
+                      msgEl.textContent = 'Could not reach the server. Please try again.';
+                      msgEl.style.color = '#b91c1c';
+                    } finally {
+                      if (btn) btn.disabled = false;
+                    }
+                    return false;
+                  };
+                </script>
                 <form
                   class="flex flex-col sm:flex-row gap-3 max-w-md mx-auto pt-2"
-                  onsubmit="event.preventDefault()"
+                  onsubmit="return window.handleAboutNewsletter(event, this)"
                 >
                   <input
                     class="flex-1 px-4 py-3 rounded-xl border border-neutral-300 bg-white/90 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#E05A4F] focus:border-transparent transition shadow-inner placeholder:text-neutral-500"
@@ -692,6 +849,142 @@
 
     <!-- ==================== 8. GLOBAL FOOTER ==================== -->
     <div id="footer-placeholder"></div>
+
+    <!-- Team Photo Lightbox Modal -->
+    <div
+      id="teamLightboxModal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-neutral-950/75 backdrop-blur-sm p-4 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lightboxMemberName"
+      aria-hidden="true"
+    >
+      <div
+        class="lightbox-card relative w-full max-w-lg rounded-3xl bg-[#FCF9F8] border border-neutral-200 shadow-[0_0_45px_rgba(224,90,79,0.28)] overflow-hidden"
+      >
+        <button
+          type="button"
+          id="lightboxCloseBtn"
+          aria-label="Close expanded photo"
+          class="absolute top-3.5 right-3.5 z-10 w-9 h-9 rounded-full bg-white/95 border border-neutral-200 text-neutral-600 hover:bg-[#E05A4F] hover:text-white hover:border-[#E05A4F] flex items-center justify-center font-bold shadow-sm transition cursor-pointer"
+        >
+          ✕
+        </button>
+
+        <div class="relative bg-neutral-900 flex items-center justify-center p-4 sm:p-6">
+          <button
+            type="button"
+            id="lightboxPrevBtn"
+            aria-label="Previous team member photo"
+            class="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 hover:bg-[#E05A4F] hover:text-white text-neutral-800 flex items-center justify-center shadow-md transition cursor-pointer"
+          >
+            ‹
+          </button>
+
+          <img
+            id="lightboxPhotoImg"
+            src=""
+            alt=""
+            class="max-h-[62vh] w-auto max-w-full rounded-2xl object-contain ring-2 ring-[#E05A4F]/50 shadow-[0_0_30px_rgba(224,90,79,0.35)]"
+            style="image-orientation: from-image;"
+          />
+
+          <button
+            type="button"
+            id="lightboxNextBtn"
+            aria-label="Next team member photo"
+            class="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/90 hover:bg-[#E05A4F] hover:text-white text-neutral-800 flex items-center justify-center shadow-md transition cursor-pointer"
+          >
+            ›
+          </button>
+        </div>
+
+        <div class="p-5 sm:p-6 bg-white border-t border-neutral-200 text-center space-y-1.5">
+          <h3 id="lightboxMemberName" class="text-lg font-extrabold text-neutral-900"></h3>
+          <p id="lightboxMemberRole" class="text-xs font-bold uppercase tracking-wider text-[#E05A4F]"></p>
+          <p id="lightboxMemberBio" class="text-xs text-neutral-600 leading-relaxed max-w-md mx-auto pt-1"></p>
+        </div>
+      </div>
+    </div>
+
     <script src="../Js/Components.js"></script>
+    <script>
+      (function () {
+        var triggers = Array.prototype.slice.call(
+          document.querySelectorAll('[data-team-photo]')
+        );
+        var modal = document.getElementById('teamLightboxModal');
+        var imgEl = document.getElementById('lightboxPhotoImg');
+        var nameEl = document.getElementById('lightboxMemberName');
+        var roleEl = document.getElementById('lightboxMemberRole');
+        var bioEl = document.getElementById('lightboxMemberBio');
+        var closeBtn = document.getElementById('lightboxCloseBtn');
+        var prevBtn = document.getElementById('lightboxPrevBtn');
+        var nextBtn = document.getElementById('lightboxNextBtn');
+        var currentIndex = 0;
+
+        if (!triggers.length || !modal || !imgEl) return;
+
+        function showMemberAt(index) {
+          currentIndex = (index + triggers.length) % triggers.length;
+          var btn = triggers[currentIndex];
+          var src = btn.getAttribute('data-team-photo') || '';
+          var name = btn.getAttribute('data-name') || '';
+          var role = btn.getAttribute('data-role') || '';
+          var bio = btn.getAttribute('data-bio') || '';
+
+          imgEl.src = src;
+          imgEl.alt = name;
+          nameEl.textContent = name;
+          roleEl.textContent = role;
+          bioEl.textContent = bio;
+        }
+
+        function openLightbox(index) {
+          showMemberAt(index);
+          modal.classList.add('is-open');
+          modal.classList.remove('hidden');
+          modal.setAttribute('aria-hidden', 'false');
+          document.body.style.overflow = 'hidden';
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeLightbox() {
+          modal.classList.remove('is-open');
+          modal.classList.add('hidden');
+          modal.setAttribute('aria-hidden', 'true');
+          document.body.style.overflow = '';
+        }
+
+        triggers.forEach(function (btn, idx) {
+          btn.addEventListener('click', function () {
+            openLightbox(idx);
+          });
+        });
+
+        if (closeBtn) closeBtn.addEventListener('click', closeLightbox);
+        if (prevBtn) {
+          prevBtn.addEventListener('click', function () {
+            showMemberAt(currentIndex - 1);
+          });
+        }
+        if (nextBtn) {
+          nextBtn.addEventListener('click', function () {
+            showMemberAt(currentIndex + 1);
+          });
+        }
+
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeLightbox();
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (!modal.classList.contains('is-open')) return;
+          if (e.key === 'Escape') closeLightbox();
+          else if (e.key === 'ArrowLeft') showMemberAt(currentIndex - 1);
+          else if (e.key === 'ArrowRight') showMemberAt(currentIndex + 1);
+        });
+      })();
+    </script>
   </body>
 </html>

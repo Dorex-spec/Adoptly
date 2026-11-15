@@ -5,11 +5,16 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/../adoption_flow.php';
+require_once __DIR__ . '/../database/db.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 $email = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($email !== '' && !empty(db_is_user_suspended($email)['blocked'])) {
+    db_clear_user_session_keys();
+    $email = '';
+}
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
 
 $savedProfile = isset($_SESSION['adopter_profile']) && is_array($_SESSION['adopter_profile'])

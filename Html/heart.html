@@ -10,8 +10,7 @@
     <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Poppins:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
     <!-- External CSS -->
-    <link rel="stylesheet" href="Css/index.css">
-    <link rel="stylesheet" href="../php/heart.php">
+    <link rel="stylesheet" href="../Css/index.css">
     <!-- Font Awesome: same icons as the Browse Page pet cards -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <!-- Tailwind CSS v3 with Plugins -->
@@ -95,8 +94,10 @@
                         <span id="pendingCountText">0 Application In Review</span>
                     </span>
                     <button
+                        id="shareWishlistBtn"
                         class="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700 bg-white hover:bg-neutral-50 px-3 py-1.5 rounded-lg border border-neutral-300 shadow-sm transition cursor-pointer"
-                        type="button">
+                        type="button"
+                        onclick="window.shareAdoptlyWishlist && window.shareAdoptlyWishlist()">
                         <svg class="w-3.5 h-3.5 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
                                 d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
@@ -232,6 +233,44 @@
     <div id="footer-placeholder"></div>
     <script src="../Js/Components.js"></script>
     <script src="../Js/favorites.js"></script>
+<script>
+window.shareAdoptlyWishlist = async function () {
+    const list = window.AdoptlyFavorites ? window.AdoptlyFavorites.getAll() : [];
+    const names = list.map(function (p) { return p && p.name ? p.name : ''; }).filter(Boolean);
+    const url = window.location.href;
+    const text = names.length
+        ? 'Check out my Adoptly Philippines pet wishlist: ' + names.join(', ') + ' — ' + url
+        : 'Check out Adoptly Philippines to save and adopt rescue pets: ' + url;
+    try {
+        if (navigator.share) {
+            await navigator.share({ title: 'My Adoptly Wishlist', text: text, url: url });
+            return;
+        }
+    } catch (e) {}
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+        const btn = document.getElementById('shareWishlistBtn');
+        if (btn) {
+            const orig = btn.innerHTML;
+            btn.textContent = 'Copied Wishlist Link!';
+            setTimeout(function () { btn.innerHTML = orig; }, 2000);
+        }
+    } catch (e) {
+        alert(text);
+    }
+};
+</script>
     <script>
     /* Adoptly favorites (built in, so this page works without Js/favorites.js) */
     /*

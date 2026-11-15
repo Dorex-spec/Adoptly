@@ -12,21 +12,109 @@ if ($loggedInUser === '') {
     header('Location: php/log_in.php?msg=login_required');
     exit;
 }
+db_enforce_active_user_session('php/log_in.php');
 db_restore_user_session($loggedInUser);
 
-$userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
-$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'SARAH') . 'app'), 0, 4))));
-$_SESSION['current_app_ref'] = $appRef;
-$_SESSION['adoption_submitted'] = true;
-$_SESSION['adoption_milestone_stage'] = 3;
-$_SESSION['adoption_decision'] = 'rejected';
+$userApps = ($loggedInUser !== '') ? db_get_user_applications($loggedInUser, false) : [];
+$requestedRef = trim((string)($_GET['app'] ?? ($_SESSION['selected_app_ref'] ?? '')));
+$userApp = null;
+if ($requestedRef !== '' && !empty($userApps)) {
+    foreach ($userApps as $candidateApp) {
+        if (strcasecmp((string)($candidateApp['reference_id'] ?? ''), $requestedRef) === 0
+            || strcasecmp((string)($candidateApp['id'] ?? ''), $requestedRef) === 0) {
+            $userApp = $candidateApp;
+            break;
+        }
+    }
+}
+if (!$userApp && !empty($userApps)) {
+    foreach ($userApps as $candidateApp) {
+        $candMapped = db_map_application_to_user_milestone($candidateApp);
+        if (($candMapped['decision'] ?? '') === 'rejected') {
+            $userApp = $candidateApp;
+            break;
+        }
+    }
+}
+if (!$userApp) {
+    $userApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : null;
+}
 
+if ($userApp) {
+    $mappedDecision = db_map_application_to_user_milestone($userApp);
+    $isRejected = (($mappedDecision['decision'] ?? '') === 'rejected');
+    if (!empty($userApp['reference_id'])) {
+        $_SESSION['selected_app_ref'] = (string)$userApp['reference_id'];
+    }
+} else {
+    $flow = get_adoption_milestone_state();
+    $isRejected = ((int)($flow['stage'] ?? 0) >= 3 && ($flow['decision'] ?? '') === 'rejected');
+}
+
+if (!$isRejected) {
+    header('Location: Dashboard_userProfile.php');
+    exit;
+}
+
+$appRef = $userApp['reference_id'] ?? ($_SESSION['current_app_ref'] ?? ('#APP-' . strtoupper(substr(md5(($loggedInUser ?: 'ADOPTER') . 'app'), 0, 4))));
+$_SESSION['current_app_ref'] = $appRef;
+
+$adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
 $ans = $_SESSION['adoptly']['answers'] ?? [];
 $petTarget = trim((string)($userApp['pet_name'] ?? ($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella')))) ?: 'Bella';
 $_SESSION['target_pet'] = $petTarget;
 
-// Sync application in database as Rejected
-db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Application Rejected');
+$applicantName = trim((string)($_SESSION['full_name'] ?? ($userApp['applicant_name'] ?? ($ans['full_name'] ?? ''))));
+if ($applicantName === '') {
+    $applicantName = trim(($adopter['first_name'] ?? '') . ' ' . ($adopter['last_name'] ?? ''));
+}
+if ($applicantName === '') {
+    $applicantName = $loggedInUser ?: 'Adoptly Adopter';
+}
+$firstName = trim(explode(' ', $applicantName)[0]) ?: 'Adopter';
+
+$rejection = function_exists('db_get_application_rejection_data')
+    ? db_get_application_rejection_data($userApp ?: ['applicant_name' => $applicantName, 'pet_name' => $petTarget])
+    : [];
+$rejAdminName = trim((string)($rejection['admin_name'] ?? 'Marco Reyes')) ?: 'Marco Reyes';
+$rejAdminPos = trim((string)($rejection['admin_position'] ?? 'Adoption Coordinator')) ?: 'Adoption Coordinator';
+$rejAdminHub = trim((string)($rejection['admin_hub'] ?? 'Quezon City Shelter Hub')) ?: 'Quezon City Shelter Hub';
+$rejAdminInitials = trim((string)($rejection['admin_initials'] ?? 'MR')) ?: 'MR';
+$rejAdminVerified = !empty($rejection['admin_verified']);
+$rejCategory = trim((string)($rejection['reason_category'] ?? 'Pet Compatibility')) ?: 'Pet Compatibility';
+$rejHeadline = trim((string)($rejection['headline'] ?? ''));
+$rejNote = trim((string)($rejection['note'] ?? ''));
+if ($rejNote === '') {
+    $rejNote = "Hi {$firstName}, thank you for submitting your application for {$petTarget}. After careful shelter evaluation, our team concluded that {$petTarget} requires a different household match. Your profile remains verified and in good standing to adopt another companion immediately.";
+}
+$rejUpdatedRaw = trim((string)($rejection['updated_at'] ?? ($userApp['updated_at'] ?? '')));
+$rejUpdatedDisplay = $rejUpdatedRaw !== ''
+    ? date('M j, Y • g:i A', strtotime($rejUpdatedRaw)) . ' PHT'
+    : 'Updated Recently (PHT)';
+$rejAuditCode = 'DEC-' . strtoupper(substr(md5((string)$appRef), 0, 4));
+
+$petListing = function_exists('db_get_pet_listing') ? db_get_pet_listing($petTarget) : null;
+$petCode = trim((string)($userApp['pet_id'] ?? ''));
+if ($petCode === '' && !empty($petListing['id'])) {
+    $petCode = '#P-' . str_pad((string)$petListing['id'], 4, '0', STR_PAD_LEFT);
+} elseif ($petCode === '') {
+    $petCode = '#PET-' . strtoupper(substr(md5($petTarget), 0, 4));
+}
+$petBreed = trim((string)($petListing['breed'] ?? ($userApp['pet_breed'] ?? 'Shelter Rescue')));
+$petGender = trim((string)($petListing['gender'] ?? 'Verified'));
+if (!empty($petListing['spayed']) && stripos($petListing['spayed'], 'yes') !== false) {
+    $petGender .= stripos((string)($petListing['type'] ?? ''), 'cat') !== false || stripos($petGender, 'female') !== false ? ' (Fixed)' : ' (Neutered)';
+}
+$petShelterRaw = trim((string)($userApp['shelter_location'] ?? ($petListing['location'] ?? $rejAdminHub)));
+$petShelter = function_exists('db_normalize_ph_location') ? db_normalize_ph_location($petShelterRaw) : ($petShelterRaw ?: 'Quezon City Animal Shelter');
+$petPhotoRaw = trim((string)($petListing['photo'] ?? ($userApp['pet_photo'] ?? '')));
+$petPhotoRaw = preg_replace('/^(\.\.\/)+|\.\/+/', '', $petPhotoRaw);
+if ($petPhotoRaw === '') {
+    $petPhotoRaw = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+}
+$petPhotoEsc = implode('/', array_map(static function (string $seg): string {
+    return rawurlencode(rawurldecode($seg));
+}, explode('/', ltrim((string)$petPhotoRaw, '/'))));
 ?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8">
@@ -84,7 +172,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <span class="">/</span>
 <a class="hover:text-slate-800 transition-colors" href="Dashboard_userProfile.php">Dashboard</a>
 <span class="">/</span>
-<a class="hover:text-slate-800 transition-colors" href="#">Application Status</a>
+<a class="hover:text-slate-800 transition-colors" href="Dashboard_userProfile.php">Application Status</a>
 <span class="">/</span>
 <span class="text-slate-900 font-semibold">Outcome Review</span>
 </nav>
@@ -99,7 +187,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
             </span>
 <span class="text-xs font-semibold text-slate-400">REF <span class="text-slate-700"><?= htmlspecialchars($appRef) ?></span></span>
 <span class="text-slate-300">•</span>
-<span class="text-xs text-slate-500 font-medium">Updated Today, 11:30 AM CST</span>
+<span class="text-xs text-slate-500 font-medium"><?= htmlspecialchars($rejUpdatedDisplay) ?></span>
 </div>
 <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-950 tracking-tight">
             Application Decision Notice
@@ -135,11 +223,12 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="flex items-center space-x-3">
 <span class="w-2.5 h-2.5 rounded-full bg-brand flex-shrink-0 animate-pulse"></span>
 <div class="">
-<strong class="text-slate-900">Intake Committee Decision:</strong> Bella is not a safe match for homes with toddlers. <span class="font-semibold text-slate-800">Your account remains in good standing &amp; fully verified</span> to match with family-compatible pets immediately.
+<strong class="text-slate-900">Verified Shelter Review (<?= htmlspecialchars($rejCategory) ?>):</strong> <?= htmlspecialchars($rejHeadline !== '' ? $rejHeadline : "Decision finalized for {$petTarget} by {$rejAdminName} ({$rejAdminPos}).") ?> <span class="font-semibold text-slate-800">Your account remains in good standing &amp; fully verified</span> to match with compatible pets immediately.
           </div>
 </div>
-<div class="text-slate-500 font-medium whitespace-nowrap text-right">
-          Austin Animal Center Intake Committee
+<div class="text-slate-600 font-medium whitespace-nowrap text-right flex items-center gap-1.5 justify-end">
+          <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Verified Admin</span>
+          <span><?= htmlspecialchars($rejAdminName) ?> • <?= htmlspecialchars($rejAdminPos) ?></span>
         </div>
 </div>
 </div>
@@ -152,31 +241,31 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="px-3 py-2 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
             Navigation Menu
           </div>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="Resume_profile.php">
 <div class="flex items-center space-x-2.5">
 <span class="text-emerald-500 font-bold">✓</span>
 <span class="">Personal Information</span>
 </div>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="php/Adoption_information.php">
 <div class="flex items-center space-x-2.5">
 <span class="text-emerald-500 font-bold">✓</span>
 <span class="">Adoption Information</span>
 </div>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="Household.php">
 <div class="flex items-center space-x-2.5">
 <span class="text-emerald-500 font-bold">✓</span>
 <span class="">Household Information</span>
 </div>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="Security.php">
 <div class="flex items-center space-x-2.5">
 <span class="text-emerald-500 font-bold">✓</span>
 <span class="">Security</span>
 </div>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition" href="php/requirements.php">
 <div class="flex items-center space-x-2.5">
 <span class="text-emerald-500 font-bold">✓</span>
 <span class="">Requirements &amp; Eligibility</span>
@@ -192,7 +281,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 </div>
 <span class="w-2 h-2 rounded-full bg-brand"></span>
 </a>
-<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition" href="Dashboard_userProfile.php#notifications">
 <div class="flex items-center space-x-2.5">
 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -201,7 +290,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 </div>
 <span class="w-5 h-5 rounded-full bg-slate-900 text-white font-bold text-[10px] flex items-center justify-center">2</span>
 </a>
-<a class="flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition" href="#">
+<a class="flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition" href="php/sign_out.php">
 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
@@ -271,10 +360,10 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="flex items-start justify-between border-b border-slate-100 pb-4">
 <div>
 <h2 class="font-bold text-slate-900 text-lg">Application Decision Notes</h2>
-<p class="text-xs text-slate-400 font-medium">Formal screening findings logged by Austin Animal Center intake staff</p>
+<p class="text-xs text-slate-400 font-medium">Formal screening findings logged by <?= htmlspecialchars($rejAdminName) ?> (<?= htmlspecialchars($rejAdminPos) ?>)</p>
 </div>
 <span class="text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 px-2 py-1 rounded">
-              AUDIT #DEC-3091
+              AUDIT #<?= htmlspecialchars($rejAuditCode) ?>
             </span>
 </div>
 <!-- Highlight Box: Primary Reason -->
@@ -285,14 +374,14 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <span class="">PRIMARY DECISION REASON</span>
 </span>
 <span class="text-[11px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-                Pet Compatibility
+                <?= htmlspecialchars($rejCategory) ?>
               </span>
 </div>
 <p class="text-sm font-bold text-slate-900 leading-snug">
-              “This specific pet requires a quiet home without young children or high-activity noise due to severe rescue anxiety triggers.”
+              “<?= htmlspecialchars($rejHeadline !== '' ? $rejHeadline : "Application outcome for {$petTarget} reviewed under {$rejCategory}.") ?>”
             </p>
 <p class="text-xs text-slate-500 leading-relaxed">
-              Based on Section 3 (Household Information), your application indicates active children under age 6 frequently present in the common areas. Bella exhibits acute stress behaviours and fear-retreat around toddler movements, requiring a serene adult-only residence for safe decompression.
+              <?= nl2br(htmlspecialchars($rejNote)) ?>
             </p>
 </div>
 <!-- Evaluation Rubric & Findings -->
@@ -348,17 +437,25 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 </div>
 <!-- Counselor Note Quote Block -->
 <div class="pt-4 border-t border-slate-100 space-y-3">
+<div class="flex items-center justify-between gap-2 flex-wrap">
 <div class="flex items-center space-x-3">
-<div class="w-7 h-7 rounded-full bg-slate-200 text-slate-700 font-bold text-[10px] flex items-center justify-center">
-                MR
+<div class="w-8 h-8 rounded-full bg-slate-900 text-white font-bold text-[11px] flex items-center justify-center">
+                <?= htmlspecialchars($rejAdminInitials) ?>
               </div>
 <div>
-<div class="text-xs font-bold text-slate-900 leading-tight">Personalized Counselor Note</div>
-<div class="text-[10px] text-slate-400 font-medium">Mike Rodriguez • Senior Adoption Screener, Austin Animal Center</div>
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="text-xs font-bold text-slate-900 leading-tight"><?= htmlspecialchars($rejAdminName) ?></span>
+<?php if ($rejAdminVerified): ?>
+<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">✓ Verified Admin</span>
+<?php endif; ?>
+</div>
+<div class="text-[11px] text-slate-500 font-medium"><?= htmlspecialchars($rejAdminPos) ?> • <?= htmlspecialchars($rejAdminHub) ?></div>
 </div>
 </div>
-<div class="border-l-2 border-slate-900 pl-4 py-1 italic text-xs text-slate-600 leading-relaxed">
-              “Sarah, thank you so much for your thorough application and your evident love for shelter animals. While Bella is unfortunately not the right fit due to her specific fear responses around young children, your home environment, yard setup, and veterinary care records are truly wonderful. We would love to help you find a resilient, child-friendly cat or dog who will flourish in your active, loving household. Please see our curated recommendations below!”
+<span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Personalized Admin Note</span>
+</div>
+<div class="border-l-2 border-slate-900 pl-4 py-1 italic text-xs text-slate-700 leading-relaxed">
+              “<?= nl2br(htmlspecialchars($rejNote)) ?>”
             </div>
 </div>
 </div>
@@ -415,7 +512,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 </svg>
 <span class="">Believe there is an error in your household data or child ages?</span>
 </div>
-<a class="font-semibold text-slate-900 hover:text-brand underline inline-flex items-center" href="#">
+<a class="font-semibold text-slate-900 hover:text-brand underline inline-flex items-center" href="Household.php">
 <span class="">Appeal or Clarify Decision with Shelter Team</span>
 <svg class="w-3.5 h-3.5 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 <path d="M14 5l7 7m0 0l-7 7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
@@ -430,21 +527,21 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Target Pet Snapshot</span>
-<span class="text-[11px] font-mono font-semibold text-slate-500">#P-8812</span>
+<span class="text-[11px] font-mono font-semibold text-slate-500"><?= htmlspecialchars($petCode) ?></span>
 </div>
 <h3 class="text-base font-bold text-slate-900 -mt-2">Application Subject</h3>
-<!-- Pet Info Row with Wireframe/Photo Placeholder -->
+<!-- Pet Info Row -->
 <div class="flex items-center space-x-4">
 <div class="w-20 h-20 bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-center relative overflow-hidden flex-shrink-0">
-<img src="photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg" alt="Bella" class="w-full h-full object-cover" loading="lazy" decoding="async"/>
+<img src="<?= htmlspecialchars($petPhotoEsc) ?>" alt="<?= htmlspecialchars($petTarget) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async"/>
 </div>
 <div class="space-y-1">
 <div class="flex items-center space-x-2">
-<span class="text-lg font-bold text-slate-900 leading-tight">Bella</span>
-<span class="text-xs text-slate-500 font-medium">Female (Spayed)</span>
+<span class="text-lg font-bold text-slate-900 leading-tight"><?= htmlspecialchars($petTarget) ?></span>
+<span class="text-xs text-slate-500 font-medium"><?= htmlspecialchars($petGender) ?></span>
 </div>
-<div class="text-xs text-slate-600 font-medium">Domestic Short Hair Mix</div>
-<div class="text-[11px] text-slate-400">Austin Animal Center • Bay #C-04</div>
+<div class="text-xs text-slate-600 font-medium"><?= htmlspecialchars($petBreed) ?></div>
+<div class="text-[11px] text-slate-400"><?= htmlspecialchars($petShelter) ?></div>
 </div>
 </div>
 <!-- Pet Status Badge -->
@@ -486,7 +583,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 </div>
 <div>
 <div class="font-bold text-slate-800 leading-tight">Counselor Direct Hotline</div>
-<div class="text-[11px] text-slate-400 font-medium">(512) 978-0500 • Ext. 104</div>
+<div class="text-[11px] text-slate-400 font-medium">+63 917 555 0199 • Loc. 104</div>
 </div>
 </div>
 <button class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700">
@@ -498,7 +595,7 @@ db_update_application_stage($appRef, 'record_adoptions', 3, 'rejected', 'Applica
 <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Fast-Track Matching</span>
-<a class="text-xs font-semibold text-slate-800 hover:text-brand" href="#">View All</a>
+<a class="text-xs font-semibold text-slate-800 hover:text-brand" href="Html/Browse_page.html">View All</a>
 </div>
 <h3 class="text-sm font-bold text-slate-900 -mt-2">Pre-Approved Fits for Your Home</h3>
 <!-- Candidate Pet 1: Polly -->

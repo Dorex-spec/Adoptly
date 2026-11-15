@@ -37,11 +37,11 @@ $requirements = [
 $prices = [500, 1000, 800];
 
 $fees = [
-  ['Puppies & Kittens', 'Under 1 Year', '', 'adoption fee', '~ $500',
+  ['Puppies & Kittens', 'Under 1 Year', '', 'adoption fee', '~ ₱4,500',
    ['Full series juvenile vaccinations', 'Spay / Neuter operation included', 'Lifelong microchip registration', 'Deworming & flea prevention']],
-  ['Adult Dogs & Cats', '1 to 7 Years', 'MOST COMMON', 'adoption fee', '~ $350',
+  ['Adult Dogs & Cats', '1 to 7 Years', 'MOST COMMON', 'adoption fee', '~ ₱3,500',
    ['Core vaccinations (Rabies, DAPP / FVRCP)', 'Spayed or Neutered prior to release', 'Heartworm / FeLV/FIV clinical test', 'Microchip & 30-day trial pet insurance']],
-  ['Seniors & Special Needs', '7+ Years or Medical', '', 'subsidized fee', '~ $600',
+  ['Seniors & Special Needs', '7+ Years or Medical', '', 'subsidized fee', '~ ₱6,000',
    ['Comprehensive senior wellness panel', 'Full dental check & clean (if required)', 'Up-to-date core vaccinations', 'Ongoing medical consultation access']],
 ];
 
@@ -58,7 +58,7 @@ $faqs = [
   ['How long do the application processing and review timelines take?', 'Standard initial reviews take between 24 to 48 hours. Once your references, housing documents and veterinary checkups are confirmed, we coordinate the virtual Meet & Greet within 2-3 business days. Most adoptions conclude in under 7 business days.'],
   ['What are your apartment & Landlord Policies? Do I need a fenced yard?', 'A fenced yard is not strictly required for all dogs. We evaluate each application based on the specific needs of the animal and your commitment to leash walking and exercise. Written landlord approval is mandatory for renters.'],
   ["What are your trial & Return Policies if the match doesn't work out?", 'We offer a 2-week adjustment period with full support from our behavioral team. If the match is ultimately unsuccessful, we require the pet to be returned to Adoptly to ensure their continued safety.'],
-  ['Can I adopt an animal if I reside outside the local state or region?', 'Currently, we facilitate adoptions within a 150-mile radius of our main headquarters to ensure we can provide adequate home checks and follow-up support.'],
+  ['Can I adopt an animal if I reside outside the local state or region?', 'Currently, we facilitate adoptions within a Metro Manila &amp; nearby Luzon provinces (within 250 km) of our main headquarters to ensure we can provide adequate home checks and follow-up support.'],
 ];
 
 $ctas = [

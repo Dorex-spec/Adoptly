@@ -84,10 +84,178 @@ HTML;
     }
 }
 
+if (!function_exists('admin_require_login')) {
+    /**
+     * Enforces an authenticated, verified active staff session on protected admin portal pages.
+     */
+    function admin_require_login(): void
+    {
+        if (PHP_SAPI === 'cli' && !defined('ADOPTLY_ENFORCE_ADMIN_AUTH_IN_CLI')) {
+            return;
+        }
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+            session_start();
+        }
+        $sessionIdentity = trim((string)($_SESSION['admin_email'] ?? $_SESSION['admin_raw_login'] ?? $_SESSION['admin_username'] ?? ''));
+        $verifiedStaff = null;
+        if (!empty($_SESSION['admin_logged_in']) && $sessionIdentity !== '') {
+            if (function_exists('db_get_verified_staff_by_identifier')) {
+                $verifiedStaff = db_get_verified_staff_by_identifier($sessionIdentity);
+            } elseif (function_exists('db_get_staff_by_identifier')) {
+                $candidate = db_get_staff_by_identifier($sessionIdentity);
+                if ($candidate && strtolower(trim((string)($candidate['status'] ?? ''))) === 'active') {
+                    $verifiedStaff = $candidate;
+                }
+            }
+        }
+        if (!$verifiedStaff) {
+            unset(
+                $_SESSION['admin_logged_in'],
+                $_SESSION['admin_raw_login'],
+                $_SESSION['admin_username'],
+                $_SESSION['admin_user'],
+                $_SESSION['admin_role'],
+                $_SESSION['admin_email'],
+                $_SESSION['admin_id']
+            );
+            header('Location: LOG_IN_ADMIN.php?error=unverified');
+            exit;
+        }
+        $_SESSION['admin_id'] = (int)($verifiedStaff['id'] ?? 0);
+        $_SESSION['admin_email'] = (string)($verifiedStaff['email'] ?? $_SESSION['admin_email'] ?? '');
+        $_SESSION['admin_username'] = (string)($verifiedStaff['full_name'] ?? $verifiedStaff['username'] ?? $_SESSION['admin_username'] ?? '');
+        $_SESSION['admin_user'] = $_SESSION['admin_username'];
+        $_SESSION['admin_role'] = (string)($verifiedStaff['role_level'] ?? $_SESSION['admin_role'] ?? 'Super Admin');
+    }
+}
+
+if (!function_exists('get_verified_admin_staff_list')) {
+    /**
+     * Returns only verified active admins from staff_accounts formatted for selector UIs.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    function get_verified_admin_staff_list(): array
+    {
+        $rows = function_exists('db_get_verified_staff_accounts')
+            ? db_get_verified_staff_accounts()
+            : array_values(array_filter(db_get_staff_accounts(), function ($row) {
+                return strtolower(trim((string)($row['status'] ?? ''))) === 'active';
+            }));
+        $list = [];
+        foreach ($rows as $row) {
+            $formatted = admin_format_staff_record($row, '');
+            $formatted['is_verified'] = true;
+            $formatted['position'] = (string)($formatted['role'] ?? ($row['role_level'] ?? 'Adoption Coordinator'));
+            $formatted['hub'] = (string)($row['hub'] ?? ($formatted['hub'] ?? 'Quezon City Shelter Hub'));
+            $list[] = $formatted;
+        }
+        return $list;
+    }
+}
+
+if (!function_exists('admin_format_staff_record')) {
+    /**
+     * Normalizes a database staff_accounts row into the UI metadata card array.
+     */
+    function admin_format_staff_record(array $row, ?string $activeEmail = null): array
+    {
+        $perms = [];
+        if (!empty($row['permissions_json'])) {
+            $decodedPerms = is_array($row['permissions_json']) ? $row['permissions_json'] : json_decode((string)$row['permissions_json'], true);
+            if (is_array($decodedPerms)) {
+                $perms = $decodedPerms;
+            }
+        }
+
+        $name = trim((string)($row['full_name'] ?? 'Adoptly Staff'));
+        $email = trim((string)($row['email'] ?? 'staff@adoptly.ph'));
+        $role = trim((string)($row['role_level'] ?? $row['role'] ?? 'Adoption Screener'));
+        $hub = trim((string)($row['shelter_hub'] ?? $row['hub'] ?? 'Quezon City Shelter HQ'));
+        $status = trim((string)($row['status'] ?? 'active'));
+        $dept = trim((string)($row['department'] ?? ($perms['department'] ?? 'Operations Command')));
+        $secMethod = trim((string)($row['security_method'] ?? ($perms['security_method'] ?? 'Authenticator App')));
+
+        $parts = preg_split('/\s+/', preg_replace('/[^A-Za-z\s]/', '', $name)) ?: ['A', 'S'];
+        $initials = strtoupper(substr($parts[0] ?? 'A', 0, 1) . substr($parts[1] ?? ($parts[0] ?? 'S'), 0, 1));
+        if ($initials === '') {
+            $initials = 'AS';
+        }
+
+        $roleLower = strtolower($role);
+        if (strpos($roleLower, 'super') !== false || strpos($roleLower, 'admin') !== false) {
+            $avatarBg = 'bg-primary text-white border-primary';
+            $rolePill = 'bg-primary/10 text-primary border-primary/20';
+            $roleDot = 'bg-primary';
+            $tier = trim((string)($perms['tier'] ?? 'Tier 1 Policy'));
+            $tierSelect = strpos($roleLower, 'super') !== false
+                ? 'Tier 1: Super Administration (Root Access)'
+                : 'Tier 1: Shelter Admin (Full Access)';
+        } elseif (strpos($roleLower, 'screener') !== false || strpos($roleLower, 'counselor') !== false) {
+            $avatarBg = 'bg-amber-100 text-amber-800 border-amber-300';
+            $rolePill = 'bg-amber-50 text-amber-800 border-amber-200';
+            $roleDot = 'bg-amber-600';
+            $tier = trim((string)($perms['tier'] ?? 'Tier 2 Policy'));
+            $tierSelect = 'Tier 2: Adoption Screener (Vetting Access)';
+        } elseif (strpos($roleLower, 'caretaker') !== false || strpos($roleLower, 'vet') !== false) {
+            $avatarBg = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+            $rolePill = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+            $roleDot = 'bg-emerald-600';
+            $tier = trim((string)($perms['tier'] ?? 'Tier 3 Policy'));
+            $tierSelect = 'Tier 3: Shelter Caretaker (Pet & Health Log Access)';
+        } else {
+            $avatarBg = 'bg-tertiary/10 text-tertiary border-tertiary/20';
+            $rolePill = 'bg-tertiary/10 text-tertiary border-tertiary/20';
+            $roleDot = 'bg-tertiary';
+            $tier = trim((string)($perms['tier'] ?? 'Tier 4 Policy'));
+            $tierSelect = 'Tier 4: Home Inspector (Field Verification Access)';
+        }
+
+        $isActiveNow = $activeEmail !== null && $activeEmail !== '' && strcasecmp($email, $activeEmail) === 0;
+        $codeNum = str_pad((string)((int)($row['id'] ?? 1)), 4, '0', STR_PAD_LEFT);
+        $rawLastActive = $row['last_login'] ?? $row['last_active_at'] ?? '';
+        $lastActive = $isActiveNow
+            ? 'Active Now'
+            : (!empty($rawLastActive) ? date('M d, g:i A', strtotime((string)$rawLastActive)) : ($status === 'suspended' ? 'Suspended' : 'Active'));
+
+        return [
+            'db_id' => (int)($row['id'] ?? 0),
+            'key' => strtolower(explode('@', $email)[0] ?: ('staff_' . $codeNum)),
+            'id' => !empty($perms['staff_code']) ? (string)$perms['staff_code'] : ('#STF-' . $codeNum),
+            'staff_code' => !empty($perms['staff_code']) ? (string)$perms['staff_code'] : ('STF-' . $codeNum),
+            'name' => $name,
+            'full_name' => $name,
+            'username' => trim((string)($row['username'] ?? '')),
+            'role' => $role,
+            'tier' => $tier,
+            'tier_select' => $tierSelect,
+            'email' => $email,
+            'department' => $dept,
+            'hub' => db_normalize_ph_location($hub) === '' ? $hub : db_normalize_ph_location($hub),
+            'security' => $secMethod,
+            'security_icon' => stripos($secMethod, 'hardware') !== false ? 'verified_user' : 'lock',
+            'security_class' => $status === 'suspended'
+                ? 'text-red-800 bg-red-50 border-red-200'
+                : 'text-emerald-800 bg-emerald-50 border-emerald-200',
+            'phone' => trim((string)($row['phone'] ?? '+63 917 555 0100')),
+            'station' => (db_normalize_ph_location($hub) ?: $hub) . ' Terminal',
+            'initials' => $initials,
+            'avatar_bg' => $avatarBg,
+            'role_pill' => $rolePill,
+            'role_dot' => $roleDot,
+            'joined' => !empty($row['created_at']) ? date('F Y', strtotime((string)$row['created_at'])) . ' · ' . $hub : $hub,
+            'last_active' => $lastActive,
+            'default_last_active' => $lastActive,
+            'status' => $status,
+            'is_active_now' => $isActiveNow,
+            'permissions' => $perms,
+        ];
+    }
+}
+
 if (!function_exists('get_logged_in_admin_profile')) {
     /**
-     * Resolves the profile details of the currently authenticated administrator.
-     * Maps predefined identities such as spmatienzo0210qc@student.fatima.edu.ph -> Sean Matienzo, Super Administration.
+     * Resolves the profile details of the currently authenticated administrator from database staff_accounts.
      */
     function get_logged_in_admin_profile(): array
     {
@@ -95,196 +263,54 @@ if (!function_exists('get_logged_in_admin_profile')) {
             session_start();
         }
 
-        $rawLogin = trim((string)($_SESSION['admin_raw_login'] ?? $_SESSION['admin_username'] ?? $_SESSION['admin_user'] ?? ''));
-        $loginLower = strtolower($rawLogin);
-
-        // Predefined staff catalog
-        $predefined = [
-            'spmatienzo' => [
-                'key' => 'spmatienzo',
-                'id' => '#STF-0001',
-                'name' => 'Sean Matienzo',
-                'role' => 'Super Administration',
-                'tier' => 'Tier 1 Policy',
-                'tier_select' => 'Tier 1: Super Administration (Root Access)',
-                'email' => 'spmatienzo0210qc@student.fatima.edu.ph',
-                'department' => 'Executive Administration / System Operations',
-                'hub' => 'Austin HQ Command',
-                'security' => 'Hardware Key (FIDO2)',
-                'security_icon' => 'verified_user',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-0210',
-                'station' => 'Austin HQ / System Terminal A',
-                'initials' => 'SM',
-                'avatar_bg' => 'bg-primary text-white border-primary',
-                'role_pill' => 'bg-primary/10 text-primary border-primary/20',
-                'role_dot' => 'bg-primary',
-                'joined' => 'Founding Administrator · Austin Hub',
-                'default_last_active' => '5m ago'
-            ],
-            'aris.thorne' => [
-                'key' => 'aris.thorne',
-                'id' => '#STF-0841',
-                'name' => 'Dr. Aris Thorne, DVM',
-                'role' => 'Shelter Admin',
-                'tier' => 'Tier 1 Policy',
-                'tier_select' => 'Tier 1: Shelter Admin (Full Access)',
-                'email' => 'aris.thorne@adoptly.org',
-                'department' => 'Clinical Director',
-                'hub' => 'Austin Central Clinic',
-                'security' => 'Hardware Key',
-                'security_icon' => 'verified_user',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-3301',
-                'station' => 'Austin Central Clinic / Rm 104',
-                'initials' => 'AT',
-                'avatar_bg' => 'bg-primary/10 text-primary border-primary/20',
-                'role_pill' => 'bg-primary/10 text-primary border-primary/20',
-                'role_dot' => 'bg-primary',
-                'joined' => 'January 2024 · Austin Central',
-                'default_last_active' => '5m ago'
-            ],
-            'maya.lin' => [
-                'key' => 'maya.lin',
-                'id' => '#STF-1029',
-                'name' => 'Maya Lin',
-                'full_name' => 'Maya Evelyn Lin',
-                'role' => 'Adoption Screener',
-                'tier' => 'Tier 2 Policy',
-                'tier_select' => 'Tier 2: Adoption Screener (Vetting Access)',
-                'email' => 'maya.lin@adoptly.org',
-                'department' => 'Adopter Vetting Team',
-                'hub' => 'Remote / Austin Hub',
-                'security' => 'YubiKey 5C',
-                'security_icon' => 'vpn_key',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-4410',
-                'station' => 'Austin HQ / Remote Hybrid',
-                'initials' => 'ML',
-                'avatar_bg' => 'bg-amber-100 text-amber-800 border-amber-300',
-                'role_pill' => 'bg-amber-50 text-amber-800 border-amber-200',
-                'role_dot' => 'bg-amber-600',
-                'joined' => 'March 2025 · Austin Hub',
-                'default_last_active' => '12m ago'
-            ],
-            'carlos.mendez' => [
-                'key' => 'carlos.mendez',
-                'id' => '#STF-2194',
-                'name' => 'Carlos Mendez',
-                'role' => 'Shelter Caretaker',
-                'tier' => 'Tier 3 Policy',
-                'tier_select' => 'Tier 3: Shelter Caretaker (Pet & Health Log Access)',
-                'email' => 'carlos.mendez@adoptly.org',
-                'department' => 'Kennels & Medical Intake',
-                'hub' => 'Canine Ward A',
-                'security' => 'Authenticator App',
-                'security_icon' => 'lock',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-5522',
-                'station' => 'Canine Ward A / Intake',
-                'initials' => 'CM',
-                'avatar_bg' => 'bg-emerald-100 text-emerald-800 border-emerald-300',
-                'role_pill' => 'bg-emerald-50 text-emerald-800 border-emerald-200',
-                'role_dot' => 'bg-emerald-600',
-                'joined' => 'August 2024 · Austin Hub',
-                'default_last_active' => '34m ago'
-            ],
-            'elena.rostova' => [
-                'key' => 'elena.rostova',
-                'id' => '#STF-3012',
-                'name' => 'Elena Rostova',
-                'role' => 'Home Inspector',
-                'tier' => 'Tier 4 Policy',
-                'tier_select' => 'Tier 4: Home Inspector (Field Verification Access)',
-                'email' => 'elena.rostova@adoptly.org',
-                'department' => 'Austin Field Operations',
-                'hub' => 'South Austin Route',
-                'security' => 'Authenticator App',
-                'security_icon' => 'phonelink_lock',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-6633',
-                'station' => 'Field Route Station / Austin South',
-                'initials' => 'ER',
-                'avatar_bg' => 'bg-tertiary/10 text-tertiary border-tertiary/20',
-                'role_pill' => 'bg-tertiary/10 text-tertiary border-tertiary/20',
-                'role_dot' => 'bg-tertiary',
-                'joined' => 'November 2024 · Austin Hub',
-                'default_last_active' => '2h ago'
-            ],
-            'sarah.jenkins' => [
-                'key' => 'sarah.jenkins',
-                'id' => '#STF-4418',
-                'name' => 'Sarah Jenkins',
-                'role' => 'Adoption Screener',
-                'tier' => 'Tier 2 Policy',
-                'tier_select' => 'Tier 2: Adoption Screener (Vetting Access)',
-                'email' => 's.jenkins@adoptly.org',
-                'department' => 'Adoptions Team',
-                'hub' => 'Onboarding Phase',
-                'security' => 'Setup Pending',
-                'security_icon' => 'pending',
-                'security_class' => 'text-amber-800 bg-amber-50 border-amber-200',
-                'phone' => '+1 (512) 892-7744',
-                'station' => 'Austin HQ / Trainee Desk',
-                'initials' => 'SJ',
-                'avatar_bg' => 'bg-surface-container text-secondary border-outline-variant/30',
-                'role_pill' => 'bg-amber-50 text-amber-800 border-amber-200',
-                'role_dot' => 'bg-amber-600',
-                'joined' => 'October 2025 · Austin Hub',
-                'default_last_active' => 'Yesterday'
-            ]
-        ];
-
-        // Specific mapping checks
-        if ($loginLower === '' || $loginLower === 'ops-lead' || $loginLower === 'admin' || strpos($loginLower, 'spmatienzo') !== false || strpos($loginLower, 'matienzo') !== false || strpos($loginLower, 'sean') !== false) {
-            return $predefined['spmatienzo'];
+        $rawLogin = trim((string)($_SESSION['admin_email'] ?? $_SESSION['admin_raw_login'] ?? $_SESSION['admin_username'] ?? ''));
+        $staffRow = ($rawLogin !== '' && function_exists('db_get_verified_staff_by_identifier'))
+            ? db_get_verified_staff_by_identifier($rawLogin)
+            : ($rawLogin !== '' ? db_get_staff_by_identifier($rawLogin) : null);
+        if ($staffRow && strtolower(trim((string)($staffRow['status'] ?? ''))) !== 'active') {
+            $staffRow = null;
+        }
+        if (!$staffRow) {
+            $all = function_exists('db_get_verified_staff_accounts')
+                ? db_get_verified_staff_accounts()
+                : array_values(array_filter(db_get_staff_accounts(), function ($row) {
+                    return strtolower(trim((string)($row['status'] ?? ''))) === 'active';
+                }));
+            if (!empty($all)) {
+                $staffRow = $all[0];
+            }
+        }
+        if ($staffRow) {
+            $formatted = admin_format_staff_record($staffRow, (string)($staffRow['email'] ?? ''));
+            $formatted['is_verified'] = true;
+            $formatted['position'] = (string)($formatted['role'] ?? ($staffRow['role_level'] ?? 'Adoption Coordinator'));
+            return $formatted;
         }
 
-        if (strpos($loginLower, 'aris') !== false) {
-            return $predefined['aris.thorne'];
-        }
-
-        if (strpos($loginLower, 'maya') !== false) {
-            return $predefined['maya.lin'];
-        }
-
-        if (strpos($loginLower, 'carlos') !== false) {
-            return $predefined['carlos.mendez'];
-        }
-
-        if (strpos($loginLower, 'elena') !== false) {
-            return $predefined['elena.rostova'];
-        }
-
-        if (strpos($loginLower, 'jenkins') !== false || strpos($loginLower, 'sarah') !== false) {
-            return $predefined['sarah.jenkins'];
-        }
-
-        // Custom admin fallback
-        $cleanName = ucwords(str_replace(['.', '_', '-'], ' ', (strpos($rawLogin, '@') !== false ? explode('@', $rawLogin)[0] : $rawLogin)));
-        $parts = explode(' ', $cleanName);
-        $initials = strtoupper(substr($parts[0] ?? 'A', 0, 1) . substr($parts[1] ?? 'U', 0, 1));
         return [
-            'key' => 'custom',
-            'id' => '#STF-9901',
-            'name' => $cleanName,
-            'role' => 'Shelter Administrator',
+            'db_id' => 0,
+            'key' => 'spmatienzo',
+            'id' => '#STF-0001',
+            'name' => 'Sean Matienzo',
+            'role' => 'Super Administration',
             'tier' => 'Tier 1 Policy',
-            'tier_select' => 'Tier 1: Shelter Admin (Full Access)',
-            'email' => (strpos($rawLogin, '@') !== false ? $rawLogin : $rawLogin . '@adoptly.org'),
-            'department' => 'Operations Command',
-            'hub' => 'Austin Central Hub',
-            'security' => 'Authenticator App',
-            'security_icon' => 'lock',
+            'tier_select' => 'Tier 1: Super Administration (Root Access)',
+            'email' => 'spmatienzo0210qc@student.fatima.edu.ph',
+            'department' => 'Executive Administration / System Operations',
+            'hub' => 'Quezon City HQ Command',
+            'security' => 'Hardware Key (FIDO2)',
+            'security_icon' => 'verified_user',
             'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-            'phone' => '+1 (512) 892-0000',
-            'station' => 'Austin HQ / Admin Terminal',
-            'initials' => $initials,
-            'avatar_bg' => 'bg-primary/10 text-primary border-primary/20',
+            'phone' => '+63 917 892 0210',
+            'station' => 'Quezon City HQ / System Terminal A',
+            'initials' => 'SM',
+            'avatar_bg' => 'bg-primary text-white border-primary',
             'role_pill' => 'bg-primary/10 text-primary border-primary/20',
             'role_dot' => 'bg-primary',
-            'joined' => 'Active Administrator · Austin Hub',
-            'default_last_active' => 'Active Now'
+            'joined' => 'Founding Administrator · Quezon City Hub',
+            'default_last_active' => 'Active Now',
+            'status' => 'active',
+            'is_active_now' => true,
         ];
     }
 }
@@ -313,163 +339,20 @@ if (!function_exists('get_current_admin_role')) {
 
 if (!function_exists('get_all_admin_staff_roster')) {
     /**
-     * Returns all staff members, dynamically marking the currently logged-in admin as active now.
+     * Returns all staff members from database staff_accounts, highlighting the logged-in admin.
      */
     function get_all_admin_staff_roster(): array
     {
         $activeProfile = get_logged_in_admin_profile();
-
-        $roster = [
-            'spmatienzo' => [
-                'key' => 'spmatienzo',
-                'id' => '#STF-0001',
-                'name' => 'Sean Matienzo',
-                'role' => 'Super Administration',
-                'tier' => 'Tier 1 Policy',
-                'tier_select' => 'Tier 1: Super Administration (Root Access)',
-                'email' => 'spmatienzo0210qc@student.fatima.edu.ph',
-                'department' => 'Executive Administration / System Operations',
-                'hub' => 'Austin HQ Command',
-                'security' => 'Hardware Key (FIDO2)',
-                'security_icon' => 'verified_user',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-0210',
-                'station' => 'Austin HQ / System Terminal A',
-                'initials' => 'SM',
-                'avatar_bg' => 'bg-primary text-white border-primary',
-                'role_pill' => 'bg-primary/10 text-primary border-primary/20',
-                'role_dot' => 'bg-primary',
-                'joined' => 'Founding Administrator · Austin Hub',
-                'last_active' => '5m ago'
-            ],
-            'aris.thorne' => [
-                'key' => 'aris.thorne',
-                'id' => '#STF-0841',
-                'name' => 'Dr. Aris Thorne, DVM',
-                'role' => 'Shelter Admin',
-                'tier' => 'Tier 1 Policy',
-                'tier_select' => 'Tier 1: Shelter Admin (Full Access)',
-                'email' => 'aris.thorne@adoptly.org',
-                'department' => 'Clinical Director',
-                'hub' => 'Austin Central Clinic',
-                'security' => 'Hardware Key',
-                'security_icon' => 'verified_user',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-3301',
-                'station' => 'Austin Central Clinic / Rm 104',
-                'initials' => 'AT',
-                'avatar_bg' => 'bg-primary/10 text-primary border-primary/20',
-                'role_pill' => 'bg-primary/10 text-primary border-primary/20',
-                'role_dot' => 'bg-primary',
-                'joined' => 'January 2024 · Austin Central',
-                'last_active' => '5m ago'
-            ],
-            'maya.lin' => [
-                'key' => 'maya.lin',
-                'id' => '#STF-1029',
-                'name' => 'Maya Lin',
-                'full_name' => 'Maya Evelyn Lin',
-                'role' => 'Adoption Screener',
-                'tier' => 'Tier 2 Policy',
-                'tier_select' => 'Tier 2: Adoption Screener (Vetting Access)',
-                'email' => 'maya.lin@adoptly.org',
-                'department' => 'Adopter Vetting Team',
-                'hub' => 'Remote / Austin Hub',
-                'security' => 'YubiKey 5C',
-                'security_icon' => 'vpn_key',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-4410',
-                'station' => 'Austin HQ / Remote Hybrid',
-                'initials' => 'ML',
-                'avatar_bg' => 'bg-amber-100 text-amber-800 border-amber-300',
-                'role_pill' => 'bg-amber-50 text-amber-800 border-amber-200',
-                'role_dot' => 'bg-amber-600',
-                'joined' => 'March 2025 · Austin Hub',
-                'last_active' => '12m ago'
-            ],
-            'carlos.mendez' => [
-                'key' => 'carlos.mendez',
-                'id' => '#STF-2194',
-                'name' => 'Carlos Mendez',
-                'role' => 'Shelter Caretaker',
-                'tier' => 'Tier 3 Policy',
-                'tier_select' => 'Tier 3: Shelter Caretaker (Pet & Health Log Access)',
-                'email' => 'carlos.mendez@adoptly.org',
-                'department' => 'Kennels & Medical Intake',
-                'hub' => 'Canine Ward A',
-                'security' => 'Authenticator App',
-                'security_icon' => 'lock',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-5522',
-                'station' => 'Canine Ward A / Intake',
-                'initials' => 'CM',
-                'avatar_bg' => 'bg-emerald-100 text-emerald-800 border-emerald-300',
-                'role_pill' => 'bg-emerald-50 text-emerald-800 border-emerald-200',
-                'role_dot' => 'bg-emerald-600',
-                'joined' => 'August 2024 · Austin Hub',
-                'last_active' => '34m ago'
-            ],
-            'elena.rostova' => [
-                'key' => 'elena.rostova',
-                'id' => '#STF-3012',
-                'name' => 'Elena Rostova',
-                'role' => 'Home Inspector',
-                'tier' => 'Tier 4 Policy',
-                'tier_select' => 'Tier 4: Home Inspector (Field Verification Access)',
-                'email' => 'elena.rostova@adoptly.org',
-                'department' => 'Austin Field Operations',
-                'hub' => 'South Austin Route',
-                'security' => 'Authenticator App',
-                'security_icon' => 'phonelink_lock',
-                'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-                'phone' => '+1 (512) 892-6633',
-                'station' => 'Field Route Station / Austin South',
-                'initials' => 'ER',
-                'avatar_bg' => 'bg-tertiary/10 text-tertiary border-tertiary/20',
-                'role_pill' => 'bg-tertiary/10 text-tertiary border-tertiary/20',
-                'role_dot' => 'bg-tertiary',
-                'joined' => 'November 2024 · Austin Hub',
-                'last_active' => '2h ago'
-            ],
-            'sarah.jenkins' => [
-                'key' => 'sarah.jenkins',
-                'id' => '#STF-4418',
-                'name' => 'Sarah Jenkins',
-                'role' => 'Adoption Screener',
-                'tier' => 'Tier 2 Policy',
-                'tier_select' => 'Tier 2: Adoption Screener (Vetting Access)',
-                'email' => 's.jenkins@adoptly.org',
-                'department' => 'Adoptions Team',
-                'hub' => 'Onboarding Phase',
-                'security' => 'Setup Pending',
-                'security_icon' => 'pending',
-                'security_class' => 'text-amber-800 bg-amber-50 border-amber-200',
-                'phone' => '+1 (512) 892-7744',
-                'station' => 'Austin HQ / Trainee Desk',
-                'initials' => 'SJ',
-                'avatar_bg' => 'bg-surface-container text-secondary border-outline-variant/30',
-                'role_pill' => 'bg-amber-50 text-amber-800 border-amber-200',
-                'role_dot' => 'bg-amber-600',
-                'joined' => 'October 2025 · Austin Hub',
-                'last_active' => 'Yesterday'
-            ]
-        ];
-
-        // If active admin is custom, prepend them to the roster
-        if (!isset($roster[$activeProfile['key']])) {
-            $roster = array_merge([$activeProfile['key'] => $activeProfile], $roster);
+        $rows = db_get_staff_accounts();
+        $roster = [];
+        foreach ($rows as $row) {
+            $formatted = admin_format_staff_record($row, $activeProfile['email'] ?? '');
+            $roster[$formatted['key']] = $formatted;
         }
-
-        // Set active flag and label
-        foreach ($roster as $k => &$item) {
-            $isCur = ($item['id'] === $activeProfile['id'] || strtolower($item['email']) === strtolower($activeProfile['email']));
-            $item['is_active_now'] = $isCur;
-            if ($isCur) {
-                $item['last_active'] = 'Active Now';
-            }
+        if ($roster === []) {
+            $roster[$activeProfile['key']] = $activeProfile;
         }
-        unset($item);
-
         return $roster;
     }
 }

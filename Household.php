@@ -10,7 +10,15 @@ $householdOptions = [
 	'household_agreement' => ['yes', 'discussion', 'hesitant'],
 	'allergies' => ['no', 'yes'],
 ];
+$loggedInEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
 $householdOld = is_array($_SESSION['household_information'] ?? null) ? $_SESSION['household_information'] : [];
+if ($householdOld === [] && $loggedInEmail !== '' && function_exists('db_get_user_profile_data')) {
+	$dbProfile = db_get_user_profile_data($loggedInEmail);
+	if (!empty($dbProfile['household_information']) && is_array($dbProfile['household_information'])) {
+		$householdOld = $dbProfile['household_information'];
+		$_SESSION['household_information'] = $householdOld;
+	}
+}
 $householdErrors = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	$posted = [];
@@ -23,6 +31,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	}
 	$features = ['fenced_yard', 'enclosed_patio', 'pet_friendly_building', 'garden_access'];
 	$posted['property_features'] = array_values(array_intersect($features, (array)($_POST['property_features'] ?? [])));
+	$posted['children_ages'] = trim((string)($_POST['children_ages'] ?? ''));
+	$rawAdditionalPets = json_decode((string)($_POST['additional_pets_json'] ?? '[]'), true);
+	$cleanAdditionalPets = [];
+	if (is_array($rawAdditionalPets)) {
+		foreach ($rawAdditionalPets as $extraPet) {
+			if (!is_array($extraPet)) continue;
+			$pType = in_array((string)($extraPet['type'] ?? ''), ['Birds', 'Rabbits', 'Other'], true) ? (string)$extraPet['type'] : 'Other';
+			$pCount = max(1, min(50, (int)($extraPet['count'] ?? 1)));
+			$cleanAdditionalPets[] = [
+				'id' => (int)($extraPet['id'] ?? (count($cleanAdditionalPets) + 1)),
+				'type' => $pType,
+				'count' => $pCount,
+			];
+		}
+	}
+	$posted['additional_pets'] = $cleanAdditionalPets;
 	$householdOld = array_merge($householdOld, $posted);
 	foreach (['residence_type', 'residence_ownership', 'household_agreement', 'allergies'] as $field) {
 		if ($householdOld[$field] === '') {
@@ -34,6 +58,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$householdErrors[] = 'At least one household resident is required.';
 	}
 	$_SESSION['household_information'] = $householdOld;
+	if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
+		db_save_user_profile_section($loggedInEmail, 'household_information', $householdOld);
+	}
 	if ($householdErrors === []) {
 		header('Location: Security.php?unlocked=1');
 		exit;
@@ -705,8 +732,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 							</label>
 							<input
 								class="w-full rounded-xl border border-warmBorder bg-white text-xs sm:text-sm py-2.5 px-3.5 text-gray-800 input-focus-coral transition-colors font-normal"
-								id="children-ages" placeholder="e.g., 7 years old - has lived with a family dog"
-								type="text" value="">
+								id="children-ages" name="children_ages" placeholder="e.g., 7 years old - has lived with a family dog"
+								type="text" value="<?= htmlspecialchars((string)($householdOld['children_ages'] ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 							<span class="text-[11px] text-gray-400 mt-1 block">Rescue coordinators verify safe
 								temperaments around young children.</span>
 						</div>
@@ -829,9 +856,9 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 								verification.</span>
 						</div>
 						<div class="flex items-center gap-4 w-full sm:w-auto justify-end">
-							<button
-								class="text-xs sm:text-sm font-semibold text-gray-500 hover:text-gray-800 px-3 py-2 transition-colors"
-								type="button">Cancel</button>
+							<input type="hidden" name="additional_pets_json" id="additional-pets-json" value="[]">
+							<a href="Dashboard_userProfile.php"
+								class="text-xs sm:text-sm font-semibold text-gray-500 hover:text-gray-800 px-3 py-2 transition-colors">Cancel</a>
 							<button
 								class="inline-flex items-center justify-center gap-2 bg-coral-500 hover:bg-coral-600 text-white font-medium text-xs sm:text-sm px-6 py-3 rounded-xl shadow-sm transition-transform active:scale-95"
 								type="submit">
@@ -959,7 +986,20 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 			const additionalPetsContainer = document.getElementById('additionalPetsContainer');
 			const totalPetsDisplay = document.getElementById('totalPetsDisplay');
 
-			let additionalPets = [];
+			let additionalPets = Array.isArray(saved.additional_pets) ? saved.additional_pets.map(function (item, idx) {
+				return {
+					id: Number(item && item.id) || (Date.now() + idx),
+					type: (item && item.type) ? String(item.type) : 'Birds',
+					count: Math.max(1, Number(item && item.count) || 1)
+				};
+			}) : [];
+
+			function syncAdditionalPetsHidden() {
+				const hiddenInput = document.getElementById('additional-pets-json');
+				if (hiddenInput) {
+					hiddenInput.value = JSON.stringify(additionalPets);
+				}
+			}
 
 			function updatePetsUI() {
 				dogsEl.textContent = dogs + (dogs === 1 ? ' Dog' : ' Dogs');
@@ -974,6 +1014,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 				totalPetsDisplay.textContent = total + (total === 1 ? ' Pet' : ' Pets');
 				document.getElementById('dogs-value').value = dogs;
 				document.getElementById('cats-value').value = cats;
+				syncAdditionalPetsHidden();
 			}
 
 			document.querySelectorAll('.counter-btn[data-pet]').forEach(function (btn) {
@@ -988,7 +1029,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						if (action === 'plus') cats++;
 						if (action === 'minus' && cats > 0) cats--;
 					}
-					updatePetsUI();
+					additionalPets.forEach(createAdditionalPet);
+			updatePetsUI();
 				});
 			});
 
@@ -1001,7 +1043,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 				};
 				additionalPets.push(newPet);
 				createAdditionalPet(newPet);
-				updatePetsUI();
+				additionalPets.forEach(createAdditionalPet);
+			updatePetsUI();
 			});
 
 			function createAdditionalPet(pet) {
@@ -1026,6 +1069,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 				additionalPetsContainer.appendChild(petRow);
 
 				const select = petRow.querySelector('.pet-type-select');
+				if (select && pet.type) select.value = pet.type;
 				const countText = petRow.querySelector('.additional-pet-count');
 				const plusButton = petRow.querySelector('.additional-plus');
 				const minusButton = petRow.querySelector('.additional-minus');
@@ -1039,7 +1083,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						if (name === 'Other') name = 'Other Pet';
 					}
 					countText.textContent = pet.count + ' ' + name;
-					updatePetsUI();
+					additionalPets.forEach(createAdditionalPet);
+			updatePetsUI();
 				}
 
 				plusButton.addEventListener('click', function () {
@@ -1064,12 +1109,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						return item.id !== pet.id;
 					});
 					petRow.remove();
-					updatePetsUI();
+					additionalPets.forEach(createAdditionalPet);
+			updatePetsUI();
 				});
 
 				updateAdditionalPetText();
 			}
 
+			additionalPets.forEach(createAdditionalPet);
 			updatePetsUI();
 		})();
 	</script>

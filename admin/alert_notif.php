@@ -12,6 +12,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once __DIR__ . '/admin_helpers.php';
 require_once __DIR__ . '/../database/db.php';
+admin_require_login();
 
 if (!function_exists('h')) {
     function h($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
@@ -24,6 +25,9 @@ $self = basename($_SERVER['PHP_SELF']);
 if (isset($_GET['reset'])) {
     unset($_SESSION['read_alerts']);
     unset($_SESSION['resolved_alerts']);
+    try {
+        db_get_connection()->exec("DELETE FROM alert_states");
+    } catch (Throwable $e) {}
     $_SESSION['flash'] = 'Operational alerts restored from live site data.';
     header("Location: $self");
     exit;
@@ -34,12 +38,16 @@ if (isset($_GET['reset'])) {
 // ------------------------------------------------------------------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+    $adminActor = function_exists('get_current_admin_name') ? get_current_admin_name() : 'Admin Staff';
     $msg = '';
 
     if ($action === 'mark_all_read') {
         $liveAlerts = db_get_operational_alerts();
         foreach ($liveAlerts as $alt) {
             $_SESSION['read_alerts'][$alt['id']] = true;
+            if (function_exists('db_set_alert_state')) {
+                db_set_alert_state((string)$alt['id'], 'read', $adminActor);
+            }
         }
         $msg = 'All operational alerts have been marked as read.';
     } elseif ($action === 'batch_acknowledge') {
@@ -47,6 +55,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($liveAlerts as $alt) {
             if (($alt['severity'] ?? '') === 'critical' || ($alt['status'] ?? '') === 'unread') {
                 $_SESSION['read_alerts'][$alt['id']] = true;
+                if (function_exists('db_set_alert_state')) {
+                    db_set_alert_state((string)$alt['id'], 'read', $adminActor);
+                }
             }
         }
         $msg = 'Batch acknowledgement executed for active queue items.';
@@ -54,11 +65,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $rid = trim((string)($_POST['alert_id'] ?? ''));
         if ($rid !== '') {
             $_SESSION['resolved_alerts'][$rid] = true;
+            if (function_exists('db_set_alert_state')) {
+                db_set_alert_state($rid, 'resolved', $adminActor, 'Resolved in Inbox');
+            }
             $msg = "Alert {$rid} successfully resolved and archived.";
         }
+    } elseif ($action === 'snooze_alert') {
+        $rid = trim((string)($_POST['alert_id'] ?? ''));
+        if ($rid !== '') {
+            $_SESSION['read_alerts'][$rid] = true;
+            if (function_exists('db_set_alert_state')) {
+                db_set_alert_state($rid, 'snoozed', $adminActor, 'Snoozed for 4 hours (PHT)');
+            }
+            $msg = "Alert {$rid} snoozed for 4 hours.";
+        }
+    } elseif ($action === 'reassign_alert') {
+        $rid = trim((string)($_POST['alert_id'] ?? ''));
+        if ($rid !== '') {
+            $_SESSION['read_alerts'][$rid] = true;
+            if (function_exists('db_set_alert_state')) {
+                db_set_alert_state($rid, 'assigned', 'Shelter Operations Manager', 'Escalated by ' . $adminActor);
+            }
+            $msg = "Alert {$rid} reassigned to Shelter Operations Manager (Quezon City HQ).";
+        }
     } elseif ($action === 'logout') {
-        session_destroy();
-        header("Location: $self");
+        header("Location: LOG_IN_ADMIN.php?logout=1");
         exit;
     }
 
@@ -221,10 +252,11 @@ $dot = [
 
         <div class="flex items-center space-x-3">
           <select class="text-xs rounded-lg border border-[#EAE5E3] bg-white px-3 py-2 text-neutral-700 font-medium focus:outline-none focus:border-[#E05A4F]">
-            <option>Austin Central Shelter</option>
-            <option>Bulacan Rescue Haven</option>
-            <option>North Austin Foster Hub</option>
-            <option>South Congress Depot</option>
+            <option>All Philippine Shelters</option>
+            <option>Quezon City Central Shelter</option>
+            <option>Makati Companion Animal Hub</option>
+            <option>Cebu City Rescue Sanctuary</option>
+            <option>Davao Paws Care Annex</option>
           </select>
           <a href="?reset=1" class="px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-[#EAE5E3] text-neutral-500 hover:bg-neutral-50 transition" title="Restore live alerts">Reset Live Queue</a>
           <form method="POST" action="">
@@ -399,14 +431,22 @@ $dot = [
                     <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
                     <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition">Mark Resolved</button>
                   </form>
-                  <button type="button" onclick="alert('Alert snooze set for 4 hours.')" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Snooze reminder">Snooze (4h)</button>
-                  <button type="button" onclick="alert('Shelter manager notified.')" class="flex-1 py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Notify supervisor">Reassign</button>
+                  <form method="POST" action="" class="flex-1">
+                    <input type="hidden" name="action" value="snooze_alert">
+                    <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
+                    <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Snooze reminder">Snooze (4h)</button>
+                  </form>
+                  <form method="POST" action="" class="flex-1">
+                    <input type="hidden" name="action" value="reassign_alert">
+                    <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
+                    <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Notify supervisor">Reassign</button>
+                  </form>
                 </div>
               </div>
 
               <div class="mt-4 p-2.5 rounded-lg bg-amber-50/70 border border-amber-200/60 text-[11px] text-amber-800 flex items-center justify-between">
                 <span>Shelter Supervisor Dispatch:</span>
-                <a href="tel:+15129780500" class="font-bold underline hover:text-amber-900">+1 (512) 978-0500</a>
+                <a href="tel:+639175550199" class="font-bold underline hover:text-amber-900">+63 917 555 0199</a>
               </div>
             </div>
           <?php else: ?>
