@@ -9,6 +9,7 @@ if (!defined('ADOPTLY_PET_DATA_ONLY')) {
 require_once __DIR__ . '/admin_helpers.php';
 require_once __DIR__ . '/../php/Browse_page.php';
 admin_require_login();
+admin_require_permission('medical_records', 'Pet Listings Directory');
 
 // Handle quick publish action for draft/foster pet listings
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['quick_publish_pet'])) {

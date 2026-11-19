@@ -30,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $staff = ($adminInput !== '' && $adminPassword !== '') ? db_authenticate_staff($adminInput, $adminPassword) : null;
     if ($staff) {
         $_SESSION['admin_logged_in'] = true;
+        $_SESSION['admin_last_activity'] = time();
         $_SESSION['admin_raw_login'] = $staff['email'];
         $profile = get_logged_in_admin_profile();
         $_SESSION['admin_username'] = $profile['name'];
@@ -335,6 +336,15 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
       toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
     }, 4500);
   }
+  document.addEventListener('DOMContentLoaded', function() {
+    <?php if (($_GET['error'] ?? '') === 'session_expired'): ?>
+      showAuditModal('Your admin session expired due to inactivity. Please log in again.');
+    <?php elseif (($_GET['error'] ?? '') === 'unverified'): ?>
+      showAuditModal('Please sign in with an active verified staff account.');
+    <?php elseif (!empty($_GET['logged_out'])): ?>
+      showAuditModal('Signed out cleanly from Adoptly Admin Console.');
+    <?php endif; ?>
+  });
 </script></main><footer class="w-full bg-white/80 backdrop-blur-md border-t border-[#F2ECE7] py-space-md"><div class="w-full px-6 md:px-10 flex flex-col sm:flex-row items-center justify-between gap-space-sm"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-[#8A7976] tracking-wider">© Adoptly Animal Shelter System</span></div><div class="flex items-center gap-space-lg text-secondary"></div></div></footer>
 
 

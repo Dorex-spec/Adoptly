@@ -3,6 +3,7 @@ if (!headers_sent()) { header('Content-Type: text/html; charset=UTF-8'); }
 require_once __DIR__ . '/admin_helpers.php';
 require_once __DIR__ . '/../database/db.php';
 admin_require_login();
+admin_require_permission('final_contract', 'Ready for Adoption & Custody Handover');
 
 $flashMessage = null;
 if (isset($_GET['approved_ready'])) {

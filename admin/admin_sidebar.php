@@ -61,11 +61,18 @@ $adminNavigation = [
     </a>
 
     <nav class="space-y-6 px-3 py-4 text-[13px]" aria-label="Admin navigation">
-      <?php foreach ($adminNavigation as $section => $items): ?>
+      <?php foreach ($adminNavigation as $section => $items):
+        $visibleItems = array_values(array_filter($items, static function ($it): bool {
+          return !function_exists('admin_can_access_page') || admin_can_access_page($it[0]);
+        }));
+        if (empty($visibleItems)) {
+          continue;
+        }
+      ?>
         <div>
           <div class="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400"><?= htmlspecialchars($section, ENT_QUOTES, 'UTF-8') ?></div>
           <div class="space-y-0.5">
-            <?php foreach ($items as [$href, $label, $icon, $badge]):
+            <?php foreach ($visibleItems as [$href, $label, $icon, $badge]):
               if ($href === 'ADOPTION_METRICS_V1_.php?tab=export') {
                 $active = ($currentAdminPage === 'ADOPTION_METRICS_V1_.php' && $currentAdminTab === 'export');
               } elseif ($href === 'ADOPTION_METRICS_V1_.php') {

@@ -3,6 +3,7 @@ if (!headers_sent()) { header('Content-Type: text/html; charset=UTF-8'); }
 require_once __DIR__ . '/admin_helpers.php';
 require_once __DIR__ . '/../database/db.php';
 admin_require_login();
+admin_require_permission('final_contract', 'Adoption Contracts & Legal Sign-off');
 
 // Handle admin tablet sign-off, Ready-for-Adoption promotion & contract revocation POST
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action'])) {

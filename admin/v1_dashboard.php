@@ -139,7 +139,8 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 </div>
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- Admin User Profile -->
-<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 cursor-pointer group" title="Staff Role & Permissions">
+<?php $dashProfileTarget = admin_has_permission('staff_management', $dashAdminProfile) ? "STAFF_ACCESS_AND_ROLE_PERMISION_.php" : "v1_dashboard.php#my-access"; ?>
+<div onclick="window.location.href='<?= $dashProfileTarget ?>'" class="flex items-center gap-3 cursor-pointer group" title="<?= admin_has_permission('staff_management', $dashAdminProfile) ? 'Staff Role & Permissions' : 'Active Staff Profile' ?>">
 <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
 <span class="material-symbols-outlined text-[20px]">person</span>
 </div>
@@ -153,15 +154,34 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 </header>
 <!-- Main Operational Body -->
 <main class="flex-1 p-8 space-y-6">
+<?php if (!empty($_GET['denied'])): ?>
+<div class="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between shadow-xs">
+  <div class="flex items-center gap-2.5">
+    <span class="material-symbols-outlined text-red-600 text-[20px]">gpp_bad</span>
+    <div>
+      <span class="font-bold">Access Denied:</span>
+      Your assigned role (<strong><?= htmlspecialchars($dashAdminProfile['role'] ?? 'Staff') ?></strong>) does not have permission to open <strong><?= htmlspecialchars((string)($_GET['module'] ?? 'that module')) ?></strong>
+      <?php if (!empty($_GET['req'])): ?>
+        <span class="font-mono text-[11px] text-red-700">(Required flag: <?= htmlspecialchars((string)$_GET['req']) ?>)</span>
+      <?php endif; ?>.
+      Contact a Tier 1 Shelter Administrator to grant access in Staff Access &amp; Role Permissions.
+    </div>
+  </div>
+  <a href="v1_dashboard.php" class="text-red-700 hover:underline font-bold ml-4 shrink-0">Dismiss</a>
+</div>
+<?php endif; ?>
 <!-- Welcome Header & Action Bar -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 <div>
-<div class="flex items-center gap-3">
+<div class="flex items-center gap-3 flex-wrap">
 <h1 class="text-2xl font-bold tracking-tight text-slate-900">Welcome back, <?= htmlspecialchars($dashAdminProfile['name']) ?></h1>
 <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200/60 font-mono text-slate-700 text-[11px]">
 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               LIVE PORTAL
             </span>
+<span id="my-access" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-brand-50 border border-brand-200 text-brand text-[11px] font-semibold">
+  <?= htmlspecialchars($dashAdminProfile['tier'] ?? 'Staff Policy') ?> • <?= htmlspecialchars($dashAdminProfile['role'] ?? '') ?>
+</span>
 </div>
 <p class="text-xs text-slate-500 mt-1">
             Here is what requires your attention across Philippine shelters and adopter queues today. • <span class="text-slate-600 font-medium"><?= $dashPendingCount ?> active queues • <?= $dashPetsTotal ?> live pets</span>
@@ -178,10 +198,12 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 <span class="material-symbols-outlined text-slate-500 text-[18px]">refresh</span>
 <span>Refresh</span>
 </button>
+<?php if (admin_has_permission('medical_records', $dashAdminProfile)): ?>
 <button class="px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:bg-brand-600 transition-all flex items-center gap-1.5 shadow-sm" type="button" onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=new'">
 <span class="material-symbols-outlined text-white text-[18px]">add</span>
 <span>+ Add New Pet</span>
 </button>
+<?php endif; ?>
 </div>
 </div>
 <!-- Main Content 2-Column Grid -->

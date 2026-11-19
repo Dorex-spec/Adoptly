@@ -248,6 +248,23 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             `note` TEXT,
             `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+        // Staff security & RBAC audit trail table (MySQL)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `staff_audit_logs` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `staff_id` INT DEFAULT 0,
+            `staff_email` VARCHAR(150) DEFAULT '',
+            `staff_name` VARCHAR(150) DEFAULT '',
+            `action_type` VARCHAR(80) NOT NULL,
+            `target_ref` VARCHAR(120) DEFAULT '',
+            `summary` TEXT NOT NULL,
+            `actor_name` VARCHAR(150) DEFAULT '',
+            `actor_email` VARCHAR(150) DEFAULT '',
+            `ip_address` VARCHAR(64) DEFAULT '',
+            `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX `idx_staff_audit_email` (`staff_email`),
+            INDEX `idx_staff_audit_created` (`created_at`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     } else {
         // Users table (SQLite)
         $pdo->exec("CREATE TABLE IF NOT EXISTS users (
@@ -380,6 +397,21 @@ function db_initialize_tables(PDO $pdo, string $driver): void
             assigned_to VARCHAR(120) DEFAULT '',
             note TEXT,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );");
+
+        // Staff security & RBAC audit trail table (SQLite)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS staff_audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            staff_id INTEGER DEFAULT 0,
+            staff_email VARCHAR(150) DEFAULT '',
+            staff_name VARCHAR(150) DEFAULT '',
+            action_type VARCHAR(80) NOT NULL,
+            target_ref VARCHAR(120) DEFAULT '',
+            summary TEXT NOT NULL,
+            actor_name VARCHAR(150) DEFAULT '',
+            actor_email VARCHAR(150) DEFAULT '',
+            ip_address VARCHAR(64) DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );");
     }
 
@@ -2008,7 +2040,7 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
         $rawPhotos = $formData[$docType];
     }
 
-    // 2. Also check alternate keys (valid_id for gov_id, lease/income for home_proof)
+    // 2. Also check alternate keys (valid_id for gov_id, lease/deed/residency/income for home_proof)
     if ($docType === 'gov_id') {
         if (empty($rawPhotos) && !empty($formData['uploaded_files']['valid_id'])) {
             $rawPhotos = $formData['uploaded_files']['valid_id'];
@@ -2016,14 +2048,24 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
             $rawPhotos = $formData['valid_id'];
         }
     } elseif ($docType === 'home_proof') {
-        if (empty($rawPhotos) && !empty($formData['uploaded_files']['income_proof'])) {
-            $rawPhotos = $formData['uploaded_files']['income_proof'];
+        $homeProofAltKeys = ['proof_of_residency', 'deed', 'lease', 'landlord_letter', 'residence_proof', 'home_ownership', 'income_proof'];
+        foreach ($homeProofAltKeys as $altKey) {
+            if (!empty($formData['uploaded_files'][$altKey])) {
+                $rawPhotos = $formData['uploaded_files'][$altKey];
+                break;
+            }
+            if (!empty($formData[$altKey])) {
+                $rawPhotos = $formData[$altKey];
+                break;
+            }
         }
     }
 
-    // 3. Fallback: check session or adoption-documents folder for user
+    // 3. Fallback: check session or adoption-documents folder for matching applicant
+    $lookupEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
     if (empty($rawPhotos)) {
-        if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['adoption_documents'])) {
+        $sessEmail = (session_status() === PHP_SESSION_ACTIVE) ? strtolower(trim((string)($_SESSION['loggedInUser'] ?? ''))) : '';
+        if ($sessEmail !== '' && ($lookupEmail === '' || $sessEmail === $lookupEmail) && !empty($_SESSION['adoption_documents'])) {
             $sessDocs = $_SESSION['adoption_documents'];
             if ($docType === 'home_photos' && !empty($sessDocs['home_photos'])) {
                 $rawPhotos = $sessDocs['home_photos'];
@@ -2040,44 +2082,60 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
     }
 
     // 4. Fallback: Check applicant's persisted profile_json['adoption_documents'] and user upload directory
-    if (empty($rawPhotos)) {
-        $lookupEmail = strtolower(trim((string)($app['user_email'] ?? ($app['email'] ?? ''))));
-        if ($lookupEmail !== '') {
-            $ownerProfile = db_get_user_profile_data($lookupEmail);
-            $profDocs = $ownerProfile['adoption_documents'] ?? [];
-            if (is_array($profDocs)) {
-                if ($docType === 'home_photos' && !empty($profDocs['home_photos'])) {
-                    $rawPhotos = $profDocs['home_photos'];
-                } elseif ($docType === 'gov_id' && !empty($profDocs['government_id'])) {
-                    $rawPhotos = [$profDocs['government_id']];
-                } elseif ($docType === 'home_proof' && !empty($profDocs['home_proof'])) {
-                    $rawPhotos = [$profDocs['home_proof']];
-                } elseif ($docType === 'home_proof' && !empty($profDocs['income_proof'])) {
-                    $rawPhotos = [$profDocs['income_proof']];
-                } elseif ($docType === 'vet_ref' && !empty($profDocs['vet_ref'])) {
-                    $rawPhotos = [$profDocs['vet_ref']];
-                }
+    if (empty($rawPhotos) && $lookupEmail !== '') {
+        $ownerProfile = db_get_user_profile_data($lookupEmail);
+        $profDocs = $ownerProfile['adoption_documents'] ?? [];
+        if (is_array($profDocs)) {
+            if ($docType === 'home_photos' && !empty($profDocs['home_photos'])) {
+                $rawPhotos = $profDocs['home_photos'];
+            } elseif ($docType === 'gov_id' && !empty($profDocs['government_id'])) {
+                $rawPhotos = [$profDocs['government_id']];
+            } elseif ($docType === 'home_proof' && !empty($profDocs['home_proof'])) {
+                $rawPhotos = [$profDocs['home_proof']];
+            } elseif ($docType === 'home_proof' && !empty($profDocs['income_proof'])) {
+                $rawPhotos = [$profDocs['income_proof']];
+            } elseif ($docType === 'vet_ref' && !empty($profDocs['vet_ref'])) {
+                $rawPhotos = [$profDocs['vet_ref']];
             }
+        }
 
-            if (empty($rawPhotos)) {
-                $userHash = hash('sha256', $lookupEmail . '|adoptly_docs_v1');
+        if (empty($rawPhotos)) {
+            $candidateHashes = [
+                hash('sha256', $lookupEmail . '|adoptly_docs_v1'),
+                hash('sha256', $lookupEmail),
+            ];
+            $docPrefixPatterns = [
+                'gov_id' => '/^(gov_id|government_id|valid_id)[_-]/i',
+                'home_proof' => '/^(home_proof|income_proof|proof_of_residency|residency|deed|lease|landlord|residence)[_-]/i',
+                'home_photos' => '/^(home_photos|living_space|yard)[_-]/i',
+                'vet_ref' => '/^(vet_ref|vet)[_-]/i',
+            ];
+            $prefixRegex = $docPrefixPatterns[$docType] ?? null;
+
+            foreach ($candidateHashes as $userHash) {
                 $targetFolder = dirname(__DIR__) . '/uploads/adoption-documents/' . $userHash;
-                if (is_dir($targetFolder)) {
-                    $foundFiles = glob($targetFolder . '/*.{jpg,jpeg,png,webp,pdf}', GLOB_BRACE);
-                    if ($foundFiles) {
-                        $count = 1;
-                        foreach ($foundFiles as $fPath) {
-                            $fName = basename($fPath);
-                            $rawPhotos[] = [
-                                'name' => $fName,
-                                'url' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
-                                'path' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
-                                'size' => filesize($fPath),
-                                'uploaded_at' => date('Y-m-d H:i:s', filemtime($fPath))
-                            ];
-                            $count++;
+                if (!is_dir($targetFolder)) {
+                    continue;
+                }
+                $foundFiles = glob($targetFolder . '/*.{jpg,jpeg,png,webp,pdf}', GLOB_BRACE);
+                if ($foundFiles) {
+                    usort($foundFiles, static fn($a, $b) => @filemtime($b) <=> @filemtime($a));
+                    foreach ($foundFiles as $fPath) {
+                        $fName = basename($fPath);
+                        if ($prefixRegex !== null && !preg_match($prefixRegex, $fName)) {
+                            continue;
                         }
+                        $rawPhotos[] = [
+                            'name' => $fName,
+                            'url' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
+                            'path' => 'uploads/adoption-documents/' . $userHash . '/' . $fName,
+                            'size' => @filesize($fPath) ?: 0,
+                            'uploaded_at' => date('Y-m-d H:i:s', @filemtime($fPath) ?: time()),
+                        ];
                     }
+                }
+                if (!empty($rawPhotos)) {
+                    break;
                 }
             }
         }
@@ -2112,6 +2170,7 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
         }
 
         $cleanUrl = ltrim(str_replace('\\', '/', $rawUrl), '/');
+        $cleanRel = preg_replace('/^(?:\.\.\/)+/', '', $cleanUrl);
         $webUrl = (str_starts_with($cleanUrl, '../') || str_starts_with($cleanUrl, 'http'))
             ? $cleanUrl
             : '../' . $cleanUrl;
@@ -2120,10 +2179,13 @@ function db_get_application_uploaded_photos(array|int|string $appOrId, string $d
         if (!empty($item['size']) && is_numeric($item['size'])) {
             $szText = round($item['size'] / 1024, 1) . ' KB';
         }
+        $extLower = strtolower(pathinfo($cleanRel, PATHINFO_EXTENSION));
 
         $normalized[] = [
             'name' => $item['name'] ?? basename($cleanUrl),
             'url' => $webUrl,
+            'path' => $cleanRel,
+            'is_pdf' => ($extLower === 'pdf'),
             'size' => $szText,
             'uploaded_at' => $item['uploaded_at'] ?? 'Uploaded with application'
         ];
@@ -3175,6 +3237,18 @@ function db_authenticate_staff(string $identifier, string $password): ?array
     }
     $pdo = db_get_connection();
     $pdo->prepare("UPDATE staff_accounts SET last_login = CURRENT_TIMESTAMP WHERE id = :id")->execute([':id' => $staff['id']]);
+    if (function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'staff_id' => (int)($staff['id'] ?? 0),
+            'staff_email' => (string)($staff['email'] ?? ''),
+            'staff_name' => (string)($staff['full_name'] ?? ''),
+            'action_type' => 'login',
+            'target_ref' => '#AUTH-LOGIN',
+            'summary' => 'Authenticated admin session on Adoptly PH Console',
+            'actor_name' => (string)($staff['full_name'] ?? ''),
+            'actor_email' => (string)($staff['email'] ?? ''),
+        ]);
+    }
     return $staff;
 }
 
@@ -3448,25 +3522,52 @@ function db_get_application_rejection_data(array $app): array
 function db_save_staff_account(array $data): int|bool
 {
     $pdo = db_get_connection();
+    $staffDbId = (int)($data['staff_db_id'] ?? $data['id'] ?? 0);
     $email = strtolower(trim((string)($data['email'] ?? '')));
     $fullName = trim((string)($data['full_name'] ?? ''));
     $username = strtolower(trim((string)($data['username'] ?? '')));
     if ($username === '' && $email !== '') {
         $username = preg_replace('/[^a-z0-9._-]/', '', explode('@', $email)[0]);
     }
-    if ($email === '' || $fullName === '' || $username === '') {
+    if ($email === '' || $fullName === '' || $username === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return false;
     }
 
-    $roleLevel = trim((string)($data['role_level'] ?? 'Adoption Counselor'));
+    $roleLevel = trim((string)($data['role_level'] ?? 'Adoption Screener'));
     $shelterHub = trim((string)($data['shelter_hub'] ?? 'Quezon City Shelter Hub'));
     $phone = trim((string)($data['phone'] ?? '+63 917 000 0000'));
     $status = trim((string)($data['status'] ?? 'active'));
     $perms = isset($data['permissions_json']) ? (is_array($data['permissions_json']) ? json_encode($data['permissions_json']) : (string)$data['permissions_json']) : '{}';
     $rawPassword = (string)($data['password'] ?? '');
 
-    $existing = db_get_staff_by_identifier($email) ?: db_get_staff_by_identifier($username);
+    $existing = null;
+    if ($staffDbId > 0) {
+        $byIdStmt = $pdo->prepare("SELECT * FROM staff_accounts WHERE id = :id LIMIT 1");
+        $byIdStmt->execute([':id' => $staffDbId]);
+        $existing = $byIdStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($existing) {
+            // Prevent updating email/username into another account's identity.
+            $collisionEmail = db_get_staff_by_identifier($email);
+            if ($collisionEmail && (int)$collisionEmail['id'] !== (int)$existing['id']) {
+                return false;
+            }
+            $collisionUser = db_get_staff_by_identifier($username);
+            if ($collisionUser && (int)$collisionUser['id'] !== (int)$existing['id']) {
+                $username = (string)$existing['username'];
+            }
+        }
+    }
+    if (!$existing) {
+        $existing = db_get_staff_by_identifier($email) ?: db_get_staff_by_identifier($username);
+    }
+
     if ($existing) {
+        if (db_is_protected_super_admin_row($existing)) {
+            $status = 'active';
+            if (!str_contains(strtolower($roleLevel), 'super')) {
+                $roleLevel = (string)($existing['role_level'] ?? 'Super Admin');
+            }
+        }
         $fields = "username = :u, full_name = :fn, email = :em, phone = :ph, role_level = :rl, shelter_hub = :hub, status = :st, permissions_json = :perm, updated_at = CURRENT_TIMESTAMP";
         $params = [
             ':u' => $username,
@@ -3504,13 +3605,123 @@ function db_save_staff_account(array $data): int|bool
 }
 
 /**
- * Update a staff account active/suspended status.
+ * Determine whether a staff_accounts record represents a protected Super Admin account.
+ */
+function db_is_protected_super_admin_row(array $row): bool
+{
+    $roleLower = strtolower(trim((string)($row['role_level'] ?? $row['role'] ?? '')));
+    $userLower = strtolower(trim((string)($row['username'] ?? '')));
+    $emailLower = strtolower(trim((string)($row['email'] ?? '')));
+    if (str_contains($roleLower, 'super')) {
+        return true;
+    }
+    if ($userLower === 'spmatienzo') {
+        return true;
+    }
+    return in_array($emailLower, ['spmatienzo@adoptly.ph', 'spmatienzo0210qc@student.fatima.edu.ph'], true);
+}
+
+/**
+ * Update a staff account active/suspended status (never suspends Super Admin).
  */
 function db_update_staff_status(int $id, string $status): bool
 {
     $pdo = db_get_connection();
     $allowed = in_array($status, ['active', 'suspended'], true) ? $status : 'active';
+    if ($allowed === 'suspended' && $id > 0) {
+        $chk = $pdo->prepare("SELECT id, username, email, role_level FROM staff_accounts WHERE id = :id LIMIT 1");
+        $chk->execute([':id' => $id]);
+        $row = $chk->fetch(PDO::FETCH_ASSOC);
+        if ($row && db_is_protected_super_admin_row($row)) {
+            return false;
+        }
+    }
     return $pdo->prepare("UPDATE staff_accounts SET status = :st, updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute([':st' => $allowed, ':id' => $id]);
+}
+
+/**
+ * Delete a staff account permanently by database ID (never deletes Super Admin).
+ */
+function db_delete_staff_account(int $id): bool
+{
+    if ($id <= 0) {
+        return false;
+    }
+    $pdo = db_get_connection();
+    $chk = $pdo->prepare("SELECT id, username, email, role_level FROM staff_accounts WHERE id = :id LIMIT 1");
+    $chk->execute([':id' => $id]);
+    $row = $chk->fetch(PDO::FETCH_ASSOC);
+    if ($row && db_is_protected_super_admin_row($row)) {
+        return false;
+    }
+    return $pdo->prepare("DELETE FROM staff_accounts WHERE id = :id")->execute([':id' => $id]);
+}
+
+/**
+ * Append a structured event to staff_audit_logs.
+ */
+function db_log_staff_audit(array $entry): void
+{
+    try {
+        $pdo = db_get_connection();
+        $stmt = $pdo->prepare("INSERT INTO staff_audit_logs (staff_id, staff_email, staff_name, action_type, target_ref, summary, actor_name, actor_email, ip_address) VALUES (:sid, :sem, :snm, :act, :ref, :sum, :anm, :aem, :ip)");
+        $stmt->execute([
+            ':sid' => (int)($entry['staff_id'] ?? 0),
+            ':sem' => strtolower(trim((string)($entry['staff_email'] ?? ''))),
+            ':snm' => trim((string)($entry['staff_name'] ?? '')),
+            ':act' => trim((string)($entry['action_type'] ?? 'system_event')),
+            ':ref' => trim((string)($entry['target_ref'] ?? '')),
+            ':sum' => trim((string)($entry['summary'] ?? 'Staff action executed')),
+            ':anm' => trim((string)($entry['actor_name'] ?? '')),
+            ':aem' => strtolower(trim((string)($entry['actor_email'] ?? ''))),
+            ':ip' => trim((string)($entry['ip_address'] ?? ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'))),
+        ]);
+    } catch (Throwable $e) {
+        // Audit logging should never block primary shelter workflows.
+    }
+}
+
+/**
+ * Retrieve staff security & action audit log rows, optionally scoped to one staff member.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function db_get_staff_audit_logs(?string $staffEmail = null, ?string $staffName = null, int $limit = 30, ?string $actionType = null): array
+{
+    try {
+        $pdo = db_get_connection();
+        $clauses = [];
+        $params = [];
+        $emailClean = strtolower(trim((string)($staffEmail ?? '')));
+        $nameClean = trim((string)($staffName ?? ''));
+
+        if ($emailClean !== '' && $nameClean !== '') {
+            $clauses[] = "(LOWER(staff_email) = :em OR LOWER(actor_email) = :em OR LOWER(staff_name) = LOWER(:nm) OR LOWER(actor_name) = LOWER(:nm))";
+            $params[':em'] = $emailClean;
+            $params[':nm'] = $nameClean;
+        } elseif ($emailClean !== '') {
+            $clauses[] = "(LOWER(staff_email) = :em OR LOWER(actor_email) = :em)";
+            $params[':em'] = $emailClean;
+        } elseif ($nameClean !== '') {
+            $clauses[] = "(LOWER(staff_name) = LOWER(:nm) OR LOWER(actor_name) = LOWER(:nm))";
+            $params[':nm'] = $nameClean;
+        }
+
+        $actionClean = trim((string)($actionType ?? ''));
+        if ($actionClean !== '' && $actionClean !== 'all') {
+            $clauses[] = "action_type = :act";
+            $params[':act'] = $actionClean;
+        }
+
+        $where = !empty($clauses) ? ('WHERE ' . implode(' AND ', $clauses)) : '';
+        $safeLimit = max(1, min(200, $limit));
+        $sql = "SELECT * FROM staff_audit_logs {$where} ORDER BY id DESC LIMIT {$safeLimit}";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return [];
+    }
 }
 
 /**

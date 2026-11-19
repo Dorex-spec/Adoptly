@@ -2,6 +2,7 @@
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission('medical_records', 'Intake & Health Management');
 
 $intakeAdmin = get_logged_in_admin_profile();
 $intakeMsg = '';

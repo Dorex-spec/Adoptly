@@ -3,12 +3,24 @@ header('Content-Type: text/html; charset=UTF-8');
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
 
+$metricsTab = strtolower(trim((string)($_GET['tab'] ?? 'metrics')));
+if ($metricsTab === 'audit' || $metricsTab === 'export' || isset($_GET['export'])) {
+    admin_require_permission('audit_export', 'Security Audit Log & Exports');
+} else {
+    admin_require_permission(['audit_export', 'pipeline_approval'], 'Adoption Metrics & Analytics');
+}
+
 $pdoMetrics = db_get_connection();
 $filterHub = trim((string)($_GET['hub'] ?? 'all'));
 $filterSpecies = trim((string)($_GET['species'] ?? 'all'));
+$auditStaffFilter = trim((string)($_GET['staff'] ?? ''));
+$auditActionFilter = trim((string)($_GET['action_type'] ?? 'all'));
 
 $allPetsMetrics = $pdoMetrics->query("SELECT * FROM pet_listings ORDER BY id DESC")->fetchAll();
 $allAppsMetrics = $pdoMetrics->query("SELECT * FROM adoption_applications ORDER BY id DESC")->fetchAll();
+$auditLogRows = ($metricsTab === 'audit' && function_exists('db_get_staff_audit_logs'))
+    ? db_get_staff_audit_logs($auditStaffFilter !== '' ? $auditStaffFilter : null, $auditStaffFilter !== '' ? $auditStaffFilter : null, 80, $auditActionFilter)
+    : [];
 
 $filteredPets = array_values(array_filter($allPetsMetrics, static function (array $p) use ($filterHub, $filterSpecies): bool {
     if ($filterSpecies !== 'all' && stripos((string)($p['species'] ?? ''), $filterSpecies) === false) {
@@ -30,7 +42,40 @@ $filteredApps = array_values(array_filter($allAppsMetrics, static function (arra
 }));
 
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    if (function_exists('db_log_staff_audit')) {
+        $actAdmin = get_logged_in_admin_profile();
+        db_log_staff_audit([
+            'staff_id' => (int)($actAdmin['db_id'] ?? 0),
+            'staff_email' => $actAdmin['email'],
+            'staff_name' => $actAdmin['name'],
+            'action_type' => 'csv_exported',
+            'target_ref' => $metricsTab === 'audit' ? '#AUDIT-CSV' : '#METRICS-CSV',
+            'summary' => $metricsTab === 'audit' ? 'Exported Security Audit Log CSV' : 'Exported Adoption Metrics & Analytics CSV',
+            'actor_name' => $actAdmin['name'],
+            'actor_email' => $actAdmin['email'],
+        ]);
+    }
     header('Content-Type: text/csv; charset=UTF-8');
+    if ($metricsTab === 'audit') {
+        header('Content-Disposition: attachment; filename="Adoptly_PH_Security_Audit_' . date('Y-m-d') . '.csv"');
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['Log ID', 'Timestamp', 'Action Type', 'Staff Name', 'Staff Email', 'Actor', 'Target Ref', 'Summary', 'IP Address']);
+        foreach ($auditLogRows as $al) {
+            fputcsv($out, [
+                $al['id'] ?? '',
+                $al['created_at'] ?? '',
+                $al['action_type'] ?? '',
+                $al['staff_name'] ?? '',
+                $al['staff_email'] ?? '',
+                $al['actor_name'] ?? '',
+                $al['target_ref'] ?? '',
+                $al['summary'] ?? '',
+                $al['ip_address'] ?? '',
+            ]);
+        }
+        fclose($out);
+        exit;
+    }
     header('Content-Disposition: attachment; filename="Adoptly_PH_Analytics_' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fputcsv($out, ['Reference ID', 'Applicant Name', 'Email', 'Pet Name', 'Pet Type', 'Location', 'Shelter', 'Stage', 'Status Label', 'Created At']);
@@ -189,6 +234,84 @@ $activeHubLabel = $filterHub === 'all' ? 'All Hubs (Quezon City HQ)' : $filterHu
 <!-- Main Workspace Container -->
 <main class="w-full flex-1 p-8">
 <div class="w-full max-w-[1600px] mx-auto space-y-6">
+<!-- Sub-Navigation Tabs (Metrics vs Security Audit Log) -->
+<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E5E5] pb-3">
+  <div class="flex items-center gap-2">
+    <a href="ADOPTION_METRICS_V1_.php" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors <?= $metricsTab !== 'audit' ? 'bg-[#E05A4F] text-white shadow-xs' : 'bg-white border border-[#E5E5E5] text-[#555555] hover:text-[#1F1F1F]' ?>">Operational Metrics</a>
+    <?php if (admin_has_permission('audit_export')): ?>
+    <a href="ADOPTION_METRICS_V1_.php?tab=audit" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 <?= $metricsTab === 'audit' ? 'bg-[#E05A4F] text-white shadow-xs' : 'bg-white border border-[#E5E5E5] text-[#555555] hover:text-[#1F1F1F]' ?>">
+      <span class="material-symbols-outlined text-[16px]">security</span>
+      <span>Security &amp; RBAC Audit Log</span>
+    </a>
+    <?php endif; ?>
+  </div>
+  <?php if (admin_has_permission('staff_management')): ?>
+  <a href="STAFF_ACCESS_AND_ROLE_PERMISION_.php" class="text-xs font-semibold text-[#E05A4F] hover:underline flex items-center gap-1">
+    <span class="material-symbols-outlined text-[15px]">badge</span>
+    <span>Manage Staff Access &amp; Roles &rarr;</span>
+  </a>
+  <?php endif; ?>
+</div>
+
+<?php if ($metricsTab === 'audit'): ?>
+<div class="bg-white rounded-xl border border-[#E5E5E5] shadow-xs overflow-hidden">
+  <div class="p-5 border-b border-[#E5E5E5] flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#FAFAFA]">
+    <div>
+      <h1 class="text-xl font-bold text-[#1F1F1F]">Security &amp; RBAC Audit Trail</h1>
+      <p class="text-xs text-[#71717A] mt-0.5">Live security telemetry across staff logins, permission changes, credential resets, and blocked access attempts.</p>
+    </div>
+    <form method="GET" class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="tab" value="audit">
+      <input name="staff" value="<?= htmlspecialchars($auditStaffFilter) ?>" placeholder="Filter by staff email or name..." class="h-8 px-3 rounded-lg border border-[#E5E5E5] text-xs bg-white focus:border-[#E05A4F] outline-none">
+      <select name="action_type" onchange="this.form.submit()" class="h-8 px-2.5 rounded-lg border border-[#E5E5E5] text-xs bg-white">
+        <option value="all">All Event Types</option>
+        <?php foreach (['login' => 'Logins', 'permissions_updated' => 'Role & Permissions', 'security_updated' => 'Security Shield', 'password_reset' => 'Password Resets', 'status_changed' => 'Suspend / Reactivate', 'account_provisioned' => 'Account Provisioned', 'access_denied' => 'Access Denied Blocks', 'application_reviewed' => 'Pipeline Decisions', 'csv_exported' => 'CSV Exports'] as $ak => $al): ?>
+          <option value="<?= $ak ?>" <?= $auditActionFilter === $ak ? 'selected' : '' ?>><?= $al ?></option>
+        <?php endforeach; ?>
+      </select>
+      <button type="submit" class="h-8 px-3 rounded-lg bg-[#1F1F1F] text-white text-xs font-semibold">Filter</button>
+      <a href="?tab=audit&staff=<?= urlencode($auditStaffFilter) ?>&action_type=<?= urlencode($auditActionFilter) ?>&export=csv" class="h-8 px-3 rounded-lg bg-[#E05A4F] text-white text-xs font-semibold inline-flex items-center gap-1">
+        <span class="material-symbols-outlined text-[15px]">file_download</span>
+        <span>Export Audit CSV</span>
+      </a>
+    </form>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs border-collapse">
+      <thead>
+        <tr class="bg-[#F4F4F5] border-b border-[#E5E5E5] text-[11px] uppercase tracking-wider text-[#71717A]">
+          <th class="py-2.5 px-4 font-bold">Timestamp</th>
+          <th class="py-2.5 px-4 font-bold">Event Type</th>
+          <th class="py-2.5 px-4 font-bold">Target Staff / Ref</th>
+          <th class="py-2.5 px-4 font-bold">Summary</th>
+          <th class="py-2.5 px-4 font-bold">Performed By</th>
+          <th class="py-2.5 px-4 font-bold">IP Address</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-[#EBEBEB]">
+        <?php if (empty($auditLogRows)): ?>
+          <tr><td colspan="6" class="py-8 text-center text-[#71717A]">No audit events match the current filter yet.</td></tr>
+        <?php else: foreach ($auditLogRows as $al):
+          $at = (string)($al['action_type'] ?? 'event');
+          $badgeStyle = ($at === 'access_denied') ? 'bg-red-50 text-red-700 border-red-200' : (($at === 'login') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200');
+        ?>
+          <tr class="hover:bg-[#FAFAFA]">
+            <td class="py-2.5 px-4 font-mono text-[11px] text-[#555555]"><?= htmlspecialchars(!empty($al['created_at']) ? date('M d, Y g:i A', strtotime((string)$al['created_at'])) : 'Recent') ?></td>
+            <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase <?= $badgeStyle ?>"><?= htmlspecialchars(str_replace('_', ' ', $at)) ?></span></td>
+            <td class="py-2.5 px-4">
+              <div class="font-semibold text-[#1F1F1F]"><?= htmlspecialchars((string)($al['staff_name'] ?: 'System')) ?></div>
+              <div class="font-mono text-[10px] text-[#71717A]"><?= htmlspecialchars((string)($al['target_ref'] ?: $al['staff_email'] ?: '-')) ?></div>
+            </td>
+            <td class="py-2.5 px-4 text-[#1F1F1F]"><?= htmlspecialchars((string)($al['summary'] ?? '')) ?></td>
+            <td class="py-2.5 px-4 text-[#555555]"><?= htmlspecialchars((string)($al['actor_name'] ?: $al['actor_email'] ?: 'System')) ?></td>
+            <td class="py-2.5 px-4 font-mono text-[11px] text-[#71717A]"><?= htmlspecialchars((string)($al['ip_address'] ?? '127.0.0.1')) ?></td>
+          </tr>
+        <?php endforeach; endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<?php else: ?>
 <!-- Title & Filter Toolbar Header -->
 <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
 <div>
@@ -650,6 +773,8 @@ $activeHubLabel = $filterHub === 'all' ? 'All Hubs (Quezon City HQ)' : $filterHu
 </div>
 </div>
 </div>
+</div>
+<?php endif; ?>
 </div>
 </main>
 </div>

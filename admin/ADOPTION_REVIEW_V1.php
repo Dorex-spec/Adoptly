@@ -1,11 +1,241 @@
 <?php
-header('Content-Type: text/html; charset=UTF-8');
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/../database/db.php';
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission(['pipeline_approval', 'gov_id_audit'], 'Adoption Review Queue');
+
+if (!function_exists('admin_resolve_doc_preview_list')) {
+    /**
+     * Route .htaccess-protected adoption-documents URLs through the authenticated admin stream endpoint.
+     */
+    function admin_resolve_doc_preview_list(array $items, int|string $appIdOrRef, string $docType): array {
+        $resolved = [];
+        foreach (array_values($items) as $idx => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $relPath = (string)($item['path'] ?? $item['url'] ?? '');
+            if (str_contains($relPath, 'uploads/adoption-documents/')) {
+                $item['url'] = 'ADOPTION_REVIEW_V1.php?view_doc=1&app_id='
+                    . rawurlencode((string)$appIdOrRef)
+                    . '&doc=' . rawurlencode($docType)
+                    . '&idx=' . (int)$idx;
+            }
+            $resolved[] = $item;
+        }
+        return $resolved;
+    }
+}
+
+if (!function_exists('admin_stream_application_document')) {
+    /**
+     * Serve an authenticated inline preview of an applicant-uploaded document inside uploads/.
+     */
+    function admin_stream_application_document($appIdOrRef, string $docType, int $index = 0): void {
+        if (!in_array($docType, ['gov_id', 'home_proof', 'home_photos', 'vet_ref'], true)) {
+            http_response_code(400);
+            echo 'Invalid document category.';
+            exit;
+        }
+        $app = db_get_application($appIdOrRef);
+        if (!$app) {
+            http_response_code(404);
+            echo 'Application not found.';
+            exit;
+        }
+        $items = db_get_application_uploaded_photos($app, $docType);
+        if (!isset($items[$index])) {
+            http_response_code(404);
+            echo 'Document attachment not found.';
+            exit;
+        }
+        $rawPath = (string)($items[$index]['path'] ?? $items[$index]['url'] ?? '');
+        $cleanRel = ltrim(preg_replace('/^(?:\.\.\/)+/', '', str_replace('\\', '/', $rawPath)), '/');
+        $uploadsRoot = realpath(dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads');
+        $targetFs = realpath(dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $cleanRel));
+
+        if ($uploadsRoot === false || $targetFs === false || !str_starts_with($targetFs, $uploadsRoot . DIRECTORY_SEPARATOR) || !is_file($targetFs)) {
+            http_response_code(404);
+            echo 'Uploaded file not found on disk.';
+            exit;
+        }
+
+        $finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : false;
+        $mime = $finfo ? (string)finfo_file($finfo, $targetFs) : '';
+        if ($finfo) {
+            finfo_close($finfo);
+        }
+        $extMap = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'pdf' => 'application/pdf',
+        ];
+        if ($mime === '' || $mime === 'application/octet-stream') {
+            $ext = strtolower(pathinfo($targetFs, PATHINFO_EXTENSION));
+            $mime = $extMap[$ext] ?? '';
+        }
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'], true)) {
+            http_response_code(415);
+            echo 'Unsupported document media type.';
+            exit;
+        }
+
+        $safeDownloadName = preg_replace('/[^A-Za-z0-9._-]/', '_', (string)($items[$index]['name'] ?? basename($targetFs)));
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . (string)filesize($targetFs));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=300');
+        header('Content-Disposition: inline; filename="' . $safeDownloadName . '"');
+        readfile($targetFs);
+        exit;
+    }
+}
+
+if (!function_exists('admin_render_full_document_page')) {
+    /**
+     * Render a standalone themed Full Document Viewer page with a prominent Back button to return to Review.
+     */
+    function admin_render_full_document_page($appIdOrRef, string $docType, int $index = 0, string $returnTab = 'review_applications', string $openDoc = ''): void {
+        if (!in_array($docType, ['gov_id', 'home_proof', 'home_photos', 'vet_ref'], true)) {
+            http_response_code(400);
+            echo 'Invalid document category.';
+            exit;
+        }
+        $app = db_get_application($appIdOrRef);
+        if (!$app) {
+            http_response_code(404);
+            echo 'Application not found.';
+            exit;
+        }
+        $items = db_get_application_uploaded_photos($app, $docType);
+        $index = max(0, $index);
+        $docItem = $items[$index] ?? null;
+
+        $appKey = !empty($app['id']) ? (string)$app['id'] : (string)($app['reference_id'] ?? $appIdOrRef);
+        $allowedTabs = ['all', 'review_applications', 'verify_documents', 'schedule_interviews', 'record_adoptions'];
+        $safeTab = in_array($returnTab, $allowedTabs, true) ? $returnTab : 'review_applications';
+        $safeOpenDoc = in_array($openDoc, ['gov_id', 'home_proof', 'home_photos'], true) ? $openDoc : $docType;
+        $backHref = 'ADOPTION_REVIEW_V1.php?tab=' . rawurlencode($safeTab)
+            . '&app_id=' . rawurlencode($appKey)
+            . '&drawer_tab=documents&open_doc=' . rawurlencode($safeOpenDoc);
+
+        $docTitles = [
+            'gov_id' => 'Government Photo ID',
+            'home_proof' => 'Proof of Home Ownership / Deed',
+            'home_photos' => 'Home Living Space & Yard Photo',
+            'vet_ref' => 'Veterinary Reference',
+        ];
+        $docLabel = $docTitles[$docType] ?? 'Applicant Document';
+        $applicantName = (string)($app['applicant_name'] ?? 'Applicant');
+        $refId = (string)($app['reference_id'] ?? '#APP');
+        $streamUrl = 'ADOPTION_REVIEW_V1.php?view_doc=1&app_id=' . rawurlencode($appKey)
+            . '&doc=' . rawurlencode($docType)
+            . '&idx=' . $index;
+        $isPdf = !empty($docItem['is_pdf']) || ($docItem && str_ends_with(strtolower((string)($docItem['path'] ?? $docItem['name'] ?? '')), '.pdf'));
+        $fileName = (string)($docItem['name'] ?? 'No File Uploaded');
+        $fileSize = (string)($docItem['size'] ?? 'Uploaded Attachment');
+
+        header('Content-Type: text/html; charset=UTF-8');
+        ?><!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Full Document Viewer - <?= htmlspecialchars($docLabel) ?></title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="h-full bg-slate-950 text-slate-100 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+  <header class="px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <a href="<?= htmlspecialchars($backHref) ?>" id="fullDocBackLink" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition-colors shrink-0">
+        <span class="material-symbols-outlined text-[18px]">arrow_back</span>
+        <span>Back</span>
+      </a>
+      <div class="min-w-0">
+        <h1 class="text-sm font-bold text-white truncate"><?= htmlspecialchars($docLabel) ?></h1>
+        <p class="text-[11px] text-slate-400 truncate"><?= htmlspecialchars($applicantName) ?> • <?= htmlspecialchars($refId) ?> • <?= htmlspecialchars($fileName) ?> (<?= htmlspecialchars($fileSize) ?>)</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <?php if ($docItem && !$isPdf): ?>
+        <button type="button" onclick="adjustStandaloneZoom(-0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold cursor-pointer">-</button>
+        <span id="standaloneZoomPct" class="text-[11px] font-mono text-slate-300 w-12 text-center">100%</span>
+        <button type="button" onclick="adjustStandaloneZoom(0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold cursor-pointer">+</button>
+      <?php endif; ?>
+      <?php if ($docItem): ?>
+        <a href="<?= htmlspecialchars($streamUrl) ?>" download="<?= htmlspecialchars($fileName) ?>" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#E05A4F] hover:bg-[#c94a3f] text-white text-xs font-bold transition-colors">
+          <span class="material-symbols-outlined text-[15px]">download</span>
+          <span>Download</span>
+        </a>
+      <?php endif; ?>
+    </div>
+  </header>
+
+  <main class="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center">
+    <?php if (!$docItem): ?>
+      <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+        <span class="material-symbols-outlined text-amber-400 text-[40px]">description</span>
+        <h2 class="text-sm font-bold text-white">Document Not Found</h2>
+        <p class="text-xs text-slate-400">No uploaded file is available for this document slot.</p>
+        <a href="<?= htmlspecialchars($backHref) ?>" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white">
+          <span class="material-symbols-outlined text-[16px]">arrow_back</span>
+          <span>Back to Review</span>
+        </a>
+      </div>
+    <?php elseif ($isPdf): ?>
+      <iframe src="<?= htmlspecialchars($streamUrl) ?>#view=FitH" title="<?= htmlspecialchars($fileName) ?>" class="w-full h-full min-h-[82vh] rounded-xl border border-slate-800 bg-white"></iframe>
+    <?php else: ?>
+      <img id="standaloneDocImg" src="<?= htmlspecialchars($streamUrl) ?>" alt="<?= htmlspecialchars($fileName) ?>" class="max-w-full max-h-[84vh] object-contain rounded-xl shadow-2xl border border-slate-800 transition-transform duration-150">
+    <?php endif; ?>
+  </main>
+
+<script>
+let standaloneScale = 1;
+function adjustStandaloneZoom(delta) {
+  standaloneScale = Math.min(3, Math.max(0.4, standaloneScale + delta));
+  const img = document.getElementById('standaloneDocImg');
+  const pct = document.getElementById('standaloneZoomPct');
+  if (img) img.style.transform = `scale(${standaloneScale.toFixed(2)})`;
+  if (pct) pct.textContent = `${Math.round(standaloneScale * 100)}%`;
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' || e.key === 'Backspace') {
+    e.preventDefault();
+    window.location.href = <?= json_encode($backHref) ?>;
+  }
+});
+</script>
+</body>
+</html><?php
+        exit;
+    }
+}
+
+if (isset($_GET['view_doc']) && (string)$_GET['view_doc'] === '1') {
+    admin_stream_application_document(
+        $_GET['app_id'] ?? '',
+        trim((string)($_GET['doc'] ?? '')),
+        max(0, (int)($_GET['idx'] ?? 0))
+    );
+}
+if (isset($_GET['full_doc']) && (string)$_GET['full_doc'] === '1') {
+    admin_render_full_document_page(
+        $_GET['app_id'] ?? '',
+        trim((string)($_GET['doc'] ?? '')),
+        max(0, (int)($_GET['idx'] ?? 0)),
+        trim((string)($_GET['tab'] ?? 'review_applications')),
+        trim((string)($_GET['open_doc'] ?? ''))
+    );
+}
+header('Content-Type: text/html; charset=UTF-8');
 
 if (!function_exists('get_application_stage_level')) {
     /**
@@ -44,6 +274,15 @@ $platformShort = 'Google Meet';
 
 $adminFeedback = null;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'])) {
+    $postAdminAction = trim((string)$_POST['admin_action']);
+    if ($postAdminAction === 'switch_admin_user') {
+        admin_require_permission('staff_management', 'Switch Active Admin Operator');
+    } elseif ($postAdminAction === 'review_document') {
+        admin_require_permission(['gov_id_audit', 'pipeline_approval'], 'Document Verification');
+    } else {
+        admin_require_permission('pipeline_approval', 'Application Pipeline Decisions');
+    }
+
     $targetAppId = $_POST['target_app_id'] ?? null;
     $targetApp = $targetAppId ? db_get_application($targetAppId) : null;
     $targetRef = $targetApp['reference_id'] ?? '#APP-8492';
@@ -239,14 +478,34 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
             $adminFeedback = ['type' => 'rejected', 'text' => 'Reassignment denied: Only Verified Active Administrators can be assigned as reviewers.'];
         }
     }
+    if ($adminFeedback && ($adminFeedback['type'] ?? '') !== 'rejected' && function_exists('db_log_staff_audit')) {
+        $actProf = get_logged_in_admin_profile();
+        db_log_staff_audit([
+            'staff_id' => (int)($actProf['db_id'] ?? 0),
+            'staff_email' => $actProf['email'],
+            'staff_name' => $actProf['name'],
+            'action_type' => 'application_reviewed',
+            'target_ref' => (string)($targetRef ?: '#APP'),
+            'summary' => (string)($adminFeedback['text'] ?? 'Updated adoption review application'),
+            'actor_name' => $actProf['name'],
+            'actor_email' => $actProf['email'],
+        ]);
+    }
 }
 
 // Stage counts from SQL database
 $counts = db_get_stage_counts();
-$activeTab = $_POST['tab'] ?? ($_GET['tab'] ?? 'review_applications');
+$reviewerFilter = trim((string)($_GET['reviewer'] ?? ''));
+$activeTab = $_POST['tab'] ?? ($_GET['tab'] ?? ($reviewerFilter !== '' ? 'all' : 'review_applications'));
 $searchQuery = $_GET['search'] ?? '';
 $speciesFilter = $_GET['species'] ?? 'all';
 $applications = db_get_applications($activeTab, $searchQuery, $speciesFilter);
+if ($reviewerFilter !== '') {
+    $applications = array_values(array_filter($applications, static function (array $row) use ($reviewerFilter): bool {
+        $rev = trim((string)($row['reviewer'] ?? ''));
+        return strcasecmp($rev, $reviewerFilter) === 0 || stripos($rev, $reviewerFilter) !== false;
+    }));
+}
 
 $selectedAppId = $_POST['target_app_id'] ?? ($_GET['app_id'] ?? null);
 $selectedApp = null;
@@ -257,8 +516,10 @@ if (!$selectedApp && !empty($applications)) {
     $selectedApp = $applications[0];
 }
 $reviewedDocs = (!empty($selectedApp['id'])) ? db_get_application_reviewed_documents($selectedApp['id']) : [];
-$appUploadedHomePhotos = (!empty($selectedApp)) ? db_get_application_uploaded_photos($selectedApp, 'home_photos') : [];
-$appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_photos($selectedApp, 'gov_id') : [];
+$docOwnerKey = !empty($selectedApp['id']) ? $selectedApp['id'] : ($selectedApp['reference_id'] ?? '');
+$appUploadedHomePhotos = (!empty($selectedApp)) ? admin_resolve_doc_preview_list(db_get_application_uploaded_photos($selectedApp, 'home_photos'), $docOwnerKey, 'home_photos') : [];
+$appUploadedIdPhotos = (!empty($selectedApp)) ? admin_resolve_doc_preview_list(db_get_application_uploaded_photos($selectedApp, 'gov_id'), $docOwnerKey, 'gov_id') : [];
+$appUploadedHomeProof = (!empty($selectedApp)) ? admin_resolve_doc_preview_list(db_get_application_uploaded_photos($selectedApp, 'home_proof'), $docOwnerKey, 'home_proof') : [];
 ?>
 <!DOCTYPE html>
 
@@ -506,16 +767,26 @@ $appUploadedIdPhotos = (!empty($selectedApp)) ? db_get_application_uploaded_phot
 <!-- Filter & Control Toolbar -->
 <form method="get" class="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 text-xs">
   <input type="hidden" name="tab" value="<?= htmlspecialchars($activeTab) ?>">
+  <?php if ($reviewerFilter !== ''): ?>
+  <input type="hidden" name="reviewer" value="<?= htmlspecialchars($reviewerFilter) ?>">
+  <?php endif; ?>
   <!-- Applicant Search -->
   <div class="relative flex-1 max-w-md">
     <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-[18px]">search</span>
     <input name="search" class="w-full h-9 pl-9 pr-8 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand outline-none" placeholder="Search applicant, pet, or email..." type="text" value="<?= htmlspecialchars($searchQuery) ?>"/>
     <?php if ($searchQuery !== ''): ?>
-      <a href="?tab=<?= htmlspecialchars($activeTab) ?>" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600" title="Clear search">
+      <a href="?tab=<?= htmlspecialchars($activeTab) ?><?= $reviewerFilter !== '' ? '&reviewer=' . urlencode($reviewerFilter) : '' ?>" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600" title="Clear search">
         <span class="material-symbols-outlined text-[16px]">cancel</span>
       </a>
     <?php endif; ?>
   </div>
+  <?php if ($reviewerFilter !== ''): ?>
+  <div class="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+    <span class="material-symbols-outlined text-[16px]">badge</span>
+    <span>Assigned Reviewer: <?= htmlspecialchars($reviewerFilter) ?></span>
+    <a href="?tab=<?= urlencode($activeTab) ?>" class="ml-1 underline text-[11px] hover:text-amber-950">Clear</a>
+  </div>
+  <?php endif; ?>
   <!-- Dropdowns & Tags Filter Group -->
   <div class="flex items-center gap-2 flex-wrap">
     <!-- Species Filter -->
@@ -1047,7 +1318,7 @@ $docChecklist = [
         'key' => 'gov_id',
         'title' => 'Government Photo ID',
         'icon' => 'badge',
-        'filename' => (!empty($appUploadedIdPhotos) ? $appUploadedIdPhotos[0]['name'] : 'Gov_ID_' . $appCleanName . '.pdf'),
+        'filename' => (!empty($appUploadedIdPhotos) ? $appUploadedIdPhotos[0]['name'] : 'No ID image uploaded'),
         'badge_label' => 'Valid PH Government ID',
         'type' => 'id_card',
     ],
@@ -1055,7 +1326,7 @@ $docChecklist = [
         'key' => 'home_proof',
         'title' => 'Proof of Home Ownership / Deed',
         'icon' => 'receipt_long',
-        'filename' => 'Address_Verification_Deed.pdf',
+        'filename' => (!empty($appUploadedHomeProof) ? $appUploadedHomeProof[0]['name'] : (!empty($appUploadedIdPhotos) ? ('No deed uploaded • ID: ' . $appUploadedIdPhotos[0]['name']) : 'No proof document uploaded')),
         'badge_label' => 'Barangay Residency / Title',
         'type' => 'deed_certificate',
     ],
@@ -2020,6 +2291,52 @@ $tabRequirements['documents']['label'] = "Documents (" . (!empty($selectedApp['d
 </div>
 
 <!-- ============================================================== -->
+<!-- FULL DOCUMENT LIGHTBOX VIEWER (WITH BACK BUTTON)              -->
+<!-- ============================================================== -->
+<div id="fullDocViewerModal" class="fixed inset-0 z-[70] hidden bg-slate-950/95 backdrop-blur-sm flex flex-col">
+  <div class="px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <button type="button" id="fullDocBackBtn" onclick="closeFullDocumentViewer()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0">
+        <span class="material-symbols-outlined text-[18px]">arrow_back</span>
+        <span>Back</span>
+      </button>
+      <div class="min-w-0">
+        <h3 id="fullDocTitle" class="text-sm font-bold text-white truncate">Full Document View</h3>
+        <p id="fullDocMeta" class="text-[11px] text-slate-400 truncate font-mono"></p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <div id="fullDocNavGroup" class="hidden items-center gap-1 mr-1">
+        <button type="button" onclick="stepFullDoc(-1)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer flex items-center gap-0.5" title="Previous file">
+          <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+        </button>
+        <span id="fullDocIndexLabel" class="text-[11px] font-mono text-slate-300 px-1.5">1 / 1</span>
+        <button type="button" onclick="stepFullDoc(1)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer flex items-center gap-0.5" title="Next file">
+          <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+        </button>
+      </div>
+      <div id="fullDocZoomControls" class="flex items-center gap-1">
+        <button type="button" onclick="adjustFullDocZoom(-0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer" title="Zoom out">-</button>
+        <button type="button" onclick="resetFullDocZoom()" id="fullDocZoomPct" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-slate-300 min-w-[48px] text-center cursor-pointer" title="Reset zoom">100%</button>
+        <button type="button" onclick="adjustFullDocZoom(0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer" title="Zoom in">+</button>
+      </div>
+      <a id="fullDocNewTabLink" href="#" target="_blank" class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors" title="Open viewer in new tab">
+        <span class="material-symbols-outlined text-[15px]">open_in_new</span>
+        <span>New Tab</span>
+      </a>
+      <a id="fullDocDownloadLink" href="#" download class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand hover:bg-brand-600 text-white text-xs font-bold transition-colors">
+        <span class="material-symbols-outlined text-[15px]">download</span>
+        <span class="hidden sm:inline">Download</span>
+      </a>
+    </div>
+  </div>
+  <div id="fullDocStage" class="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center"></div>
+  <div class="px-4 py-2 bg-slate-900/90 border-t border-slate-800 text-center text-[11px] text-slate-400">
+    Click <strong class="text-slate-200">Back</strong> or press <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-200">Backspace</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-200">Esc</kbd> to return to document verification.
+  </div>
+</div>
+
+<!-- ============================================================== -->
 <!-- SWITCH VERIFIED ADMIN MODAL                                      -->
 <!-- ============================================================== -->
 <?php
@@ -2303,6 +2620,8 @@ const appData = {
   referenceId: <?= json_encode($selectedApp['reference_id'] ?? '#APP-8492') ?>,
   applicantName: <?= json_encode($selectedApp['applicant_name'] ?? 'Applicant') ?>,
   location: <?= json_encode(db_normalize_ph_location($selectedApp['location'] ?? '') ?: 'Quezon City, Metro Manila') ?>,
+  residenceType: <?= json_encode($residenceTypeDisplay ?? 'Single Family Residence') ?>,
+  ownershipStatus: <?= json_encode($ownershipDisplay ?? 'Owned') ?>,
   email: <?= json_encode($selectedApp['email'] ?? 'adopter@adoptly.ph') ?>,
   phone: <?= json_encode($selectedApp['phone'] ?? '+63 917 555 0199') ?>,
   adminName: <?= json_encode($currentAdminName) ?>,
@@ -2314,8 +2633,10 @@ const appData = {
 const reviewedDocsMap = <?= json_encode($reviewedDocs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 const appUploadedHomePhotos = <?= json_encode($appUploadedHomePhotos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 const appUploadedIdPhotos = <?= json_encode($appUploadedIdPhotos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const appUploadedHomeProof = <?= json_encode($appUploadedHomeProof, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 let activeDocKey = 'gov_id';
 let activePhotoIdx = 0;
+let activeHomeProofIdx = 0;
 let currentAppStage = <?= (int)($appStageLevel ?? 1) ?>;
 let activeDrawerTabKey = <?= json_encode($activeDrawerTab ?? 'questionnaire') ?>;
 
@@ -2733,7 +3054,11 @@ function openDocReviewModal(docKey) {
     iconElem.textContent = 'badge';
     container.innerHTML = renderGovIdPreview();
   } else if (docKey === 'home_proof') {
-    titleElem.textContent = 'Proof of Home Ownership / Deed Verification';
+    activeHomeProofIdx = 0;
+    const proofCount = (appUploadedHomeProof && appUploadedHomeProof.length) ? appUploadedHomeProof.length : 0;
+    titleElem.textContent = proofCount > 1
+      ? `Proof of Home Ownership / Deed Verification (${proofCount})`
+      : 'Proof of Home Ownership / Deed Verification';
     iconElem.textContent = 'receipt_long';
     container.innerHTML = renderHomeProofPreview();
   } else if (docKey === 'home_photos') {
@@ -2748,6 +3073,158 @@ function openDocReviewModal(docKey) {
   modal.classList.remove('hidden');
 }
 
+let fullDocState = { docKey: 'gov_id', idx: 0, sourceSlot: 'gov_id', scale: 1 };
+
+function getDocsListForSlot(docKey) {
+  if (docKey === 'gov_id') return Array.isArray(appUploadedIdPhotos) ? appUploadedIdPhotos : [];
+  if (docKey === 'home_proof') return Array.isArray(appUploadedHomeProof) ? appUploadedHomeProof : [];
+  if (docKey === 'home_photos') return Array.isArray(appUploadedHomePhotos) ? appUploadedHomePhotos : [];
+  return [];
+}
+
+function buildFullDocHref(docKey, idx = 0, sourceSlot = '') {
+  const appRefOrId = appData.id || appData.referenceId || '';
+  const openDoc = sourceSlot || docKey;
+  return `ADOPTION_REVIEW_V1.php?full_doc=1&app_id=${encodeURIComponent(appRefOrId)}&doc=${encodeURIComponent(docKey)}&idx=${Number(idx) || 0}&tab=${encodeURIComponent(appData.activeTab || 'review_applications')}&open_doc=${encodeURIComponent(openDoc)}`;
+}
+
+function renderFullDocActionLink(docKey, idx = 0, sourceSlot = '', label = 'View Full Document', extraClass = 'text-brand font-semibold hover:underline flex items-center gap-1 text-[11px]') {
+  const href = buildFullDocHref(docKey, idx, sourceSlot);
+  return `<a href="${escapeHtml(href)}" target="_blank" onclick="return openFullDocumentViewer(event, '${escapeHtml(docKey)}', ${Number(idx) || 0}, '${escapeHtml(sourceSlot || docKey)}')" class="${extraClass}"><span class="material-symbols-outlined text-[14px]">open_in_new</span><span>${escapeHtml(label)}</span></a>`;
+}
+
+function renderCurrentFullDocStage() {
+  const list = getDocsListForSlot(fullDocState.docKey);
+  if (!list.length) return;
+  if (fullDocState.idx < 0 || fullDocState.idx >= list.length) {
+    fullDocState.idx = 0;
+  }
+  const item = list[fullDocState.idx];
+  const titles = {
+    gov_id: 'Government Photo ID',
+    home_proof: 'Proof of Home Ownership / Deed',
+    home_photos: 'Home Living Space & Yard Photo'
+  };
+
+  const titleEl = document.getElementById('fullDocTitle');
+  const metaEl = document.getElementById('fullDocMeta');
+  const stageEl = document.getElementById('fullDocStage');
+  const zoomControls = document.getElementById('fullDocZoomControls');
+  const navGroup = document.getElementById('fullDocNavGroup');
+  const indexLabel = document.getElementById('fullDocIndexLabel');
+  const newTabLink = document.getElementById('fullDocNewTabLink');
+  const downloadLink = document.getElementById('fullDocDownloadLink');
+  const zoomPct = document.getElementById('fullDocZoomPct');
+
+  if (titleEl) titleEl.textContent = titles[fullDocState.docKey] || 'Full Document View';
+  if (metaEl) metaEl.textContent = `${appData.applicantName} • ${appData.referenceId} • ${item.name || 'Document'} (${item.size || 'Uploaded'})`;
+  if (newTabLink) newTabLink.href = buildFullDocHref(fullDocState.docKey, fullDocState.idx, fullDocState.sourceSlot);
+  if (downloadLink) {
+    downloadLink.href = item.url;
+    downloadLink.setAttribute('download', item.name || 'document');
+  }
+
+  if (navGroup && indexLabel) {
+    if (list.length > 1) {
+      navGroup.classList.remove('hidden');
+      navGroup.classList.add('flex');
+      indexLabel.textContent = `${fullDocState.idx + 1} / ${list.length}`;
+    } else {
+      navGroup.classList.add('hidden');
+      navGroup.classList.remove('flex');
+    }
+  }
+
+  if (zoomPct) zoomPct.textContent = `${Math.round(fullDocState.scale * 100)}%`;
+
+  if (stageEl) {
+    if (isPdfAttachment(item)) {
+      if (zoomControls) zoomControls.classList.add('hidden');
+      stageEl.innerHTML = `<iframe src="${escapeHtml(item.url)}#view=FitH" title="${escapeHtml(item.name || 'PDF Document')}" class="w-full h-full min-h-[78vh] rounded-xl border border-slate-700 bg-white shadow-2xl"></iframe>`;
+    } else {
+      if (zoomControls) zoomControls.classList.remove('hidden');
+      stageEl.innerHTML = `<img id="fullDocStageImg" src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name || 'Full Document')}" style="transform: scale(${fullDocState.scale.toFixed(2)});" class="max-w-full max-h-[80vh] object-contain rounded-xl border border-slate-800 shadow-2xl transition-transform duration-150">`;
+    }
+  }
+}
+
+function openFullDocumentViewer(event, docKey, idx = 0, sourceSlot = '') {
+  if (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) {
+      return true;
+    }
+    event.preventDefault();
+  }
+  const list = getDocsListForSlot(docKey);
+  if (!list.length) return false;
+  fullDocState = {
+    docKey,
+    idx: Math.max(0, Math.min(list.length - 1, Number(idx) || 0)),
+    sourceSlot: sourceSlot || docKey,
+    scale: 1
+  };
+  renderCurrentFullDocStage();
+  const overlay = document.getElementById('fullDocViewerModal');
+  if (overlay) overlay.classList.remove('hidden');
+  return false;
+}
+
+function closeFullDocumentViewer() {
+  const overlay = document.getElementById('fullDocViewerModal');
+  if (overlay) overlay.classList.add('hidden');
+  const stageEl = document.getElementById('fullDocStage');
+  if (stageEl) stageEl.innerHTML = '';
+}
+
+function stepFullDoc(delta) {
+  const list = getDocsListForSlot(fullDocState.docKey);
+  if (list.length <= 1) return;
+  fullDocState.idx = (fullDocState.idx + delta + list.length) % list.length;
+  fullDocState.scale = 1;
+  renderCurrentFullDocStage();
+}
+
+function adjustFullDocZoom(delta) {
+  fullDocState.scale = Math.min(3, Math.max(0.4, fullDocState.scale + delta));
+  const img = document.getElementById('fullDocStageImg');
+  const pct = document.getElementById('fullDocZoomPct');
+  if (img) img.style.transform = `scale(${fullDocState.scale.toFixed(2)})`;
+  if (pct) pct.textContent = `${Math.round(fullDocState.scale * 100)}%`;
+}
+
+function resetFullDocZoom() {
+  fullDocState.scale = 1;
+  adjustFullDocZoom(0);
+}
+
+function isPdfAttachment(docObj) {
+  if (!docObj) return false;
+  if (docObj.is_pdf) return true;
+  const nameOrPath = String(docObj.path || docObj.name || docObj.url || '').toLowerCase();
+  return nameOrPath.endsWith('.pdf');
+}
+
+function renderDocMediaBox(docObj, altLabel, maxHeightClass = 'max-h-72', docKey = '', idx = 0, sourceSlot = '') {
+  if (!docObj || !docObj.url) return '';
+  if (isPdfAttachment(docObj)) {
+    const openPdfAction = docKey
+      ? renderFullDocActionLink(docKey, idx, sourceSlot, 'Open PDF')
+      : `<a href="${escapeHtml(docObj.url)}" target="_blank" class="text-brand font-semibold hover:underline flex items-center gap-1 shrink-0"><span class="material-symbols-outlined text-[14px]">open_in_new</span><span>Open PDF</span></a>`;
+    return `
+      <div class="w-full space-y-2">
+        <iframe src="${escapeHtml(docObj.url)}#view=FitH" title="${escapeHtml(altLabel)}" class="w-full h-72 rounded-lg border border-slate-300 bg-white"></iframe>
+        <div class="flex items-center justify-between text-[11px] text-slate-600 px-1">
+          <span class="font-mono truncate">${escapeHtml(docObj.name || 'document.pdf')}</span>
+          ${openPdfAction}
+        </div>
+      </div>
+    `;
+  }
+  return `
+    <img src="${escapeHtml(docObj.url)}" alt="${escapeHtml(altLabel)}" class="w-full ${maxHeightClass} object-contain rounded-lg border border-slate-300 bg-white shadow-xs">
+  `;
+}
+
 function renderGovIdPreview() {
   const hash = Math.abs(hashCode(appData.applicantName)).toString().padStart(8, '0');
   const uploadedId = (appUploadedIdPhotos && appUploadedIdPhotos.length > 0) ? appUploadedIdPhotos[0] : null;
@@ -2759,11 +3236,11 @@ function renderGovIdPreview() {
           <span class="material-symbols-outlined text-blue-700 text-[26px]">badge</span>
           <div>
             <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">GOVERNMENT-ISSUED IDENTIFICATION</h4>
-            <p class="text-[10px] text-slate-500">${uploadedId ? 'Applicant Uploaded Document: ' + escapeHtml(uploadedId.name) : 'Philippine Government Identification &amp; Adopter Record'}</p>
+            <p class="text-[10px] text-slate-500">${uploadedId ? 'Applicant Uploaded Document: ' + escapeHtml(uploadedId.name) : 'No Identification Image Uploaded Yet'}</p>
           </div>
         </div>
-        <span class="px-2 py-0.5 rounded ${uploadedId ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-blue-50 border border-blue-200 text-blue-700'} text-[10px] font-bold">
-          ${uploadedId ? '✓ USER UPLOAD' : '★ RECORD FILE'}
+        <span class="px-2 py-0.5 rounded ${uploadedId ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-amber-50 border border-amber-200 text-amber-700'} text-[10px] font-bold">
+          ${uploadedId ? '✓ USER UPLOAD' : 'MISSING UPLOAD'}
         </span>
       </div>
 
@@ -2771,7 +3248,7 @@ function renderGovIdPreview() {
         <!-- Photo portrait / Real Uploaded Image -->
         <div class="flex flex-col items-center justify-center p-3 bg-slate-50 border border-slate-200 rounded-xl relative overflow-hidden group">
           ${uploadedId ? `
-            <img src="${escapeHtml(uploadedId.url)}" alt="Applicant Uploaded ID" class="w-full max-h-48 object-contain rounded-lg border border-slate-300 shadow-xs">
+            ${renderDocMediaBox(uploadedId, 'Applicant Uploaded ID', 'max-h-48', 'gov_id', 0, 'gov_id')}
             <span class="mt-2 text-[10px] font-mono text-emerald-600 font-bold uppercase tracking-wider flex items-center gap-0.5">
               <span class="material-symbols-outlined text-[12px]">check_circle</span> Uploaded ID
             </span>
@@ -2788,12 +3265,12 @@ function renderGovIdPreview() {
         <div class="sm:col-span-2 space-y-2 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT NUMBER</span>
-              <span class="font-mono font-bold text-slate-800 text-sm">PH-${hash}</span>
+              <span class="text-[10px] text-slate-400 font-mono block">APPLICATION REF</span>
+              <span class="font-mono font-bold text-slate-800 text-sm">${escapeHtml(appData.referenceId)}</span>
             </div>
             <div>
               <span class="text-[10px] text-slate-400 font-mono block">DOCUMENT FILE</span>
-              <span class="font-bold text-slate-800 truncate block">${uploadedId ? escapeHtml(uploadedId.name) : 'Gov_ID_' + escapeHtml(appData.applicantName.replace(/[^a-zA-Z0-9]/g, '')) + '.pdf'}</span>
+              <span class="font-bold text-slate-800 truncate block">${uploadedId ? escapeHtml(uploadedId.name) : 'No ID image uploaded'}</span>
             </div>
           </div>
 
@@ -2810,11 +3287,11 @@ function renderGovIdPreview() {
           <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 text-[11px]">
             <div>
               <span class="text-[10px] text-slate-400 block">SOURCE</span>
-              <span class="font-semibold text-slate-800">${uploadedId ? 'Applicant Upload Form' : 'Adoption Application'}</span>
+              <span class="font-semibold text-slate-800">${uploadedId ? 'Applicant Upload Form' : 'Awaiting Upload'}</span>
             </div>
             <div>
               <span class="text-[10px] text-slate-400 block">FILE DETAILS</span>
-              <span class="font-semibold text-slate-800">${uploadedId ? escapeHtml(uploadedId.size) : 'Digital Record'}</span>
+              <span class="font-semibold text-slate-800">${uploadedId ? escapeHtml(uploadedId.size || 'Uploaded Attachment') : 'Not submitted'}</span>
             </div>
           </div>
         </div>
@@ -2823,13 +3300,9 @@ function renderGovIdPreview() {
       <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-slate-400 text-[18px]">verified_user</span>
-          <span class="font-mono text-slate-500 text-[10px]">APPLICANT SUBMISSION IDENTITY CHECK</span>
+          <span class="font-mono text-slate-500 text-[10px]">APPLICANT SUBMISSION IDENTITY CHECK • #PH-${hash}</span>
         </div>
-        ${uploadedId ? `
-          <a href="${escapeHtml(uploadedId.url)}" target="_blank" class="text-brand font-semibold hover:underline flex items-center gap-1 text-[11px]">
-            <span class="material-symbols-outlined text-[13px]">open_in_new</span> View Full Document
-          </a>
-        ` : `
+        ${uploadedId ? renderFullDocActionLink('gov_id', 0, 'gov_id', 'View Full Document') : `
           <span class="text-slate-400 font-semibold text-[11px]">Awaiting ID Scan</span>
         `}
       </div>
@@ -2837,62 +3310,128 @@ function renderGovIdPreview() {
   `;
 }
 
+function switchHomeProofDoc(idx) {
+  activeHomeProofIdx = idx;
+  const container = document.getElementById('modalPreviewBody');
+  if (container) {
+    container.innerHTML = renderHomeProofPreview();
+  }
+}
+
 function renderHomeProofPreview() {
-  const hash = Math.abs(hashCode(appData.referenceId)).toString().padStart(6, '0');
+  const hasHomeProof = Array.isArray(appUploadedHomeProof) && appUploadedHomeProof.length > 0;
+  const uploadedId = (Array.isArray(appUploadedIdPhotos) && appUploadedIdPhotos.length > 0) ? appUploadedIdPhotos[0] : null;
+
+  if (hasHomeProof) {
+    if (activeHomeProofIdx >= appUploadedHomeProof.length) {
+      activeHomeProofIdx = 0;
+    }
+    const proofDoc = appUploadedHomeProof[activeHomeProofIdx];
+    const switcherHtml = appUploadedHomeProof.length > 1 ? `
+      <div class="flex items-center gap-1.5 flex-wrap pb-2 border-b border-slate-100">
+        ${appUploadedHomeProof.map((item, idx) => `
+          <button type="button" onclick="switchHomeProofDoc(${idx})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${activeHomeProofIdx === idx ? 'bg-brand text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+            File ${idx + 1}: ${escapeHtml(item.name)}
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    return `
+      <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4 font-sans">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-emerald-700 text-[26px]">home_work</span>
+            <div>
+              <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">PROOF OF HOME OWNERSHIP / RESIDENCE UPLOAD</h4>
+              <p class="text-[10px] text-slate-500">Applicant Uploaded File: ${escapeHtml(proofDoc.name)}</p>
+            </div>
+          </div>
+          <span class="px-2.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">✓ USER UPLOAD</span>
+        </div>
+
+        ${switcherHtml}
+
+        <div class="p-3 bg-slate-950/5 border border-slate-200 rounded-xl flex flex-col items-center justify-center">
+          ${renderDocMediaBox(proofDoc, 'Applicant Proof of Home Ownership / Residence', 'max-h-[360px]', 'home_proof', activeHomeProofIdx, 'home_proof')}
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px]">
+          <div>
+            <span class="text-[10px] text-slate-400 font-mono block">APPLICANT / ADDRESS</span>
+            <span class="font-semibold text-slate-800 block">${escapeHtml(appData.applicantName)}</span>
+            <span class="text-slate-600">${escapeHtml(appData.location)}</span>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-400 font-mono block">DECLARED RESIDENCE / OWNERSHIP</span>
+            <span class="font-semibold text-slate-800 block">${escapeHtml(appData.residenceType)}</span>
+            <span class="text-slate-600">${escapeHtml(appData.ownershipStatus)}</span>
+          </div>
+        </div>
+
+        <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-emerald-600 text-[18px]">attach_file</span>
+            <span class="font-mono text-slate-600 truncate">${escapeHtml(proofDoc.name)} • ${escapeHtml(proofDoc.size || 'Uploaded Attachment')} • ${escapeHtml(proofDoc.uploaded_at || 'Uploaded')}</span>
+          </div>
+          ${renderFullDocActionLink('home_proof', activeHomeProofIdx, 'home_proof', 'View Full Document', 'text-brand font-semibold hover:underline flex items-center gap-1 shrink-0 ml-2')}
+        </div>
+      </div>
+    `;
+  }
+
   return `
     <div class="bg-white rounded-xl border border-slate-300 shadow-sm p-5 space-y-4 font-sans">
       <div class="flex items-center justify-between border-b border-slate-200 pb-3">
         <div class="flex items-center gap-2">
-          <span class="material-symbols-outlined text-amber-700 text-[26px]">home_work</span>
+          <span class="material-symbols-outlined text-amber-600 text-[26px]">home_work</span>
           <div>
-            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">BARANGAY RESIDENCY &amp; PROPERTY REGISTRY</h4>
-            <p class="text-[10px] text-slate-500">PHILIPPINE OFFICIAL RESIDENTIAL &amp; HOUSING CERTIFICATE</p>
+            <h4 class="text-xs font-bold text-slate-900 uppercase tracking-wider">PROOF OF HOME OWNERSHIP / DEED</h4>
+            <p class="text-[10px] text-slate-500">Declared Residence: ${escapeHtml(appData.location)}</p>
           </div>
         </div>
-        <span class="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">SEAL RECORDED</span>
+        <span class="px-2.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold">NO DEED FILE UPLOADED</span>
       </div>
 
-      <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] font-mono text-slate-400 uppercase">INSTRUMENT NUMBER: DEED-2024-${hash}</span>
-          <span class="text-[10px] text-slate-500 font-medium">Recorded: June 15, 2021</span>
-        </div>
-
-        <div class="border-t border-b border-slate-200 py-2.5 space-y-2">
-          <div class="flex justify-between items-center">
-            <span class="text-slate-500 text-[11px]">Grantee / Registered Owner:</span>
-            <strong class="text-slate-900 font-bold">${escapeHtml(appData.applicantName)}</strong>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-500 text-[11px]">Property Street Address:</span>
-            <span class="text-slate-800 font-medium">${escapeHtml(appData.location)}</span>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-500 text-[11px]">Dwelling Classification:</span>
-            <span class="text-slate-800 font-semibold">Single-Family Freehold Residence</span>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-500 text-[11px]">Pet Policy / Barangay &amp; HOA Status:</span>
-            <span class="text-emerald-700 font-bold flex items-center gap-1">
-              <span class="material-symbols-outlined text-[13px]">check_circle</span>
-              Pet Friendly / No Restrictions
-            </span>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between pt-1">
-          <div class="flex items-center gap-1.5 text-slate-500 text-[11px]">
-            <span class="material-symbols-outlined text-slate-400 text-[16px]">verified</span>
-            <span>Recorded in Volume 894, Page 219, Deed Records</span>
-          </div>
-          <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold">CLEAR TITLE</span>
+      <div class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs flex items-start gap-2.5">
+        <span class="material-symbols-outlined text-amber-600 text-[20px] shrink-0 mt-0.5">info</span>
+        <div>
+          <strong class="block font-bold">No Separate Proof of Home Ownership / Deed File Uploaded Yet</strong>
+          <p class="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+            The applicant declared <strong>${escapeHtml(appData.residenceType)}</strong> (${escapeHtml(appData.ownershipStatus)}) at <strong>${escapeHtml(appData.location)}</strong>, but has not uploaded a separate deed, lease consent, or utility clearance document yet.
+          </p>
         </div>
       </div>
 
-      <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-2">
-        <span class="material-symbols-outlined text-emerald-600 text-[18px]">task_alt</span>
-        <span>Homeownership / residency verified on barangay &amp; property records. Applicant holds valid residence clearance.</span>
-      </div>
+      ${uploadedId ? `
+        <div class="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h5 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-blue-600 text-[18px]">badge</span>
+                <span>Applicant Submitted Identification Picture on File</span>
+              </h5>
+              <p class="text-[10px] text-slate-500 mt-0.5">Shown from application upload (<code>${escapeHtml(uploadedId.name)}</code>) since no separate deed document was attached.</p>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold shrink-0">VALID ID UPLOAD</span>
+          </div>
+
+          <div class="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-center">
+            ${renderDocMediaBox(uploadedId, 'Applicant Uploaded Valid ID Picture', 'max-h-[320px]', 'gov_id', 0, 'home_proof')}
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] pt-1">
+            <span class="font-mono text-slate-500 truncate">${escapeHtml(uploadedId.name)} • ${escapeHtml(uploadedId.size || 'Uploaded')} • ${escapeHtml(uploadedId.uploaded_at || 'Application Upload')}</span>
+            ${renderFullDocActionLink('gov_id', 0, 'home_proof', 'View Full Document', 'text-brand font-semibold hover:underline flex items-center gap-1 shrink-0 ml-2')}
+          </div>
+        </div>
+      ` : `
+        <div class="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-2">
+          <span class="material-symbols-outlined text-slate-400 text-[36px]">upload_file</span>
+          <p class="text-xs font-semibold text-slate-700">No Proof of Residence or ID Picture Uploaded by Applicant</p>
+          <p class="text-[11px] text-slate-500">You may reject this document check to prompt the applicant to upload their ID, lease, or barangay proof of residence from their dashboard.</p>
+        </div>
+      `}
     </div>
   `;
 }
@@ -2966,10 +3505,7 @@ function renderHomePhotosPreview() {
               File Size: ${escapeHtml(currentPhoto.size || 'Standard')} • ${escapeHtml(currentPhoto.uploaded_at || 'Uploaded by user')}
             </p>
           </div>
-          <a href="${escapeHtml(currentPhoto.url)}" target="_blank" class="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0" title="Open full resolution photo in new tab">
-            <span class="material-symbols-outlined text-[14px]">open_in_new</span>
-            <span>View Full Size</span>
-          </a>
+          ${renderFullDocActionLink('home_photos', activePhotoIdx, 'home_photos', 'View Full Document', 'px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-[11px] font-semibold flex items-center gap-1 transition-colors shrink-0')}
         </div>
       </div>
 
@@ -3052,5 +3588,26 @@ function escapeHtml(text) {
   };
   return String(text || '').replace(/[&<>"']/g, function(m) { return map[m]; });
 }
+
+document.addEventListener('keydown', function(e) {
+  const fullOverlay = document.getElementById('fullDocViewerModal');
+  if (!fullOverlay || fullOverlay.classList.contains('hidden')) {
+    return;
+  }
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+  if (e.key === 'Escape' || (e.key === 'Backspace' && !isEditable)) {
+    e.preventDefault();
+    closeFullDocumentViewer();
+  }
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+  const params = new URLSearchParams(window.location.search);
+  const openDoc = params.get('open_doc');
+  if (openDoc && ['gov_id', 'home_proof', 'home_photos'].includes(openDoc)) {
+    openDocReviewModal(openDoc);
+  }
+});
 </script>
 </body></html>

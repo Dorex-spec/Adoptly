@@ -2,6 +2,7 @@
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission(['gov_id_audit', 'pipeline_approval'], 'Adopters & User Management');
 
 // Helper to enrich db_get_all_users_with_stats() rows with full profile_json inspection fields
 $buildUserDirectory = static function (): array {

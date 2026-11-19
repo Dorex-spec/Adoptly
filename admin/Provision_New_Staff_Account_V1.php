@@ -2,6 +2,7 @@
 header('Content-Type: text/html; charset=UTF-8'); 
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission('staff_management', 'Provision New Staff Account');
 
 $provisionError = '';
 $formFirst = trim((string)($_POST['first_name'] ?? ''));
@@ -25,14 +26,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             4 => ['role' => 'Home Inspector', 'tier' => 'Tier 4 Policy'],
         ];
         $chosen = $tierRoleMap[$formTier] ?? $tierRoleMap[2];
+        $tierMeta = admin_normalize_role_tier($chosen['role']);
+        $rawFlags = array_values(array_map('strval', (array)($_POST['perm_flags'] ?? [])));
+        $validFlagKeys = array_keys(admin_get_permission_catalog());
+        $sanitizedFlags = array_values(array_diff(array_intersect($validFlagKeys, $rawFlags), $tierMeta['locked_flags']));
+
         $staffCode = trim((string)($_POST['staff_code'] ?? ('#STF-' . random_int(1000, 9999))));
         $perms = [
-            'tier' => $chosen['tier'],
+            'tier' => $tierMeta['tier_label'],
             'department' => $formDept,
             'staff_code' => $staffCode,
             'employment_type' => trim((string)($_POST['employment_type'] ?? 'Full-Time Regular Staff')),
             'supervisor' => trim((string)($_POST['supervisor'] ?? 'Dr. Marco Reyes, DVM')),
-            'flags' => array_values(array_map('strval', (array)($_POST['perm_flags'] ?? []))),
+            'flags' => $sanitizedFlags,
+            'flags_configured' => true,
+            'security_method' => 'Authenticator App',
+            'session_timeout_min' => (int)$tierMeta['default_timeout'],
+            'ip_boundary' => 'Quezon City HQ (PH-MNL-QC LAN)',
             'welcome_note' => trim((string)($_POST['welcome_note'] ?? '')),
             'provisioned_by' => get_current_admin_name(),
         ];
@@ -47,6 +57,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'permissions_json' => $perms,
         ]);
         if ($savedId) {
+            if (function_exists('db_log_staff_audit')) {
+                $actor = get_logged_in_admin_profile();
+                db_log_staff_audit([
+                    'staff_id' => (int)$savedId,
+                    'staff_email' => $formEmail,
+                    'staff_name' => $fullName,
+                    'action_type' => 'account_provisioned',
+                    'target_ref' => $staffCode,
+                    'summary' => "Provisioned {$fullName} as {$chosen['role']} ({$tierMeta['tier_label']})",
+                    'actor_name' => $actor['name'],
+                    'actor_email' => $actor['email'],
+                ]);
+            }
             $inspectKey = strtolower(explode('@', $formEmail)[0]);
             header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($inspectKey) . '&notice=provisioned');
             exit;
@@ -290,12 +313,12 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 </div>
 <?php if ($provisionError !== ''): ?>
-<div class="mb-4 p-3 rounded-lg bg-error-container text-white text-xs font-semibold"><?= htmlspecialchars($provisionError) ?></div>
+<div class="mb-4 p-3 rounded-lg bg-error-container text-error border border-error/40 text-xs font-semibold"><?= htmlspecialchars($provisionError) ?></div>
 <?php endif; ?>
 <!-- Main Split Content Grid -->
 <form method="POST" action="Provision_New_Staff_Account_V1.php" id="provisionStaffForm">
 <input type="hidden" name="staff_code" id="inputStaffCode" value="#STF-5820">
-<input type="hidden" name="rbac_tier" id="inputRbacTier" value="4">
+<input type="hidden" name="rbac_tier" id="inputRbacTier" value="2">
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-desktop items-start">
 <!-- LEFT COLUMN: Primary Forms (~68% width -> 8 cols) -->
 <div class="lg:col-span-8 flex flex-col gap-space-xl">
@@ -502,7 +525,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 </div>
 <!-- Tier 4: Home Inspector -->
-<div class="tier-card p-space-md rounded-lg border-2 hover:border-outline-variant cursor-pointer transition-all bg-surface flex flex-col justify-between gap-space-sm border-primary shadow-sm" data-tier="4"><div class="flex flex-col gap-1"><div class="flex items-center justify-between"><span class="font-label-sm font-semibold uppercase tracking-wider text-secondary">Tier 04</span><span class="px-2 py-0.5 rounded font-label-sm font-bold bg-[#e0f2fe] text-[#075985]">Online Screening</span></div><div class="flex items-center gap-2 mt-1"><span class="material-symbols-outlined text-[20px] text-tertiary">video_call</span><span class="font-headline-sm text-headline-sm text-on-surface">Meet &amp; Greet Interviewer</span></div><p class="font-body-sm text-body-sm text-secondary mt-1">Conduct virtual meet &amp; greet sessions, assess adopter suitability, verify pet compatibility via video calls, and record interview assessment outcomes.</p></div><div class="pt-2 border-t border-surface-container-high flex items-center justify-between"><span class="font-label-sm text-[11px] text-secondary">Remote Virtual Assessment Team</span><span class="tier-indicator w-4 h-4 rounded-full border border-secondary flex items-center justify-center"><span class="w-2 h-2 rounded-full hidden"></span></span></div></div>
+<div class="tier-card p-space-md rounded-lg border-2 border-surface-container-high hover:border-outline-variant cursor-pointer transition-all bg-surface flex flex-col justify-between gap-space-sm" data-tier="4"><div class="flex flex-col gap-1"><div class="flex items-center justify-between"><span class="font-label-sm font-semibold uppercase tracking-wider text-secondary">Tier 04</span><span class="px-2 py-0.5 rounded font-label-sm font-bold bg-[#e0f2fe] text-[#075985]">Field Verification</span></div><div class="flex items-center gap-2 mt-1"><span class="material-symbols-outlined text-[20px] text-tertiary">fact_check</span><span class="font-headline-sm text-headline-sm text-on-surface">Home Inspector</span></div><p class="font-body-sm text-body-sm text-secondary mt-1">Conduct residence perimeter checks &amp; virtual meet &amp; greet assessments, verify IDs, and record household evaluation outcomes.</p></div><div class="pt-2 border-t border-surface-container-high flex items-center justify-between"><span class="font-label-sm text-[11px] text-secondary">Field &amp; Virtual Assessment Team</span><span class="tier-indicator w-4 h-4 rounded-full border border-secondary flex items-center justify-center"><span class="w-2 h-2 rounded-full hidden"></span></span></div></div>
 </div>
 </div>
 <!-- SECTION 3: Granular Scope & Permission Flags -->
@@ -514,15 +537,15 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 <div class="flex flex-col">
 <span class="font-headline-sm text-headline-sm text-on-surface">Granular Operational Permission Overrides</span>
-<span class="font-body-sm text-body-sm text-secondary">Pre-populated based on selected Tier (Adoption Screener). Toggle specific capabilities if authorized.</span>
+<span id="provPermSubtitle" class="font-body-sm text-body-sm text-secondary">Pre-populated based on selected Tier (Adoption Screener). Toggle specific capabilities if authorized.</span>
 </div>
 </div>
 <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-mono">Sec 03 / 04</span>
 </div>
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-space-sm" id="permissionsGrid">
 <!-- Perm 1 -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input name="perm_flags[]" value="pipeline_approval" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<label id="prov-row-pipeline_approval" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
+<input id="prov-cb-pipeline_approval" name="perm_flags[]" value="pipeline_approval" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
                 Application Pipeline Approval
@@ -532,8 +555,8 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 </label>
 <!-- Perm 2 -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input name="perm_flags[]" value="gov_id_audit" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<label id="prov-row-gov_id_audit" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
+<input id="prov-cb-gov_id_audit" name="perm_flags[]" value="gov_id_audit" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
                 PhilSys ID &amp; Barangay Clearance Auditing
@@ -543,63 +566,55 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 </label>
 <!-- Perm 3 -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input name="perm_flags[]" value="schedule_meet_greet" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<label id="prov-row-schedule_meet_greet" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
+<input id="prov-cb-schedule_meet_greet" name="perm_flags[]" value="schedule_meet_greet" checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold">Meet &amp; Greet Calendar Control</span>
 <span class="font-body-sm text-body-sm text-secondary">Schedule, reschedule, and assign shelter visiting slots to foster families and adopters.</span>
 </div>
 </label>
 <!-- Perm 4 -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
-<input checked="" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
+<label id="prov-row-audit_export" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container-low hover:bg-surface-container cursor-pointer transition-colors">
+<input id="prov-cb-audit_export" name="perm_flags[]" value="audit_export" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary focus:ring-0" type="checkbox"/>
 <div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface font-semibold">Applicant Direct Messaging</span>
-<span class="font-body-sm text-body-sm text-secondary">Send internal inquiries and standardized screening questionnaires via portal inbox.</span>
+<span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
+                Global Audit Log &amp; CSV Exports
+                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-surface-container-highest text-secondary">SecOps</span>
+</span>
+<span class="font-body-sm text-body-sm text-secondary">View shelter security audit trails and export filtered adoption metrics CSV reports.</span>
 </div>
 </label>
-<!-- Perm 5 (Disabled for Tier 2) -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
-<input class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
+<!-- Perm 5 (Tier 1 Exclusive) -->
+<label id="prov-row-final_contract" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
+<input id="prov-cb-final_contract" name="perm_flags[]" value="final_contract" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
                 Final Legal Contract Execution
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-error-container text-on-error-container">Tier 1 Exclusive</span>
+                <span id="prov-badge-final_contract" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-error-container text-on-error-container">Tier 1 Exclusive</span>
 </span>
-<span class="font-body-sm text-body-sm text-secondary">Countersigning legal adoption ownership certificates and collecting digital adoption fees.</span>
+<span class="font-body-sm text-body-sm text-secondary">Countersigning legal adoption ownership certificates and authorizing handover release.</span>
 </div>
 </label>
-<!-- Perm 6 (Disabled for Tier 2) -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
-<input class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
+<!-- Perm 6 (Clinical / Tier 1 & 3) -->
+<label id="prov-row-medical_records" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
+<input id="prov-cb-medical_records" name="perm_flags[]" value="medical_records" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-                Clinical Prescription Logging
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-secondary-fixed text-on-secondary-fixed">Tier 3 Vet Only</span>
+                Pet Listings &amp; Clinical Medical Logging
+                <span id="prov-badge-medical_records" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-secondary-fixed text-on-secondary-fixed">Tier 1 / 3 Clinical</span>
 </span>
-<span class="font-body-sm text-body-sm text-secondary">Publishing mandatory rabies, microchip, and prescription vaccine schedules.</span>
+<span class="font-body-sm text-body-sm text-secondary">Updating pet listings, intake exams, vaccination status, and microchip clearance.</span>
 </div>
 </label>
-<!-- Perm 7 (Locked) -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
-<input class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
+<!-- Perm 7 (Tier 1 Exclusive) -->
+<label id="prov-row-staff_management" class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed sm:col-span-2">
+<input id="prov-cb-staff_management" name="perm_flags[]" value="staff_management" class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
 <div class="flex flex-col">
 <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-                Global Audit Dump &amp; CSV Exports
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-surface-container-highest text-secondary">SecOps Locked</span>
+                Staff Roster Provisioning &amp; Access Control
+                <span id="prov-badge-staff_management" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-error-container text-on-error-container">Tier 1 Exclusive</span>
 </span>
-<span class="font-body-sm text-body-sm text-secondary">Exporting unmasked shelter database records and historical applicant archives.</span>
-</div>
-</label>
-<!-- Perm 8 (Locked) -->
-<label class="flex items-start gap-space-sm p-space-sm rounded bg-surface-container/50 opacity-60 cursor-not-allowed">
-<input class="mt-0.5 h-4 w-4 rounded accent-primary text-primary" disabled="" type="checkbox"/>
-<div class="flex flex-col">
-<span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-                Staff Roster Provisioning
-                <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-surface-container-highest text-secondary">Super Admin Only</span>
-</span>
-<span class="font-body-sm text-body-sm text-secondary">Adding or removing colleagues and modifying access tiers across shelter portals.</span>
+<span class="font-body-sm text-body-sm text-secondary">Adding or suspending colleagues and modifying access tiers across shelter portals.</span>
 </div>
 </label>
 </div>
@@ -626,7 +641,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span class="font-headline-sm text-headline-sm text-on-surface truncate" id="summaryName">New Staff Member</span>
 <span class="font-body-sm text-body-sm text-secondary truncate" id="summaryEmail">pending@adoptly.ph</span>
 <div class="flex items-center gap-1.5 mt-0.5">
-<span class="px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#e0f2fe] text-[#075985]" id="summaryTierBadge">TIER 04 · INSPECTOR</span>
+<span class="px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#fef3c7] text-[#92400e]" id="summaryTierBadge">TIER 02 · SCREENER</span>
 <span class="font-code-num text-[10px] text-secondary" id="summaryCode">#STF-5820</span>
 </div>
 </div>
@@ -662,24 +677,24 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span class="font-label-sm uppercase tracking-wider text-secondary">Access Surface Matrix</span>
 <div class="flex items-center justify-between text-[11px] font-label-sm">
 <span class="">Adoptions Pipeline</span>
-<span class="font-code-num font-bold text-primary">100% Full</span>
+<span id="surfLblPipeline" class="font-code-num font-bold text-primary">100% Full</span>
 </div>
 <div class="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-<div class="w-full h-full bg-primary rounded-full"></div>
+<div id="surfBarPipeline" class="w-full h-full bg-primary rounded-full transition-all"></div>
 </div>
 <div class="flex items-center justify-between text-[11px] font-label-sm mt-1">
 <span class="">Medical Records</span>
-<span class="font-code-num font-bold text-secondary">Read Only</span>
+<span id="surfLblMedical" class="font-code-num font-bold text-secondary">0% Restricted</span>
 </div>
 <div class="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-<div class="w-1/3 h-full bg-secondary rounded-full"></div>
+<div id="surfBarMedical" class="w-0 h-full bg-secondary rounded-full transition-all"></div>
 </div>
 <div class="flex items-center justify-between text-[11px] font-label-sm mt-1">
-<span class="">Legal Deeds &amp; Finance</span>
-<span class="font-code-num font-bold text-secondary">0% Restricted</span>
+<span class="">Legal Deeds &amp; Staff Admin</span>
+<span id="surfLblLegal" class="font-code-num font-bold text-secondary">0% Restricted</span>
 </div>
 <div class="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
-<div class="w-0 h-full bg-error rounded-full"></div>
+<div id="surfBarLegal" class="w-0 h-full bg-error rounded-full transition-all"></div>
 </div>
 </div>
 </div>
@@ -812,7 +827,82 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
     if(dept) dept.addEventListener('change', updateProfile);
     if(facility) facility.addEventListener('change', updateProfile);
 
-    // Interactive Tier Card Selector
+    // Interactive Tier Card Selector & Permission Sync
+    const tierMatrixConfig = {
+      '1': {
+        badgeText: 'TIER 01 · SHELTER ADMIN',
+        badgeClass: 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-primary-fixed text-on-primary-fixed',
+        subtitle: 'Pre-populated based on selected Tier (Shelter Admin — Full Governance).',
+        defaults: ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'audit_export', 'final_contract', 'medical_records', 'staff_management'],
+        locked: [],
+        surface: { pipe: ['100% Full', '100%'], med: ['100% Clinical Write', '100%'], leg: ['100% Sign-off & Admin', '100%'] }
+      },
+      '2': {
+        badgeText: 'TIER 02 · SCREENER',
+        badgeClass: 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#fef3c7] text-[#92400e]',
+        subtitle: 'Pre-populated based on selected Tier (Adoption Screener). Toggle specific capabilities if authorized.',
+        defaults: ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet'],
+        locked: ['final_contract', 'medical_records', 'staff_management'],
+        surface: { pipe: ['100% Full', '100%'], med: ['0% Restricted', '0%'], leg: ['0% Restricted', '0%'] }
+      },
+      '3': {
+        badgeText: 'TIER 03 · CARETAKER',
+        badgeClass: 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#d1fae5] text-[#065f46]',
+        subtitle: 'Pre-populated based on selected Tier (Shelter Caretaker). Clinical & pet listings unlocked.',
+        defaults: ['medical_records'],
+        locked: ['final_contract', 'staff_management'],
+        surface: { pipe: ['0% Restricted', '0%'], med: ['100% Clinical Write', '100%'], leg: ['0% Restricted', '0%'] }
+      },
+      '4': {
+        badgeText: 'TIER 04 · INSPECTOR',
+        badgeClass: 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#e0f2fe] text-[#075985]',
+        subtitle: 'Pre-populated based on selected Tier (Home Inspector). Field & ID verification access.',
+        defaults: ['gov_id_audit', 'schedule_meet_greet'],
+        locked: ['final_contract', 'medical_records', 'staff_management'],
+        surface: { pipe: ['65% Field & Meet', '65%'], med: ['0% Restricted', '0%'], leg: ['0% Restricted', '0%'] }
+      }
+    };
+
+    function applyTierSelection(tier) {
+      const cfg = tierMatrixConfig[String(tier)] || tierMatrixConfig['2'];
+      if (hiddenTier) hiddenTier.value = String(tier);
+      if (summaryTierBadge) {
+        summaryTierBadge.textContent = cfg.badgeText;
+        summaryTierBadge.className = cfg.badgeClass;
+      }
+      const subEl = document.getElementById('provPermSubtitle');
+      if (subEl) subEl.textContent = cfg.subtitle;
+
+      ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'audit_export', 'final_contract', 'medical_records', 'staff_management'].forEach(flag => {
+        const cb = document.getElementById('prov-cb-' + flag);
+        const row = document.getElementById('prov-row-' + flag);
+        const isLocked = cfg.locked.indexOf(flag) !== -1;
+        const isDefault = cfg.defaults.indexOf(flag) !== -1;
+        if (cb) {
+          cb.disabled = isLocked;
+          cb.checked = !isLocked && isDefault;
+        }
+        if (row) {
+          row.className = 'flex items-start gap-space-sm p-space-sm rounded transition-colors ' +
+            (isLocked ? 'bg-surface-container/50 opacity-60 cursor-not-allowed' : 'bg-surface-container-low hover:bg-surface-container cursor-pointer') +
+            (flag === 'staff_management' ? ' sm:col-span-2' : '');
+        }
+      });
+
+      const sp = document.getElementById('surfLblPipeline');
+      const bp = document.getElementById('surfBarPipeline');
+      const sm = document.getElementById('surfLblMedical');
+      const bm = document.getElementById('surfBarMedical');
+      const sl = document.getElementById('surfLblLegal');
+      const bl = document.getElementById('surfBarLegal');
+      if (sp) sp.textContent = cfg.surface.pipe[0];
+      if (bp) bp.style.width = cfg.surface.pipe[1];
+      if (sm) sm.textContent = cfg.surface.med[0];
+      if (bm) bm.style.width = cfg.surface.med[1];
+      if (sl) sl.textContent = cfg.surface.leg[0];
+      if (bl) bl.style.width = cfg.surface.leg[1];
+    }
+
     const cards = document.querySelectorAll('.tier-card');
     const hiddenTier = document.getElementById('inputRbacTier');
     cards.forEach(card => {
@@ -843,24 +933,13 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
         }
 
         const tier = card.getAttribute('data-tier');
-        if (hiddenTier && tier) hiddenTier.value = tier;
-        if(summaryTierBadge) {
-          if (tier === '1') {
-            summaryTierBadge.textContent = 'TIER 01 · SHELTER ADMIN';
-            summaryTierBadge.className = 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-primary-fixed text-on-primary-fixed';
-          } else if (tier === '2') {
-            summaryTierBadge.textContent = 'TIER 02 · SCREENER';
-            summaryTierBadge.className = 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#fef3c7] text-[#92400e]';
-          } else if (tier === '3') {
-            summaryTierBadge.textContent = 'TIER 03 · CARETAKER';
-            summaryTierBadge.className = 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#d1fae5] text-[#065f46]';
-          } else if (tier === '4') {
-            summaryTierBadge.textContent = 'TIER 04 · INSPECTOR';
-            summaryTierBadge.className = 'px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#e0f2fe] text-[#075985]';
-          }
-        }
+        if (tier) applyTierSelection(tier);
       });
     });
+
+    // Ensure card visual state matches initial Tier 2 default cleanly
+    const defaultTierCard = document.querySelector('.tier-card[data-tier="2"]');
+    if (defaultTierCard) defaultTierCard.click();
 
     const form = document.getElementById('provisionStaffForm');
     const btnSubmit = document.getElementById('btnSubmitInvite');

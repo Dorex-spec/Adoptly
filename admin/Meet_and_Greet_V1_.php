@@ -6,6 +6,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission('schedule_meet_greet', 'Meet & Greet Evaluation');
 
 // Handle AJAX or POST save request for Meet & Greet rubric
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {

@@ -84,6 +84,189 @@ HTML;
     }
 }
 
+if (!function_exists('admin_get_permission_catalog')) {
+    /**
+     * Canonical RBAC capability flags shared across Staff Access, Provisioning, and page guards.
+     *
+     * @return array<string, array<string, string>>
+     */
+    function admin_get_permission_catalog(): array
+    {
+        return [
+            'pipeline_approval' => [
+                'label' => 'Application Pipeline Approval (Stage 1-3)',
+                'description' => 'Permits moving applicants through preliminary reviews and triage queues',
+            ],
+            'gov_id_audit' => [
+                'label' => 'Gov ID & Barangay Clearance Verification',
+                'description' => 'Authorized to inspect PhilSys IDs, adopter profiles, and landlord consent letters',
+            ],
+            'schedule_meet_greet' => [
+                'label' => 'Schedule Meet & Greet Sessions',
+                'description' => 'Calendar booking access and interview rubric evaluation for visitation rooms',
+            ],
+            'final_contract' => [
+                'label' => 'Final Contract Sign-off & Handover Release',
+                'description' => 'Requires Tier 1 Shelter Admin clearance to counter-sign legal contracts and release pets',
+            ],
+            'medical_records' => [
+                'label' => 'Modify Pet Medical & Clinical Records',
+                'description' => 'Requires Clinical / Caretaker or Tier 1 scope for listings, intake, and health clearances',
+            ],
+            'audit_export' => [
+                'label' => 'Security Audit Log & CSV Metrics Exports',
+                'description' => 'Access security audit trails and export operational shelter analytics CSVs',
+            ],
+            'staff_management' => [
+                'label' => 'Staff Roster, Provisioning & Access Control',
+                'description' => 'Requires Tier 1 Admin clearance to invite staff, change role tiers, or reset credentials',
+            ],
+        ];
+    }
+}
+
+if (!function_exists('admin_normalize_role_tier')) {
+    /**
+     * Maps any legacy or canonical staff role_level string into normalized Tier 1-4 RBAC policy rules.
+     *
+     * @return array<string, mixed>
+     */
+    function admin_normalize_role_tier(string $roleLevel): array
+    {
+        $r = strtolower(trim($roleLevel));
+        if (str_contains($r, 'super') || str_contains($r, 'admin')) {
+            $isSuper = str_contains($r, 'super');
+            return [
+                'tier_num' => 1,
+                'tier_label' => 'Tier 1 Policy',
+                'tier_group' => 'Tier 1',
+                'role_label' => $isSuper ? 'Super Administration' : 'Shelter Admin',
+                'tier_select' => $isSuper
+                    ? 'Tier 1: Super Administration (Root Access)'
+                    : 'Tier 1: Shelter Admin (Full Access)',
+                'default_flags' => ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'final_contract', 'medical_records', 'audit_export', 'staff_management'],
+                'locked_flags' => [],
+                'default_timeout' => $isSuper ? 15 : 30,
+            ];
+        }
+        if (str_contains($r, 'screener') || str_contains($r, 'counselor') || str_contains($r, 'coordinator')) {
+            return [
+                'tier_num' => 2,
+                'tier_label' => 'Tier 2 Policy',
+                'tier_group' => 'Tier 2',
+                'role_label' => 'Adoption Screener',
+                'tier_select' => 'Tier 2: Adoption Screener (Vetting Access)',
+                'default_flags' => ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet'],
+                'locked_flags' => ['final_contract', 'medical_records', 'staff_management'],
+                'default_timeout' => 30,
+            ];
+        }
+        if (str_contains($r, 'caretaker') || str_contains($r, 'vet')) {
+            return [
+                'tier_num' => 3,
+                'tier_label' => 'Tier 3 Policy',
+                'tier_group' => 'Tier 3',
+                'role_label' => 'Shelter Caretaker',
+                'tier_select' => 'Tier 3: Shelter Caretaker (Pet & Health Log Access)',
+                'default_flags' => ['medical_records'],
+                'locked_flags' => ['final_contract', 'staff_management'],
+                'default_timeout' => 30,
+            ];
+        }
+        return [
+            'tier_num' => 4,
+            'tier_label' => 'Tier 4 Policy',
+            'tier_group' => 'Tier 4',
+            'role_label' => 'Home Inspector',
+            'tier_select' => 'Tier 4: Home Inspector (Field Verification Access)',
+            'default_flags' => ['gov_id_audit', 'schedule_meet_greet'],
+            'locked_flags' => ['final_contract', 'medical_records', 'staff_management'],
+            'default_timeout' => 30,
+        ];
+    }
+}
+
+if (!function_exists('admin_is_protected_super_admin')) {
+    /**
+     * Checks whether a staff row or formatted profile is a protected Super Admin account.
+     */
+    function admin_is_protected_super_admin(array $staffOrRow): bool
+    {
+        if (function_exists('db_is_protected_super_admin_row')) {
+            return db_is_protected_super_admin_row($staffOrRow);
+        }
+        $roleLower = strtolower(trim((string)($staffOrRow['role_level'] ?? $staffOrRow['role'] ?? '')));
+        return str_contains($roleLower, 'super');
+    }
+}
+
+if (!function_exists('admin_get_staff_effective_flags')) {
+    /**
+     * Resolves canonical active capability flags from a staff row or formatted profile.
+     *
+     * @return array<int, string>
+     */
+    function admin_get_staff_effective_flags(array $staffOrRow): array
+    {
+        $validKeys = array_keys(admin_get_permission_catalog());
+        if (admin_is_protected_super_admin($staffOrRow)) {
+            return $validKeys;
+        }
+
+        $perms = [];
+        if (isset($staffOrRow['permissions']) && is_array($staffOrRow['permissions'])) {
+            $perms = $staffOrRow['permissions'];
+        } elseif (!empty($staffOrRow['permissions_json'])) {
+            $dec = is_array($staffOrRow['permissions_json'])
+                ? $staffOrRow['permissions_json']
+                : json_decode((string)$staffOrRow['permissions_json'], true);
+            if (is_array($dec)) {
+                $perms = $dec;
+            }
+        }
+
+        $roleRaw = (string)($staffOrRow['role_level'] ?? $staffOrRow['role'] ?? 'Adoption Screener');
+        $tierMeta = admin_normalize_role_tier($roleRaw);
+        $locked = $tierMeta['locked_flags'];
+
+        if (!empty($perms['flags_configured']) && isset($perms['flags']) && is_array($perms['flags'])) {
+            $flags = array_values(array_intersect($validKeys, array_map('strval', $perms['flags'])));
+            return array_values(array_diff($flags, $locked));
+        }
+
+        if (isset($perms['flags']) && is_array($perms['flags']) && !empty($perms['flags'])) {
+            $flags = array_values(array_intersect($validKeys, array_map('strval', $perms['flags'])));
+            return array_values(array_diff($flags, $locked));
+        }
+
+        // Convert legacy boolean keys seeded into staff_accounts.
+        $legacyMap = [
+            'all_modules' => $tierMeta['default_flags'],
+            'review_applications' => ['pipeline_approval', 'gov_id_audit'],
+            'schedule_interviews' => ['schedule_meet_greet'],
+            'approve_contracts' => ['final_contract'],
+            'intake_health' => ['medical_records'],
+            'vet_clearance' => ['medical_records'],
+            'manage_staff' => ['staff_management'],
+        ];
+        $mapped = [];
+        $hasLegacyKey = false;
+        foreach ($legacyMap as $k => $targets) {
+            if (!empty($perms[$k])) {
+                $hasLegacyKey = true;
+                foreach ($targets as $t) {
+                    $mapped[] = $t;
+                }
+            }
+        }
+        if ($hasLegacyKey) {
+            return array_values(array_diff(array_unique($mapped), $locked));
+        }
+
+        return $tierMeta['default_flags'];
+    }
+}
+
 if (!function_exists('admin_require_login')) {
     /**
      * Enforces an authenticated, verified active staff session on protected admin portal pages.
@@ -108,6 +291,21 @@ if (!function_exists('admin_require_login')) {
                 }
             }
         }
+
+        // Enforce inactivity session timeout if configured in staff permissions.
+        if ($verifiedStaff) {
+            $perms = !empty($verifiedStaff['permissions_json']) ? json_decode((string)$verifiedStaff['permissions_json'], true) : [];
+            $tierMeta = admin_normalize_role_tier((string)($verifiedStaff['role_level'] ?? ''));
+            $timeoutMin = is_array($perms) && !empty($perms['session_timeout_min'])
+                ? max(5, (int)$perms['session_timeout_min'])
+                : (int)$tierMeta['default_timeout'];
+            $lastAct = (int)($_SESSION['admin_last_activity'] ?? 0);
+            if ($lastAct > 0 && (time() - $lastAct) > ($timeoutMin * 60)) {
+                $verifiedStaff = null;
+                $expiredRedirect = true;
+            }
+        }
+
         if (!$verifiedStaff) {
             unset(
                 $_SESSION['admin_logged_in'],
@@ -116,16 +314,116 @@ if (!function_exists('admin_require_login')) {
                 $_SESSION['admin_user'],
                 $_SESSION['admin_role'],
                 $_SESSION['admin_email'],
-                $_SESSION['admin_id']
+                $_SESSION['admin_id'],
+                $_SESSION['admin_last_activity']
             );
-            header('Location: LOG_IN_ADMIN.php?error=unverified');
+            $qs = !empty($expiredRedirect) ? 'error=session_expired' : 'error=unverified';
+            header('Location: LOG_IN_ADMIN.php?' . $qs);
             exit;
         }
+        $_SESSION['admin_last_activity'] = time();
         $_SESSION['admin_id'] = (int)($verifiedStaff['id'] ?? 0);
         $_SESSION['admin_email'] = (string)($verifiedStaff['email'] ?? $_SESSION['admin_email'] ?? '');
         $_SESSION['admin_username'] = (string)($verifiedStaff['full_name'] ?? $verifiedStaff['username'] ?? $_SESSION['admin_username'] ?? '');
         $_SESSION['admin_user'] = $_SESSION['admin_username'];
         $_SESSION['admin_role'] = (string)($verifiedStaff['role_level'] ?? $_SESSION['admin_role'] ?? 'Super Admin');
+    }
+}
+
+if (!function_exists('admin_has_permission')) {
+    /**
+     * Checks whether the current or given staff member holds a specific RBAC flag.
+     */
+    function admin_has_permission(string $flag, ?array $staffProfile = null): bool
+    {
+        $profile = $staffProfile ?? get_logged_in_admin_profile();
+        $flags = $profile['effective_flags'] ?? admin_get_staff_effective_flags($profile);
+        return in_array($flag, $flags, true);
+    }
+}
+
+if (!function_exists('admin_can_access_page')) {
+    /**
+     * Determines whether the current or provided staff profile may access an admin portal page.
+     */
+    function admin_can_access_page(string $hrefOrFilename, ?array $staffProfile = null): bool
+    {
+        $path = basename((string)(parse_url($hrefOrFilename, PHP_URL_PATH) ?: $hrefOrFilename));
+        parse_str((string)(parse_url($hrefOrFilename, PHP_URL_QUERY) ?: ''), $qs);
+        $reqs = match ($path) {
+            'v1_dashboard.php', 'alert_notif.php' => [],
+            'ADOPTION_REVIEW_V1.php' => ['pipeline_approval', 'gov_id_audit'],
+            'Meet_and_Greet_V1_.php' => ['schedule_meet_greet'],
+            'Adoption_Contracts_.php', 'READY_FOR_ADOPTION_V1.php' => ['final_contract'],
+            'PET_LISTING_V1.php', 'INTAKE_AND_HEALTH_MANAGEMENT_V1.php', 'ADD_PET_LISTING.php' => ['medical_records'],
+            'Adopters_and_User_Management_V1.php' => ['gov_id_audit', 'pipeline_approval'],
+            'STAFF_ACCESS_AND_ROLE_PERMISION_.php', 'Provision_New_Staff_Account_V1.php' => ['staff_management'],
+            'ADOPTION_METRICS_V1_.php' => ((($qs['tab'] ?? '') === 'audit' || ($qs['tab'] ?? '') === 'export') ? ['audit_export'] : ['audit_export', 'pipeline_approval']),
+            default => [],
+        };
+        if (empty($reqs)) {
+            return true;
+        }
+        foreach ($reqs as $flag) {
+            if (admin_has_permission($flag, $staffProfile)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('admin_require_permission')) {
+    /**
+     * Enforces one or more acceptable RBAC flags on a module or action; blocks unauthorized tiers.
+     *
+     * @param string|array<int, string> $requiredFlags
+     */
+    function admin_require_permission(string|array $requiredFlags, string $moduleName = 'this module'): void
+    {
+        if (PHP_SAPI === 'cli' && !defined('ADOPTLY_ENFORCE_ADMIN_AUTH_IN_CLI')) {
+            return;
+        }
+        $flags = is_array($requiredFlags) ? $requiredFlags : [$requiredFlags];
+        $profile = get_logged_in_admin_profile();
+        foreach ($flags as $f) {
+            if ($f !== '' && admin_has_permission((string)$f, $profile)) {
+                return;
+            }
+        }
+
+        if (function_exists('db_log_staff_audit')) {
+            db_log_staff_audit([
+                'staff_id' => (int)($profile['db_id'] ?? 0),
+                'staff_email' => (string)($profile['email'] ?? ''),
+                'staff_name' => (string)($profile['name'] ?? ''),
+                'action_type' => 'access_denied',
+                'target_ref' => basename((string)($_SERVER['PHP_SELF'] ?? 'admin')),
+                'summary' => 'Blocked access to ' . $moduleName . ' (missing permission: ' . implode(' or ', $flags) . ')',
+                'actor_name' => (string)($profile['name'] ?? ''),
+                'actor_email' => (string)($profile['email'] ?? ''),
+            ]);
+        }
+
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+            || (isset($_SERVER['CONTENT_TYPE']) && str_contains($_SERVER['CONTENT_TYPE'], 'application/json'))
+            || isset($_POST['ajax'])
+            || isset($_POST['ajax_action']);
+        if ($isAjax) {
+            if (!headers_sent()) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=UTF-8');
+            }
+            echo json_encode([
+                'success' => false,
+                'status' => 'error',
+                'message' => 'Access denied: Your role (' . ($profile['role'] ?? 'Staff') . ') lacks permission for ' . $moduleName . '.',
+            ]);
+            exit;
+        }
+
+        header('Location: v1_dashboard.php?denied=1&module=' . urlencode($moduleName) . '&req=' . urlencode(implode(',', $flags)));
+        exit;
     }
 }
 
@@ -170,7 +468,7 @@ if (!function_exists('admin_format_staff_record')) {
 
         $name = trim((string)($row['full_name'] ?? 'Adoptly Staff'));
         $email = trim((string)($row['email'] ?? 'staff@adoptly.ph'));
-        $role = trim((string)($row['role_level'] ?? $row['role'] ?? 'Adoption Screener'));
+        $roleRaw = trim((string)($row['role_level'] ?? $row['role'] ?? 'Adoption Screener'));
         $hub = trim((string)($row['shelter_hub'] ?? $row['hub'] ?? 'Quezon City Shelter HQ'));
         $status = trim((string)($row['status'] ?? 'active'));
         $dept = trim((string)($row['department'] ?? ($perms['department'] ?? 'Operations Command')));
@@ -182,34 +480,31 @@ if (!function_exists('admin_format_staff_record')) {
             $initials = 'AS';
         }
 
-        $roleLower = strtolower($role);
-        if (strpos($roleLower, 'super') !== false || strpos($roleLower, 'admin') !== false) {
+        $tierMeta = admin_normalize_role_tier($roleRaw);
+        $tierNum = (int)$tierMeta['tier_num'];
+        if ($tierNum === 1) {
             $avatarBg = 'bg-primary text-white border-primary';
             $rolePill = 'bg-primary/10 text-primary border-primary/20';
             $roleDot = 'bg-primary';
-            $tier = trim((string)($perms['tier'] ?? 'Tier 1 Policy'));
-            $tierSelect = strpos($roleLower, 'super') !== false
-                ? 'Tier 1: Super Administration (Root Access)'
-                : 'Tier 1: Shelter Admin (Full Access)';
-        } elseif (strpos($roleLower, 'screener') !== false || strpos($roleLower, 'counselor') !== false) {
+        } elseif ($tierNum === 2) {
             $avatarBg = 'bg-amber-100 text-amber-800 border-amber-300';
             $rolePill = 'bg-amber-50 text-amber-800 border-amber-200';
             $roleDot = 'bg-amber-600';
-            $tier = trim((string)($perms['tier'] ?? 'Tier 2 Policy'));
-            $tierSelect = 'Tier 2: Adoption Screener (Vetting Access)';
-        } elseif (strpos($roleLower, 'caretaker') !== false || strpos($roleLower, 'vet') !== false) {
+        } elseif ($tierNum === 3) {
             $avatarBg = 'bg-emerald-100 text-emerald-800 border-emerald-300';
             $rolePill = 'bg-emerald-50 text-emerald-800 border-emerald-200';
             $roleDot = 'bg-emerald-600';
-            $tier = trim((string)($perms['tier'] ?? 'Tier 3 Policy'));
-            $tierSelect = 'Tier 3: Shelter Caretaker (Pet & Health Log Access)';
         } else {
             $avatarBg = 'bg-tertiary/10 text-tertiary border-tertiary/20';
             $rolePill = 'bg-tertiary/10 text-tertiary border-tertiary/20';
             $roleDot = 'bg-tertiary';
-            $tier = trim((string)($perms['tier'] ?? 'Tier 4 Policy'));
-            $tierSelect = 'Tier 4: Home Inspector (Field Verification Access)';
         }
+        $role = $roleRaw !== '' ? $roleRaw : (string)$tierMeta['role_label'];
+        $tier = trim((string)($perms['tier'] ?? $tierMeta['tier_label']));
+        $tierSelect = (string)$tierMeta['tier_select'];
+        $effectiveFlags = admin_get_staff_effective_flags(array_merge($row, ['permissions' => $perms, 'role' => $role]));
+        $timeoutMin = !empty($perms['session_timeout_min']) ? max(5, (int)$perms['session_timeout_min']) : (int)$tierMeta['default_timeout'];
+        $ipBoundary = trim((string)($perms['ip_boundary'] ?? 'Quezon City HQ (PH-MNL-QC LAN)'));
 
         $isActiveNow = $activeEmail !== null && $activeEmail !== '' && strcasecmp($email, $activeEmail) === 0;
         $codeNum = str_pad((string)((int)($row['id'] ?? 1)), 4, '0', STR_PAD_LEFT);
@@ -227,13 +522,19 @@ if (!function_exists('admin_format_staff_record')) {
             'full_name' => $name,
             'username' => trim((string)($row['username'] ?? '')),
             'role' => $role,
+            'role_normalized' => (string)$tierMeta['role_label'],
             'tier' => $tier,
+            'tier_num' => $tierNum,
+            'tier_filter_group' => (string)$tierMeta['tier_group'],
             'tier_select' => $tierSelect,
             'email' => $email,
             'department' => $dept,
             'hub' => db_normalize_ph_location($hub) === '' ? $hub : db_normalize_ph_location($hub),
             'security' => $secMethod,
-            'security_icon' => stripos($secMethod, 'hardware') !== false ? 'verified_user' : 'lock',
+            'security_method' => $secMethod,
+            'session_timeout_min' => $timeoutMin,
+            'ip_boundary' => $ipBoundary,
+            'security_icon' => stripos($secMethod, 'hardware') !== false ? 'verified_user' : (stripos($secMethod, 'yubikey') !== false ? 'vpn_key' : 'lock'),
             'security_class' => $status === 'suspended'
                 ? 'text-red-800 bg-red-50 border-red-200'
                 : 'text-emerald-800 bg-emerald-50 border-emerald-200',
@@ -248,6 +549,9 @@ if (!function_exists('admin_format_staff_record')) {
             'default_last_active' => $lastActive,
             'status' => $status,
             'is_active_now' => $isActiveNow,
+            'effective_flags' => $effectiveFlags,
+            'flags_configured' => !empty($perms['flags_configured']),
+            'is_protected_super_admin' => admin_is_protected_super_admin($row),
             'permissions' => $perms,
         ];
     }
@@ -311,6 +615,13 @@ if (!function_exists('get_logged_in_admin_profile')) {
             'default_last_active' => 'Active Now',
             'status' => 'active',
             'is_active_now' => true,
+            'is_protected_super_admin' => true,
+            'tier_num' => 1,
+            'tier_filter_group' => 'Tier 1',
+            'effective_flags' => ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'final_contract', 'medical_records', 'audit_export', 'staff_management'],
+            'session_timeout_min' => 15,
+            'ip_boundary' => 'Quezon City HQ (PH-MNL-QC LAN)',
+            'permissions' => ['tier' => 'Tier 1 Policy', 'all_modules' => true],
         ];
     }
 }

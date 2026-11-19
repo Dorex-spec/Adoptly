@@ -6,6 +6,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
+admin_require_permission('medical_records', 'Add / Edit Pet Listing');
 
 $successMsg = '';
 $errorMsg = '';
