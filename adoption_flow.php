@@ -25,7 +25,7 @@ function adoption_flow_percent(string $step): int
     $required = match ($step) {
         'profile' => ['first_name', 'last_name', 'email', 'phone', 'address', 'city', 'state', 'zip'],
         'adoption' => [
-            'adoption_category', 'shelter_location', 'pet_name', 'occupants_count',
+            'shelter_location', 'pet_name', 'occupants_count',
             'occupants_details', 'experience_level', 'financial_responsibility', 'adoption_reason',
         ],
         'household' => [
@@ -264,6 +264,31 @@ if (!function_exists('compute_user_initials')) {
         }
 
         return 'NA';
+    }
+}
+
+if (!function_exists('adoption_get_preferred_category')) {
+    /**
+     * Resolve logged-in adopter's optional Target Adoption Category ('dog', 'cat', 'other', or '').
+     */
+    function adoption_get_preferred_category(): string
+    {
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+            session_start();
+        }
+        $email = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
+        if ($email === '') {
+            return '';
+        }
+        $cat = strtolower(trim((string)($_SESSION['adoption_information']['adoption_category'] ?? '')));
+        if (!in_array($cat, ['dog', 'cat', 'other'], true) && function_exists('db_get_user_profile_data')) {
+            $prof = db_get_user_profile_data($email);
+            if (!empty($prof['adoption_information']) && is_array($prof['adoption_information'])) {
+                $_SESSION['adoption_information'] = $prof['adoption_information'];
+                $cat = strtolower(trim((string)($prof['adoption_information']['adoption_category'] ?? '')));
+            }
+        }
+        return in_array($cat, ['dog', 'cat', 'other'], true) ? $cat : '';
     }
 }
 

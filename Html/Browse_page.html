@@ -54,23 +54,23 @@ tailwind.config = {
         </div>
 
                 <form id="filterForm" class="space-y-3" onsubmit="event.preventDefault();">
-          <!-- Pet Type (Accordion Dropdown) -->
+          <!-- Pet Type (Accordion Multi-Select Dropdown) -->
           <div class="filter-group">
             <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
-              <div class="flex items-center gap-3">
-                <i class="fa-solid fa-paw text-brand text-sm w-4"></i>
-                <span class="text-xs font-medium text-gray-700" id="selectedPetTypeLabel">Pet Type</span>
+              <div class="flex items-center gap-3 min-w-0">
+                <i class="fa-solid fa-paw text-brand text-sm w-4 shrink-0"></i>
+                <span class="text-xs font-medium text-gray-700 truncate" id="selectedPetTypeLabel">Pet Type</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron shrink-0"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="All" checked> All Animals</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Dog"> Dogs</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Cat"> Cats</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Rabbit"> Rabbits</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Bird"> Birds</label>
-            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Hamster"> Hamsters</label>
-            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="typeFilter" class="type-filter rounded-full text-brand" value="Other"> Other Pets</label>
+            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600" id="typeFilterContainer">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="All" checked> All Animals</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Dog"> Dogs</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Cat"> Cats</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Rabbit"> Rabbits</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Bird"> Birds / Parrots</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Hamster"> Hamsters</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Other"> Other Pets (Birds, Rabbits &amp; Hamsters)</label>
             </div>
             <!-- Hidden native select for backwards compatibility / URL query handling -->
             <select id="filterType" class="hidden">
@@ -510,13 +510,13 @@ document.addEventListener('DOMContentLoaded', () => {
         window.AdoptlyFavorites.refresh(data.pets);
       }
       buildPetCards(data.pets);
-      initPageLogic();
+      initPageLogic(data.adoptionCategory || '');
     })
     .catch(err => {
       console.warn('API fetch notice, using verified complete 92-pet catalog:', err);
       if (Array.isArray(window.FALLBACK_PETS) && window.FALLBACK_PETS.length > 0) {
         buildPetCards(window.FALLBACK_PETS);
-        initPageLogic();
+        initPageLogic('');
       } else {
         document.getElementById('petsLoadError')?.classList.remove('hidden');
       }
@@ -674,7 +674,94 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function initPageLogic() {
+  function getSelectedTypeValues() {
+    const checkedSpecific = Array.from(document.querySelectorAll('input[name="typeFilter"]:checked'))
+      .map(el => el.value.toLowerCase().trim())
+      .filter(v => v && v !== 'all');
+    if (checkedSpecific.length > 0) {
+      return checkedSpecific;
+    }
+    const selectVal = (filterType?.value || 'All').toLowerCase().trim();
+    return (selectVal && selectVal !== 'all') ? [selectVal] : [];
+  }
+
+  function cardMatchesSelectedTypes(card, selectedTypes) {
+    if (!selectedTypes || selectedTypes.length === 0) {
+      return true;
+    }
+    const petType = (card.dataset.type || '').toLowerCase().trim();
+    if (selectedTypes.includes(petType)) {
+      return true;
+    }
+    if (selectedTypes.includes('other') && petType !== 'dog' && petType !== 'cat') {
+      return true;
+    }
+    return false;
+  }
+
+  function syncTypeFilterUI(expandIfFiltered = false) {
+    const allCheckbox = document.querySelector('input[name="typeFilter"][value="All"]');
+    const specificChecked = Array.from(document.querySelectorAll('input[name="typeFilter"]:checked'))
+      .filter(el => el.value !== 'All');
+    const typeLabel = document.getElementById('selectedPetTypeLabel');
+
+    if (specificChecked.length === 0) {
+      if (allCheckbox) allCheckbox.checked = true;
+      if (typeLabel) typeLabel.textContent = 'Pet Type';
+      if (filterType) filterType.value = 'All';
+      return;
+    }
+
+    if (allCheckbox) allCheckbox.checked = false;
+    const displayNames = specificChecked
+      .filter(el => el.value !== 'Other')
+      .map(el => el.value);
+    const labelParts = displayNames.length > 0 ? displayNames : ['Other'];
+    if (typeLabel) typeLabel.textContent = `Pet Type: ${labelParts.join(', ')}`;
+    if (filterType) filterType.value = labelParts.length === 1 ? labelParts[0] : 'All';
+
+    if (expandIfFiltered) {
+      const container = document.getElementById('typeFilterContainer');
+      const header = container?.previousElementSibling;
+      const chevron = header?.querySelector('.chevron');
+      if (container) container.classList.remove('hidden');
+      if (chevron) chevron.classList.add('rotate-180');
+    }
+  }
+
+  function applyTypeSelection(targetValues, expandAccordion = false) {
+    const allInputs = Array.from(document.querySelectorAll('input[name="typeFilter"]'));
+    allInputs.forEach(input => { input.checked = false; });
+
+    const normalizedSet = new Set();
+    targetValues.forEach(rawVal => {
+      const lower = String(rawVal || '').toLowerCase().trim();
+      if (lower.startsWith('dog')) normalizedSet.add('Dog');
+      else if (lower.startsWith('cat')) normalizedSet.add('Cat');
+      else if (lower.startsWith('rabbit')) normalizedSet.add('Rabbit');
+      else if (lower.startsWith('bird') || lower.startsWith('parrot')) normalizedSet.add('Bird');
+      else if (lower.startsWith('hamster')) normalizedSet.add('Hamster');
+      else if (lower.startsWith('other')) {
+        normalizedSet.add('Bird');
+        normalizedSet.add('Rabbit');
+        normalizedSet.add('Hamster');
+        normalizedSet.add('Other');
+      }
+    });
+
+    if (normalizedSet.size === 0) {
+      const allBox = document.querySelector('input[name="typeFilter"][value="All"]');
+      if (allBox) allBox.checked = true;
+    } else {
+      normalizedSet.forEach(val => {
+        const box = document.querySelector(`input[name="typeFilter"][value="${val}"]`);
+        if (box) box.checked = true;
+      });
+    }
+    syncTypeFilterUI(expandAccordion);
+  }
+
+  function initPageLogic(preferredCategory = '') {
     petCards = Array.from(petsGrid.querySelectorAll('.pet-card'));
     catalogOrder = [...petCards];
     originalOrder = [...petCards].sort(compareNames);
@@ -745,22 +832,41 @@ document.addEventListener('DOMContentLoaded', () => {
     const queryParam = urlParams.get('q') || urlParams.get('search');
     const sizeParam = urlParams.get('size');
 
-    if (typeParam) {
-      const lowerType = typeParam.toLowerCase().trim();
-      let matchedVal = 'All';
-      if (lowerType.startsWith('dog')) matchedVal = 'Dog';
-      else if (lowerType.startsWith('cat')) matchedVal = 'Cat';
-      else if (lowerType.startsWith('rabbit')) matchedVal = 'Rabbit';
-      else if (lowerType.startsWith('bird')) matchedVal = 'Bird';
-      else if (lowerType.startsWith('hamster')) matchedVal = 'Hamster';
+    const prefMap = {
+      dog: ['Dog'],
+      cat: ['Cat'],
+      other: ['Bird', 'Rabbit', 'Hamster', 'Other'],
+    };
+    const hasExplicitType = Boolean(typeParam && typeParam.trim() !== '' && typeParam.trim().toLowerCase() !== 'all');
+    const normalizedPref = String(preferredCategory || '').toLowerCase().trim();
+    const appliedPrefTypes = (!hasExplicitType && prefMap[normalizedPref]) ? prefMap[normalizedPref] : null;
 
-      const radio = document.querySelector(`input[name="typeFilter"][value="${matchedVal}"]`);
-      if (radio) {
-        radio.checked = true;
-        const typeLabel = document.getElementById('selectedPetTypeLabel');
-        if (typeLabel) typeLabel.textContent = matchedVal === 'All' ? 'Pet Type' : `Pet Type: ${matchedVal}`;
+    if (hasExplicitType) {
+      const tokens = typeParam.split(',').map(s => s.trim()).filter(Boolean);
+      applyTypeSelection(tokens, true);
+    } else if (appliedPrefTypes) {
+      applyTypeSelection(appliedPrefTypes, true);
+      if (normalizedPref === 'other') {
+        const speciesBuckets = { bird: [], rabbit: [], hamster: [] };
+        const remainder = [];
+        petCards.forEach(card => {
+          const t = (card.dataset.type || '').toLowerCase().trim();
+          const isAvail = (card.dataset.status || '').toLowerCase() !== 'adopted';
+          if (isAvail && speciesBuckets[t]) {
+            speciesBuckets[t].push(card);
+          } else {
+            remainder.push(card);
+          }
+        });
+        const interleaved = [];
+        const maxLen = Math.max(speciesBuckets.bird.length, speciesBuckets.rabbit.length, speciesBuckets.hamster.length);
+        for (let i = 0; i < maxLen; i++) {
+          if (speciesBuckets.bird[i]) interleaved.push(speciesBuckets.bird[i]);
+          if (speciesBuckets.rabbit[i]) interleaved.push(speciesBuckets.rabbit[i]);
+          if (speciesBuckets.hamster[i]) interleaved.push(speciesBuckets.hamster[i]);
+        }
+        petCards = [...interleaved, ...remainder];
       }
-      if (filterType) filterType.value = matchedVal;
     }
 
     updateBreedOptions();
@@ -800,7 +906,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    if (typeParam || breedParam || locationParam || queryParam || sizeParam) {
+    if (hasExplicitType || appliedPrefTypes || breedParam || locationParam || queryParam || sizeParam) {
       filterPets();
     } else {
       petCards.forEach(card => card.dataset.visible = 'true');
@@ -821,9 +927,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateBreedOptions() {
-    const selectedType = (document.querySelector('input[name="typeFilter"]:checked')?.value || filterType?.value || 'All').toLowerCase();
+    const selectedTypes = getSelectedTypeValues();
     const breeds = [...new Set(petCards
-      .filter(card => selectedType === 'all' || (card.getAttribute('data-type') || '').toLowerCase() === selectedType)
+      .filter(card => cardMatchesSelectedTypes(card, selectedTypes))
       .map(card => card.querySelector('.breed-text')?.textContent.trim())
       .filter(Boolean))]
       .sort((a, b) => a.localeCompare(b));
@@ -964,18 +1070,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function matchesBaseFilters(card) {
     const query = searchInput ? searchInput.value.toLowerCase().replace(/\s+/g, ' ').trim() : '';
-    const typeChecked = document.querySelector('input[name="typeFilter"]:checked');
-    const selectedType = (typeChecked ? typeChecked.value : (filterType?.value || 'All')).toLowerCase();
+    const selectedTypes = getSelectedTypeValues();
     const breedChecked = document.querySelector('input[name="breedFilter"]:checked');
     const selectedBreed = (breedChecked ? breedChecked.value : (filterBreed?.value || 'All')).toLowerCase();
     const locationQuery = filterLocation ? filterLocation.value.toLowerCase().trim() : '';
 
-    const petType = (card.dataset.type || '').toLowerCase();
     const petBreed = (card.querySelector('.breed-text')?.textContent || '').toLowerCase();
     const petLocation = (card.querySelector('.location-text')?.textContent || '').toLowerCase();
 
     const matchesSearch = !query || matchesSearchQuery(card, query);
-    const matchesType = selectedType === 'all' || petType === selectedType;
+    const matchesType = cardMatchesSelectedTypes(card, selectedTypes);
     const matchesBreed = selectedBreed === 'all' || petBreed === selectedBreed || petBreed.includes(selectedBreed) || selectedBreed.includes(petBreed);
     const matchesLocation = !locationQuery || petLocation.includes(locationQuery) || locationQuery.includes(petLocation);
     return matchesSearch && matchesType && matchesBreed && matchesLocation;
@@ -1067,53 +1171,66 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function handleFilterUndo(radio) {
     const groupName = radio.name;
-    if (groupName === 'typeFilter') {
-      if (filterType) filterType.value = 'All';
-      const typeLabel = document.getElementById('selectedPetTypeLabel');
-      if (typeLabel) typeLabel.textContent = 'Pet Type';
-      updateBreedOptions();
-      filterPets();
-    } else if (groupName === 'breedFilter') {
+    if (groupName === 'breedFilter') {
       if (filterBreed) filterBreed.value = 'All';
       const breedLabel = document.getElementById('selectedBreedLabel');
       if (breedLabel) breedLabel.textContent = 'Breed';
-      filterPets();
     } else if (groupName === 'sizeFilter') {
       const sizeLabel = document.getElementById('selectedSizeLabel');
       if (sizeLabel) sizeLabel.textContent = 'Size';
-      filterPets();
-    } else {
-      filterPets();
     }
+    filterPets();
   }
 
   function handleFilterSelect(radio) {
     const groupName = radio.name;
-    if (groupName === 'typeFilter') {
-      if (filterType) filterType.value = radio.value;
-      const typeLabel = document.getElementById('selectedPetTypeLabel');
-      if (typeLabel) typeLabel.textContent = radio.value === 'All' ? 'Pet Type' : `Pet Type: ${radio.value}`;
-      updateBreedOptions();
-      filterPets();
-    } else if (groupName === 'breedFilter') {
+    if (groupName === 'breedFilter') {
       if (filterBreed) filterBreed.value = radio.value;
       const breedLabel = document.getElementById('selectedBreedLabel');
       if (breedLabel) breedLabel.textContent = radio.value === 'All' ? 'Breed' : `Breed: ${radio.value}`;
-      filterPets();
     } else if (groupName === 'sizeFilter') {
       const sizeLabel = document.getElementById('selectedSizeLabel');
       if (sizeLabel) {
         const val = radio.value;
         sizeLabel.textContent = val === 'all' ? 'Size' : `Size: ${val.charAt(0).toUpperCase() + val.slice(1)}`;
       }
-      filterPets();
-    } else {
-      filterPets();
     }
+    filterPets();
   }
 
   const filterForm = document.getElementById('filterForm') || document.querySelector('aside form');
   if (filterForm) {
+    filterForm.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[type="checkbox"][name="typeFilter"]');
+      if (!cb) return;
+
+      const allBoxes = Array.from(document.querySelectorAll('input[name="typeFilter"]'));
+      const boxByVal = val => allBoxes.find(b => b.value === val);
+
+      if (cb.value === 'All') {
+        allBoxes.forEach(b => { b.checked = (b.value === 'All'); });
+      } else {
+        const allBox = boxByVal('All');
+        if (allBox) allBox.checked = false;
+
+        if (cb.value === 'Other') {
+          ['Bird', 'Rabbit', 'Hamster'].forEach(v => {
+            const target = boxByVal(v);
+            if (target) target.checked = cb.checked;
+          });
+        } else if (['Bird', 'Rabbit', 'Hamster'].includes(cb.value)) {
+          const otherBox = boxByVal('Other');
+          if (otherBox) {
+            otherBox.checked = ['Bird', 'Rabbit', 'Hamster'].every(v => boxByVal(v)?.checked);
+          }
+        }
+      }
+
+      syncTypeFilterUI(false);
+      updateBreedOptions();
+      filterPets();
+    });
+
     filterForm.addEventListener('click', (e) => {
       const radio = e.target.closest('input[type="radio"]');
       if (!radio || !radio.name) return;
@@ -1142,10 +1259,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (filterBreed) filterBreed.value = 'All';
       if (filterLocation) filterLocation.value = '';
 
-      const typeAll = document.querySelector('input[name="typeFilter"][value="All"]');
-      if (typeAll) typeAll.checked = true;
-      const typeLabel = document.getElementById('selectedPetTypeLabel');
-      if (typeLabel) typeLabel.textContent = 'Pet Type';
+      document.querySelectorAll('input[name="typeFilter"]').forEach(box => {
+        box.checked = (box.value === 'All');
+      });
+      syncTypeFilterUI(false);
 
       const breedAll = document.querySelector('input[name="breedFilter"][value="All"]');
       if (breedAll) breedAll.checked = true;
@@ -1291,14 +1408,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const noResultsDetails = document.getElementById('noResultsDetails');
     if (noResultsDetails) {
       const activeFilters = [];
-      const selectedType = document.querySelector('input[name="typeFilter"]:checked')?.value;
+      const selectedTypesDisplay = Array.from(document.querySelectorAll('input[name="typeFilter"]:checked'))
+        .map(el => el.value)
+        .filter(v => v !== 'All' && v !== 'Other');
       const selectedBreed = document.querySelector('input[name="breedFilter"]:checked')?.value;
       const selectedAge = document.querySelector('input[name="ageFilter"]:checked');
       const selectedSize = document.querySelector('input[name="sizeFilter"]:checked');
       const selectedGender = document.querySelector('input[name="genderFilter"]:checked');
       const selectedColor = document.querySelector('input[name="colorFilter"]:checked');
       const selectedGoodWith = document.querySelector('input[name="goodWithFilter"]:checked');
-      if (selectedType && selectedType !== 'All') activeFilters.push(selectedType);
+      if (selectedTypesDisplay.length > 0) activeFilters.push(selectedTypesDisplay.join(', '));
       if (selectedBreed && selectedBreed !== 'All') activeFilters.push(selectedBreed);
       if (filterLocation?.value.trim()) activeFilters.push(`location: ${filterLocation.value.trim()}`);
       if (selectedAge && selectedAge.value !== 'all') activeFilters.push(`age: ${selectedAge.parentElement.textContent.trim()}`);

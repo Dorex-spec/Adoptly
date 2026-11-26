@@ -46,6 +46,9 @@ $initials = compute_user_initials($firstName, $lastName, $fullName);
 
 $isLoggedIn = $email !== '' || $fullName !== '' || !empty($mergedProfile);
 $activeApp = ($email !== '') ? adoption_get_blocking_active_application($email) : null;
+$adoptionCategory = ($email !== '' && function_exists('adoption_get_preferred_category'))
+    ? adoption_get_preferred_category()
+    : '';
 
 echo json_encode([
     'loggedIn' => $isLoggedIn,
@@ -53,6 +56,7 @@ echo json_encode([
     'initials' => $initials !== '' ? $initials : 'NA',
     'photo' => $profilePhoto,
     'role' => 'New Adopter',
+    'adoptionCategory' => $adoptionCategory,
     'hasActiveAdoption' => $activeApp !== null,
     'activeAdoption' => $activeApp ? [
         'petName' => (string)($activeApp['pet_name'] ?? ''),

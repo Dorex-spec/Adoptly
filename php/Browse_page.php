@@ -1486,6 +1486,17 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_adopted_pets') {
 
 // API endpoint requested by Browse_page.html.
 if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
+    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+        session_start();
+    }
+    require_once dirname(__DIR__) . '/adoption_flow.php';
+    $adoptionCategory = function_exists('adoption_get_preferred_category')
+        ? adoption_get_preferred_category()
+        : '';
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
+
     $availableImages = getAvailablePetImagePaths();
     $pets = browse_get_merged_pets_catalog([
         'include_drafts' => false,
@@ -1499,7 +1510,8 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
     header('Expires: 0');
     echo json_encode([
         'pets' => $pets,
-        'availableImages' => $availableImages
+        'availableImages' => $availableImages,
+        'adoptionCategory' => $adoptionCategory,
     ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }

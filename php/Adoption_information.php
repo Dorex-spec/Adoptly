@@ -6,8 +6,9 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 /* ---------- 1. CONFIG ---------- */
 const CATEGORIES = [
-    'dog' => ['🐕', "I'm applying to adopt a dog", 'Puppies, adult dogs, bonded pairs, or senior pups.'],
-    'cat' => ['🐱', "I'm applying to adopt a cat", 'Kittens, indoor cats, or gentle seniors.'],
+    'dog'   => ['🐕', "I'm applying to adopt a dog", 'Puppies, adult dogs, bonded pairs, or senior pups.'],
+    'cat'   => ['🐱', "I'm applying to adopt a cat", 'Kittens, indoor cats, or gentle seniors.'],
+    'other' => ['🐾', "I'm applying to adopt other pets", 'Birds, rabbits, hamsters, and other small companions.'],
 ];
 const SHELTERS = [
     'quezon-city' => 'Paws & Hearts Animal Sanctuary - Quezon City, Metro Manila',
@@ -27,7 +28,7 @@ const EXPERIENCE = [
 ];
 // Required fields at ang label nila (para sa error messages)
 const REQUIRED = [
-    'adoption_category' => 'Adoption category', 'shelter_location' => 'Shelter location',
+    'shelter_location' => 'Shelter location',
     'pet_name' => 'Pet you want to adopt', 'occupants_count' => 'Number of people in the house',
     'occupants_details' => 'Ages / who they live with', 'experience_level' => 'Prior experience',
     'financial_responsibility' => 'Financially responsible person', 'adoption_reason' => 'Reason for adopting',
@@ -205,7 +206,7 @@ unset($links);
       <!-- ========== SAVED SUMMARY ========== -->
       <?php
         $rows = [
-            'Adoption category'         => CATEGORIES[$saved['adoption_category'] ?? ''][1] ?? '',
+            'Adoption category'         => CATEGORIES[$saved['adoption_category'] ?? ''][1] ?? 'No preference (All pet types)',
             'Shelter location'          => SHELTERS[$saved['shelter_location'] ?? ''] ?? '',
             'Pet to adopt'              => $saved['pet_name'] ?? '',
             'Willing to adopt another?' => ($saved['willing_alternate'] ?? '0') === '1' ? 'Yes, willing' : 'No, only this pet',
@@ -253,13 +254,17 @@ unset($links);
 
         <!-- Category -->
         <fieldset class="space-y-3">
-          <legend class="section-title">Target Adoption Category <span class="req">*</span></legend>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <legend class="section-title">Target Adoption Category <span class="font-normal normal-case tracking-normal text-gray-400">(Optional)</span></legend>
+            <span class="text-[11px] text-gray-400">Select a preferred category to pre-filter Browse Pets, or leave blank to see all species. Click again to deselect.</span>
+          </div>
+          <input type="hidden" name="adoption_category" value="">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <?php foreach (CATEGORIES as $key => [$icon, $title, $desc]): ?>
               <div>
                 <input class="sr-only radio-card-input" type="radio" name="adoption_category" id="cat-<?= $key ?>"
                        value="<?= $key ?>" <?= ($old['adoption_category'] ?? '') === $key ? 'checked' : '' ?>>
-                <label class="radio-card-label" for="cat-<?= $key ?>">
+                <label class="radio-card-label h-full" for="cat-<?= $key ?>">
                   <span class="text-2xl"><?= $icon ?></span>
                   <span><b class="block text-sm"><?= e($title) ?></b><span class="block text-xs text-gray-500 mt-1"><?= e($desc) ?></span></span>
                 </label>
@@ -367,7 +372,7 @@ unset($links);
 
       <script>
         // Live readiness
-const REQ = ['adoption_category','shelter_location','pet_name','occupants_count',
+const REQ = ['shelter_location','pet_name','occupants_count',
              'occupants_details','experience_level','financial_responsibility','adoption_reason'];
 const formEl = document.querySelector('form[method="post"]');
 const pctEl = document.getElementById('ready-pct'),
@@ -378,7 +383,7 @@ function updateReadiness() {
   let filled = 0;
   REQ.forEach(name => {
     const els = formEl.querySelectorAll(`[name="${name}"]`);
-    const ok = [...els].some(el => el.type === 'radio' ? el.checked : el.value.trim() !== '');
+    const ok = [...els].some(el => el.type === 'radio' ? el.checked : (el.type !== 'hidden' && el.value.trim() !== ''));
     if (ok) filled++;
   });
   const pct = Math.round(filled / REQ.length * 100);
@@ -386,9 +391,28 @@ function updateReadiness() {
   fillEl.style.width = pct + '%';
   barEl.setAttribute('aria-valuenow', pct);
 }
+
+// Allow deselecting optional Target Adoption Category cards by clicking again
+const catRadios = formEl.querySelectorAll('input[type="radio"][name="adoption_category"]');
+let activeCategoryVal = formEl.querySelector('input[type="radio"][name="adoption_category"]:checked')?.value || '';
+catRadios.forEach(radio => {
+  radio.addEventListener('click', () => {
+    if (activeCategoryVal === radio.value) {
+      radio.checked = false;
+      activeCategoryVal = '';
+    } else {
+      activeCategoryVal = radio.value;
+    }
+    updateReadiness();
+  });
+});
+
 formEl.addEventListener('input', updateReadiness);
 formEl.addEventListener('change', updateReadiness);
-formEl.addEventListener('reset', () => setTimeout(updateReadiness));
+formEl.addEventListener('reset', () => {
+  activeCategoryVal = '';
+  setTimeout(updateReadiness);
+});
 updateReadiness();
       </script>
 <?php endif; ?>
