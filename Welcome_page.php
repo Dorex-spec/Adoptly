@@ -4,6 +4,9 @@ if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
 require_once __DIR__ . '/adoption_flow.php';
+define('ADOPTLY_PET_DATA_ONLY', true);
+require_once __DIR__ . '/php/Browse_page.php';
+
 $profileStrength = adoption_flow_overall_percent();
 $completedProfileStages = count(array_filter(
   ['profile', 'adoption', 'household', 'security', 'requirements'],
@@ -23,19 +26,146 @@ if ($profilePhoto !== '' && !is_file(__DIR__ . DIRECTORY_SEPARATOR . str_replace
 }
 $escapedProfilePhoto = htmlspecialchars($profilePhoto, ENT_QUOTES, 'UTF-8');
 
-// 🖼️ ILAGAY DITO ANG IMAGE URL NG BAWAT PET
-$petImages = [
-  'bella'  => 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
-  'polly'  => 'photos/images/Cats/Calico - Tortoiseshell/Polly/calico-kitten-mosaic.jpg',
-  'marley' => 'photos/BROWSE PAGE/MARLEY.jpg',
-  'bailey' => 'photos/BROWSE PAGE/BAILEY.jpg',
-];
+/**
+ * Format age, color, size, and status using the same rules as Html/Browse_page.html.
+ */
+function welcome_format_pet_card(array $pet, string $speciesLabel): array
+{
+  // Mirrors explicit display overrides in Html/Browse_page.html
+  static $ageMonthsMap = [
+    'Bella' => 8, 'Polly' => 4, 'Ellie' => 7, 'Kitty' => 3, 'Nala' => 24, 'Cookie' => 3,
+    'Mary' => 4, 'Snow' => 4, 'Pixie' => 8, 'Chase' => 24, 'Winter' => 6, 'Coco' => 7,
+    'Oreo' => 6, 'Bambi' => 9, 'Pennu' => 12, 'Ruby' => 10, 'Nolla' => 8, 'Matcha' => 12,
+    'Mochi' => 2, 'Sesame' => 6, 'Gizmo' => 4, 'Olive' => 10, 'Marley' => 12, 'Pearl' => 36,
+    'Luna' => 24, 'Shadow' => 24, 'Misty' => 12, 'Cinnamon' => 36, 'Lucy' => 48, 'Minnie' => 6,
+    'Toffee' => 36, 'Yenyen' => 48, 'Vinz' => 24, 'Jen' => 24, 'Nightmare' => 24, 'Bobs' => 12,
+    'Mango' => 6, 'Louie' => 24, 'Marshal' => 10, 'Merry' => 9, 'Mebo' => 24, 'Nona' => 8,
+    'Tater' => 7, 'Kiwi' => 4, 'Pebble' => 4, 'Cleo' => 60, 'Ginger' => 10, 'Mimi' => 60,
+    'Solar' => 24, 'Orange' => 36, 'Des' => 36, 'Lily' => 6, 'Kiki' => 10, 'Acorn' => 3,
+    'Ferscia' => 12,
+  ];
+  static $colorMap = [
+    'Casper' => 'White', 'Ellie' => 'Black & Tan', 'Kitty' => 'Tabby & White', 'Latte' => 'White',
+    'Ducky' => 'Green', 'Chai' => 'Green & Orange', 'Abby' => 'Green & Yellow', 'Peanut' => 'Golden',
+    'Mochi' => 'Gray', 'Biscuit' => 'Golden', 'Sophie' => 'Gray & White', 'Danny' => 'Black & White',
+    'Des' => 'Calico', 'Shadow' => 'Black', 'Nala' => 'Golden', 'Lily' => 'Tabby & White',
+  ];
+  static $sizeMap = [
+    'Bella' => 'Medium', 'Polly' => 'Small', 'Chase' => 'Large', 'Nala' => 'Large', 'Des' => 'Large',
+    'Pearl' => 'Large', 'Shadow' => 'Large', 'Cookie' => 'Small', 'Cinnamon' => 'Large', 'Snow' => 'Small',
+    'Minnie' => 'Small', 'Yenyen' => 'Large', 'Orange' => 'Large', 'Jen' => 'Large', 'Willow' => 'Large',
+  ];
 
-// Footer columns (same content as the Adoption Process page)
-$footerCols = [
-  'Help Tabs' => [['Process Overview', 'Html/Adoption_process.html#process'], ['Requirements Check', 'Html/Adoption_process.html#requirements'], ['Adoption Fees', 'Html/Adoption_process.html#fees'], ['Adoption FAQ', 'Html/Adoption_process.html#faq'], ['Online Application', 'Html/Adoption_process.html#next-steps']],
-  'Resources' => [['FAQ', 'Html/Adoption_process.html#faq']],
-];
+  $name = trim((string)($pet['name'] ?? 'Adoptly Pet'));
+  $rawAge = (string)($pet['age'] ?? '');
+  $months = $ageMonthsMap[$name] ?? null;
+  if ($months === null && $rawAge !== '' && !preg_match('/<|under\b|\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+/i', $rawAge)) {
+    if (preg_match('/(\d+(?:\.\d+)?)\s*(?:years?|\byrs?\b)/i', $rawAge, $ym) || preg_match('/(\d+(?:\.\d+)?)\s*(?:months?|\bmos?\b)/i', $rawAge, $mm)) {
+      $yVal = isset($ym[1]) ? (float)$ym[1] : 0.0;
+      $mVal = (preg_match('/(\d+(?:\.\d+)?)\s*(?:months?|\bmos?\b)/i', $rawAge, $mm2)) ? (float)$mm2[1] : 0.0;
+      $months = max(0, (int)round($yVal * 12 + $mVal));
+    }
+  }
+  if ($months === null) {
+    $lowerAge = strtolower($rawAge);
+    if (preg_match('/\b(baby|kitten|puppy)\b/', $lowerAge)) $months = 6;
+    elseif (preg_match('/\byoung\b/', $lowerAge)) $months = 24;
+    elseif (preg_match('/\badult\b/', $lowerAge)) $months = 48;
+    elseif (preg_match('/\b(senior|old)\b/', $lowerAge)) $months = 108;
+  }
+
+  if ($months === null) {
+    $ageLabel = $rawAge !== '' ? $rawAge : 'Adult';
+  } elseif ($months < 12) {
+    $ageLabel = $months . ' months old';
+  } else {
+    $yrs = intdiv($months, 12);
+    $rem = $months % 12;
+    $ageLabel = $yrs . ($yrs === 1 ? ' yr' : ' yrs') . ($rem > 0 ? " {$rem} months" : '') . ' old';
+  }
+
+  $rawColor = trim((string)($pet['color'] ?? ''));
+  $colorLabel = ($rawColor !== '' && !preg_match('/^(mixed|brown|black|white)$/i', $rawColor))
+    ? str_replace('|', '/', $rawColor)
+    : ($colorMap[$name] ?? ($rawColor !== '' ? ucfirst($rawColor) : 'Mixed'));
+
+  $rawSize = (string)($sizeMap[$name] ?? ($pet['size'] ?? 'medium'));
+  $sizeLabel = preg_match('/^(small|medium|large)\b/i', trim($rawSize), $sm) ? ucfirst(strtolower($sm[1])) : ucfirst($rawSize);
+
+  return [
+    'name' => $name,
+    'type' => trim((string)($pet['type'] ?? 'Companion')),
+    'species_label' => $speciesLabel,
+    'img' => (string)($pet['img'] ?? ''),
+    'location' => trim((string)($pet['location'] ?? 'Metro Manila')),
+    'breed' => trim((string)($pet['breed'] ?? 'Mixed Breed')),
+    'age' => $ageLabel,
+    'gender' => trim((string)($pet['gender'] ?? 'Female')),
+    'color' => $colorLabel,
+    'size' => $sizeLabel,
+    'status' => strtolower(trim((string)($pet['status'] ?? 'available'))) ?: 'available',
+  ];
+}
+
+/**
+ * Select one featured Browse_page.html pet per requested species (Parrot/Bird, Dog, Cat, Rabbit, Hamster).
+ */
+function welcome_select_featured_species_pets(array $catalogPets): array
+{
+  $speciesSpecs = [
+    'Bird' => ['label' => 'Parrot • Bird', 'prefer_breeds' => ['cockatiel', 'conure', 'lovebird', 'budg', 'parrot']],
+    'Dog' => ['label' => 'Dog', 'prefer_breeds' => []],
+    'Cat' => ['label' => 'Cat', 'prefer_breeds' => []],
+    'Rabbit' => ['label' => 'Rabbit', 'prefer_breeds' => []],
+    'Hamster' => ['label' => 'Hamster', 'prefer_breeds' => []],
+  ];
+
+  $selected = [];
+  foreach ($speciesSpecs as $typeKey => $spec) {
+    $candidates = array_values(array_filter(
+      $catalogPets,
+      static fn(array $p): bool => strcasecmp((string)($p['type'] ?? ''), $typeKey) === 0
+    ));
+    if (empty($candidates)) {
+      continue;
+    }
+    $chosen = null;
+    foreach ([true, false] as $requireAvailable) {
+      foreach ($candidates as $cand) {
+        $isAvailable = strtolower((string)($cand['status'] ?? 'available')) !== 'adopted';
+        if ($requireAvailable && !$isAvailable) {
+          continue;
+        }
+        if (!empty($spec['prefer_breeds'])) {
+          $breedLower = strtolower((string)($cand['breed'] ?? ''));
+          $matchesPreferred = false;
+          foreach ($spec['prefer_breeds'] as $kw) {
+            if (str_contains($breedLower, $kw)) {
+              $matchesPreferred = true;
+              break;
+            }
+          }
+          if (!$matchesPreferred) {
+            continue;
+          }
+        }
+        $chosen = $cand;
+        break 2;
+      }
+    }
+    if ($chosen === null) {
+      $chosen = $candidates[0];
+    }
+    $selected[] = welcome_format_pet_card($chosen, $spec['label']);
+  }
+  return $selected;
+}
+
+$catalogPets = function_exists('browse_get_merged_pets_catalog')
+  ? browse_get_merged_pets_catalog(['include_drafts' => false, 'resolve_paths' => true, 'asset_prefix' => ''])
+  : [];
+$totalBrowsePets = count($catalogPets);
+$featuredPets = welcome_select_featured_species_pets($catalogPets);
 ?>
 
 <!DOCTYPE html>
@@ -146,7 +276,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
 </div>
 <h3 class="text-lg font-bold text-gray-900 mb-1">Browse Available Pets</h3>
-<p class="text-xs text-gray-500 mb-4 leading-relaxed">Explore 14,200+ rescue dogs, cats, and companions waiting for a loving forever home.</p>
+<p class="text-xs text-gray-500 mb-4 leading-relaxed">Explore <?= $totalBrowsePets > 0 ? number_format($totalBrowsePets) : '90+' ?> verified rescue dogs, cats, parrots, rabbits, and hamsters waiting for a loving home.</p>
 <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50/80 border border-amber-200/50 text-[11px] font-medium text-amber-700 mb-6"><span>⚡ Verified Shelters</span></div>
 </div>
 <a class="w-full py-2.5 px-4 bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-center font-medium rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5" href="Html/Browse_page.html"><span>Start Exploring</span><span>→</span></a>
@@ -181,177 +311,88 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 </div>
 </section>
 
-<!-- Recommended Pets -->
+<!-- Recommended Pets (Synced with Browse_page.html across 5 pet species) -->
 <section class="space-y-6 pt-4">
 <div class="flex flex-col sm:flex-row sm:items-end justify-between border-b border-gray-200/80 pb-4">
 <div>
 <h2 class="text-2xl font-bold text-gray-900">Pets Looking for a Loving Home</h2>
-<p class="text-sm text-gray-500 mt-1">Handpicked companions from verified shelters across Metro Manila</p>
+<p class="text-sm text-gray-500 mt-1">Featured companions across every species from verified shelters across the Philippines</p>
 </div>
-<a class="text-sm font-semibold text-brand-coral hover:underline flex items-center gap-1 mt-2 sm:mt-0" href="Html/Browse_page.html"><span>View All 14,200+ Pets</span><span>→</span></a>
+<a class="text-sm font-semibold text-brand-coral hover:underline flex items-center gap-1 mt-2 sm:mt-0" href="Html/Browse_page.html"><span>View All <?= $totalBrowsePets > 0 ? number_format($totalBrowsePets) : '' ?> Pets</span><span>→</span></a>
 </div>
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
 
-<!-- Bella -->
+<?php foreach ($featuredPets as $pet):
+  $isAdopted = $pet['status'] === 'adopted';
+  $isPending = $pet['status'] === 'pending';
+  $genderIcon = strcasecmp($pet['gender'], 'Male') === 0 ? '♂' : '♀';
+  $petUrlName = rawurlencode($pet['name']);
+?>
 <article class="bg-white rounded-2xl border border-brand-border overflow-hidden shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
 <div>
-<div class="relative w-full h-56 wireframe-box border-b border-gray-200 flex flex-col items-center justify-center <?= $petImages['bella'] ? 'has-image' : '' ?>">
-
-  <!-- 🖼️ IMAGE URL HERE → $petImages['bella'] sa taas ng file -->
-  <?php if (!empty($petImages['bella'])): ?>
-    <img src="<?= htmlspecialchars($petImages['bella']) ?>" alt="Bella"
+<div class="relative w-full h-56 wireframe-box border-b border-gray-200 flex flex-col items-center justify-center <?= $pet['img'] !== '' ? 'has-image' : '' ?>">
+  <?php if ($pet['img'] !== ''): ?>
+    <img src="<?= htmlspecialchars($pet['img'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($pet['name'], ENT_QUOTES, 'UTF-8') ?>"
          class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
   <?php else: ?>
     <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
-      <span class="text-[11px] font-bold block">bella.jpg</span>
-      <span class="text-[10px] block opacity-80">$petImages['bella']</span>
+      <span class="text-[11px] font-bold block"><?= htmlspecialchars($pet['name'], ENT_QUOTES, 'UTF-8') ?></span>
+      <span class="text-[10px] block opacity-80"><?= htmlspecialchars($pet['species_label'], ENT_QUOTES, 'UTF-8') ?></span>
     </div>
   <?php endif; ?>
 
-  <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" data-welcome-fav="Bella" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
+  <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs text-[11px] font-bold text-gray-800 shadow-xs z-10 border border-gray-100">
+    <?= htmlspecialchars($pet['species_label'], ENT_QUOTES, 'UTF-8') ?>
+  </span>
+
+  <button aria-label="Add to favorites"
+          data-welcome-fav="<?= htmlspecialchars($pet['name'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-type="<?= htmlspecialchars($pet['type'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-breed="<?= htmlspecialchars($pet['breed'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-img="<?= htmlspecialchars($pet['img'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-status="<?= htmlspecialchars($pet['status'], ENT_QUOTES, 'UTF-8') ?>"
+          class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10"
+          type="button">
     <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
   </button>
 </div>
 
 <div class="p-5 space-y-3">
-<div class="flex items-center justify-between text-xs">
-<span class="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Available</span>
-<span class="text-gray-400 text-[11px]">Saved 2d ago</span>
-</div>
-<div><h3 class="text-xl font-bold text-gray-900">Bella</h3><p class="text-xs text-gray-500 font-medium">Domestic Short Hair Mix</p></div>
-<div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Kitten (6 mos)</span><span class="flex items-center gap-1">♀ Female</span></div>
-<div class="text-[11px] text-gray-500 flex items-center gap-1.5">
-<svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Quezon City Shelter • Approx. 6.8 km</span>
-</div>
-</div>
-</div>
-<div class="p-5 pt-0 space-y-2">
-<a href="Adoption_process_form.php?pet=Bella" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
-<a href="Pet_details.php?pet=Bella" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
-</div>
-</article>
-
-<!-- Polly -->
-<article class="bg-white rounded-2xl border border-brand-border overflow-hidden shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-<div>
-<div class="relative w-full h-56 wireframe-box border-b border-gray-200 flex flex-col items-center justify-center <?= $petImages['polly'] ? 'has-image' : '' ?>">
-
-  <!-- 🖼️ IMAGE URL HERE → $petImages['polly'] sa taas ng file -->
-  <?php if (!empty($petImages['polly'])): ?>
-    <img src="<?= htmlspecialchars($petImages['polly']) ?>" alt="Polly"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
+<div class="flex items-center justify-between text-xs gap-2">
+  <?php if ($isAdopted): ?>
+    <span class="inline-flex items-center gap-1.5 text-gray-700 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-gray-500"></span>Adopted</span>
+  <?php elseif ($isPending): ?>
+    <span class="inline-flex items-center gap-1.5 text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending Adoption</span>
   <?php else: ?>
-    <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
-      <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
-      <span class="text-[10px] block opacity-80">$petImages['polly']</span>
-    </div>
+    <span class="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Available</span>
   <?php endif; ?>
-
-  <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" data-welcome-fav="Polly" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
-    <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-  </button>
+  <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#FAF5F3] text-gray-500 border border-[#EAE2DD]"><?= htmlspecialchars($pet['size'], ENT_QUOTES, 'UTF-8') ?></span>
 </div>
-<div class="p-5 space-y-3">
-<div class="flex items-center justify-between text-xs">
-<span class="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Available</span>
-<span class="text-gray-400 text-[11px]">Saved 4d ago</span>
-</div>
-<div><h3 class="text-xl font-bold text-gray-900">Polly</h3><p class="text-xs text-gray-500 font-medium">Domestic Short Hair</p></div>
-<div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Young Kitten</span><span class="flex items-center gap-1">♀ Female</span></div>
-<div class="text-[11px] text-gray-500 flex items-center gap-1.5">
-<svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Makati Pet Haven • Transport Avail.</span>
-</div>
-</div>
-</div>
-<div class="p-5 pt-0 space-y-2">
-<a href="Adoption_process_form.php?pet=Polly" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
-<a href="Pet_details.php?pet=Polly" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
-</div>
-</article>
-
-<!-- Marley -->
-<article class="bg-white rounded-2xl border border-brand-border overflow-hidden shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
 <div>
-<div class="relative w-full h-56 wireframe-box border-b border-gray-200 flex flex-col items-center justify-center <?= $petImages['marley'] ? 'has-image' : '' ?>">
-
-  <!-- 🖼️ IMAGE URL HERE → $petImages['marley'] sa taas ng file -->
-  <?php if (!empty($petImages['marley'])): ?>
-    <img src="<?= htmlspecialchars($petImages['marley']) ?>" alt="Marley"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
-  <?php else: ?>
-    <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
-      <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
-      <span class="text-[10px] block opacity-80">$petImages['marley']</span>
-    </div>
-  <?php endif; ?>
-
-  <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" data-welcome-fav="Marley" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
-    <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-  </button>
+  <h3 class="text-xl font-bold text-gray-900"><?= htmlspecialchars($pet['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+  <p class="text-xs text-gray-500 font-medium"><?= htmlspecialchars($pet['breed'], ENT_QUOTES, 'UTF-8') ?></p>
 </div>
-<div class="p-5 space-y-3">
-<div class="flex items-center justify-between text-xs">
-<span class="inline-flex items-center gap-1.5 text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending Adoption</span>
-<span class="text-gray-400 text-[11px]">Under Review</span>
+<div class="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-gray-600 pt-1 border-t border-gray-100">
+  <span class="flex items-center gap-1">🎂 <?= htmlspecialchars($pet['age'], ENT_QUOTES, 'UTF-8') ?></span>
+  <span class="flex items-center gap-1"><?= $genderIcon ?> <?= htmlspecialchars($pet['gender'], ENT_QUOTES, 'UTF-8') ?></span>
+  <span class="flex items-center gap-1 text-gray-500">🎨 <?= htmlspecialchars($pet['color'], ENT_QUOTES, 'UTF-8') ?></span>
 </div>
-<div><h3 class="text-xl font-bold text-gray-900">Marley</h3><p class="text-xs text-gray-500 font-medium">Catahoula &amp; Boxer Mix</p></div>
-<div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 3-8 years</span><span class="flex items-center gap-1">♀ Female</span></div>
 <div class="text-[11px] text-gray-500 flex items-center gap-1.5">
-<svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Pasig Animal Rescue • 1 ahead in queue</span>
+  <svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+  <span><?= htmlspecialchars($pet['location'], ENT_QUOTES, 'UTF-8') ?></span>
 </div>
 </div>
 </div>
 <div class="p-5 pt-0 space-y-2">
-<a href="Adoption_process_form.php?pet=Marley" class="w-full py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>+</span><span>Join Backup Waitlist</span></a>
-<a href="Pet_details.php?pet=Marley" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
+<?php if ($isAdopted): ?>
+  <span class="w-full py-2.5 bg-gray-300 text-gray-600 rounded-xl text-xs font-semibold flex items-center justify-center cursor-not-allowed">Adopted</span>
+<?php else: ?>
+  <a href="Adoption_process_form.php?pet=<?= $petUrlName ?>" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
+<?php endif; ?>
+<a href="Pet_details.php?pet=<?= $petUrlName ?>" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
 </div>
 </article>
-
-<!-- Bailey -->
-<article class="bg-white rounded-2xl border border-brand-border overflow-hidden shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-<div>
-<div class="relative w-full h-56 wireframe-box border-b border-gray-200 flex flex-col items-center justify-center <?= $petImages['bailey'] ? 'has-image' : '' ?>">
-
-  <!-- 🖼️ IMAGE URL HERE → $petImages['bailey'] sa taas ng file -->
-  <?php if (!empty($petImages['bailey'])): ?>
-    <img src="<?= htmlspecialchars($petImages['bailey']) ?>" alt="Bailey"
-         class="pet-img absolute inset-0 w-full h-full object-cover" loading="lazy" decoding="async">
-  <?php else: ?>
-    <div class="img-marker z-10 px-3 py-2 rounded-lg text-center">
-      <span class="text-[11px] font-bold block">🖼️ IMAGE URL HERE</span>
-      <span class="text-[10px] block opacity-80">$petImages['bailey']</span>
-    </div>
-  <?php endif; ?>
-
-  <!-- Heart button (huwag galawin) -->
-  <button aria-label="Add to favorites" data-welcome-fav="Bailey" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10" type="button">
-    <svg class="w-4 h-4 stroke-current fill-none stroke-2" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-  </button>
-</div>
-<div class="p-5 space-y-3">
-<div class="flex items-center justify-between text-xs">
-<span class="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Available</span>
-<span class="text-gray-400 text-[11px]">Saved 1w ago</span>
-</div>
-<div><h3 class="text-xl font-bold text-gray-900">Bailey</h3><p class="text-xs text-gray-500 font-medium">Domestic Long Hair</p></div>
-<div class="flex items-center gap-4 text-xs text-gray-600 pt-1 border-t border-gray-100"><span class="flex items-center gap-1">🎂 Adult (3 yrs)</span><span class="flex items-center gap-1">♀ Female</span></div>
-<div class="text-[11px] text-gray-500 flex items-center gap-1.5">
-<svg class="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
-<span>Alabang Shelter Care • Spayed &amp; Microchipped</span>
-</div>
-</div>
-</div>
-<div class="p-5 pt-0 space-y-2">
-<a href="Adoption_process_form.php?pet=Bailey" class="w-full py-2.5 bg-brand-coral hover:bg-brand-coral-hover text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 shadow-xs"><span>❤️</span><span>Adopt Me</span></a>
-<a href="Pet_details.php?pet=Bailey" class="w-full py-2 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 rounded-xl text-xs font-medium transition-colors block text-center">More About Me</a>
-</div>
-</article>
+<?php endforeach; ?>
 
 </div>
 </section>
@@ -400,13 +441,12 @@ document.addEventListener('DOMContentLoaded', function () {
       var breedP = card ? card.querySelector('p.text-xs.text-gray-500') : null;
       var name = (btn.dataset.welcomeFav || (h3 ? h3.textContent : '')).trim();
       if (!name) return;
-      var type = (name === 'Bella' || name === 'Polly' || name === 'Bailey') ? 'Cat' : 'Dog';
       window.AdoptlyFavorites.toggle({
         name: name,
-        type: type,
-        img: img ? img.getAttribute('src') : '',
-        breed: breedP ? breedP.textContent.trim() : '',
-        status: name === 'Marley' ? 'pending' : 'available'
+        type: btn.dataset.petType || '',
+        img: btn.dataset.petImg || (img ? img.getAttribute('src') : ''),
+        breed: btn.dataset.petBreed || (breedP ? breedP.textContent.trim() : ''),
+        status: btn.dataset.petStatus || 'available'
       });
       refreshWishlistUI();
     });
