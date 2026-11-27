@@ -5,15 +5,12 @@
   <meta charset="utf-8">
   <meta content="width=device-width, initial-scale=1.0" name="viewport">
   <title>Adoptly - Log In &amp; Journey Continuation</title>
-  <base href="../Html/">
   <!-- Google Fonts & External CSS -->
-  <link href="https://fonts.googleapis.com" rel="preconnect">
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&amp;display=swap" rel="stylesheet">
+  <link href="../assets/vendor/fonts/fonts.css" rel="stylesheet">
   <link rel="stylesheet" href="../Css/index.css">
 
   <!-- Tailwind CSS v3 with Forms & Container Queries -->
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script src="../assets/vendor/tailwindcss.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -72,44 +69,8 @@
             Enter your credentials to access your saved animals, ongoing applications, and shelter chats.
           </p>
 
-          <!-- Social Authentication Buttons -->
-          <div class="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <!-- Google Log-In Button -->
-            <button onclick="openSocialPrompt('Google')"
-              class="flex items-center justify-center gap-3 px-4 py-3 rounded-xl border border-charcoal-border hover:border-charcoal-borderDark hover:bg-[#FAF8F6] text-sm font-medium text-charcoal transition-all cursor-pointer"
-              type="button">
-              <svg class="w-4 h-4" viewBox="0 0 24 24">
-                <path d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.67v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.16z" fill="#4285F4"></path>
-                <path d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.34 24 12 24z" fill="#34A853"></path>
-                <path d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.24C.45 8.16 0 9.97 0 12s.45 3.84 1.24 5.42l4.04-3.15z" fill="#FBBC05"></path>
-                <path d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.24 6.58l4.04 3.15c.95-2.83 3.6-4.98 6.72-4.98z" fill="#EA4335"></path>
-              </svg>
-              <span>Log in with Google</span>
-            </button>
-
-            <!-- Apple Log-In Button -->
-            <button onclick="openSocialPrompt('Apple')"
-              class="flex items-center justify-center gap-3 px-4 py-3 rounded-xl border border-charcoal-border hover:border-charcoal-borderDark hover:bg-[#FAF8F6] text-sm font-medium text-charcoal transition-all cursor-pointer"
-              type="button">
-              <svg class="w-4 h-4 fill-current text-charcoal" viewBox="0 0 24 24">
-                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.84c.62-.75 1.04-1.8 0.92-2.84-.9.04-2 .6-2.65 1.36-.58.68-1.09 1.75-.95 2.78 1.01.08 2.06-.55 2.68-1.3z"></path>
-              </svg>
-              <span>Log in with Apple</span>
-            </button>
-          </div>
-
-          <!-- Divider: Or with email -->
-          <div class="relative my-7">
-            <div aria-hidden="true" class="absolute inset-0 flex items-center">
-              <div class="w-full border-t border-charcoal-border"></div>
-            </div>
-            <div class="relative flex justify-center text-xs uppercase">
-              <span class="bg-white px-4 text-charcoal-muted tracking-widest font-semibold">Or log in with email</span>
-            </div>
-          </div>
-
           <!-- Email Form -->
-          <form class="space-y-4" id="loginForm" action="../php/log_in.php" method="POST">
+          <form class="mt-7 space-y-4" id="loginForm" action="../php/log_in.php" method="POST">
             <!-- Email Address Field -->
             <div>
               <label class="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1.5" for="email">
@@ -117,9 +78,9 @@
               </label>
               <div class="relative rounded-xl">
                 <input class="w-full rounded-xl border-charcoal-border pr-10 py-3 text-sm font-normal text-charcoal placeholder:text-charcoal-muted/60 focus:border-brand focus:ring-2 focus:ring-brand/20 bg-[#FCFAF9] transition"
-                  id="email" name="email" placeholder="e.g. maria.santos@adoptly.ph" required type="email">
+                  id="email" name="email" placeholder="e.g. maria.santos@adoptly.ph" required type="email" oninput="handleEmailInput()">
                 <!-- Validation Green Check Icon -->
-                <div class="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-emerald-500">
+                <div id="emailValidIcon" class="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-emerald-500 hidden">
                   <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
                     <path clip-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" fill-rule="evenodd"></path>
                   </svg>
@@ -139,7 +100,7 @@
                   id="password" name="password" placeholder="••••••••••••" required type="password" oninput="handlePasswordInput()">
                 <!-- Show / Hide Password Eye Toggle -->
                 <button aria-label="Toggle password visibility"
-                  class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-charcoal-muted hover:text-charcoal focus:outline-none cursor-default pointer-events-none"
+                  class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-charcoal-muted hover:text-charcoal focus:outline-none cursor-pointer"
                   id="togglePassword" type="button" onclick="togglePasswordVisibility()">
                   <svg class="h-5 w-5 stroke-[1.8]" fill="none" id="eyeIcon" stroke="currentColor" viewBox="0 0 24 24">
                     <path d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -152,7 +113,7 @@
             <!-- Utilities: Remember Me & Forgot Password -->
             <div class="flex items-center justify-between pt-1">
               <label class="flex items-center gap-2.5 cursor-pointer">
-                <input checked class="w-4 h-4 rounded text-brand border-charcoal-border focus:ring-brand focus:ring-offset-0 focus:ring-1 cursor-pointer" type="checkbox">
+                <input checked name="remember_me" value="1" class="w-4 h-4 rounded text-brand border-charcoal-border focus:ring-brand focus:ring-offset-0 focus:ring-1 cursor-pointer" type="checkbox">
                 <span class="text-xs sm:text-sm text-charcoal-muted font-normal select-none">Remember me on this device</span>
               </label>
               <a class="text-xs sm:text-sm font-semibold text-brand hover:text-brand-hover hover:underline" href="mailto:support@adoptly.ph?subject=Adoptly%20Password%20Reset" onclick="event.preventDefault(); showPopup('info', 'Password Reset', 'Please email support@adoptly.ph from your registered account email to request a password reset.');">
@@ -162,7 +123,7 @@
 
             <!-- Primary Submission CTA -->
             <div class="pt-2">
-              <button class="w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-brand hover:bg-brand-hover active:scale-[0.99] text-white font-semibold text-base shadow-btn-glow transition-all duration-150 cursor-pointer" id="submitLoginBtn" type="submit">
+              <button class="group w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-brand hover:bg-brand-hover active:scale-[0.99] text-white font-semibold text-base shadow-btn-glow transition-all duration-150 cursor-pointer" id="submitLoginBtn" type="submit">
                 <span id="submitBtnText">Log In to Account</span>
                 <span class="transition-transform duration-200 group-hover:translate-x-1" id="arrowIcon">→</span>
               </button>
@@ -222,7 +183,7 @@
             </div>
             <div>
               <p class="text-xs sm:text-sm font-medium text-charcoal">
-                Over <strong class="font-bold text-brand">14,200+</strong> pets matched with loving families nationwide.
+                Over <strong class="font-bold text-brand">92+</strong> pets matched with loving families nationwide.
               </p>
               <p class="text-[11px] text-charcoal-muted mt-0.5">Secure, verified adoption process</p>
             </div>
@@ -233,7 +194,7 @@
               <span class="w-1.5 h-1.5 rounded-full bg-brand"></span>
               <span id="loginWishlistSummary">Your saved companion animals are waiting</span>
             </span>
-            <a href="heart.html" class="underline font-semibold cursor-pointer">Preview</a>
+            <a href="../Html/heart.html" class="underline font-semibold cursor-pointer">Preview</a>
           </div>
         </div>
       </section>
@@ -244,18 +205,34 @@
   <div id="footer-placeholder"></div>
   <script src="../Js/Components.js"></script>
 
-  <!-- 1. Social Login Input Prompt Popup -->
-  <div id="socialPromptPopup" class="popup-overlay">
-    <div class="popup-card">
-      <h3 id="socialPromptTitle" style="font-size: 20px; font-weight: 800; color: #1c1917; margin: 0 0 8px 0;">Sign in with Google</h3>
-      <p id="socialPromptMessage" style="font-size: 14px; color: #6b7280; margin: 0 0 16px 0;">Please enter your Google account to continue:</p>
-      <form action="../php/log_in.php" method="POST">
-        <input type="email" name="email" id="socialEmailInput" class="prompt-input" placeholder="e.g. user@gmail.com" required>
-        <input type="password" name="password" id="socialPasswordInput" class="prompt-input" placeholder="Enter your account password" required>
-        <div style="display: flex; justify-content: flex-end; gap: 12px;">
-          <button type="button" class="popup-cancel-btn" onclick="closeSocialPrompt()">Cancel</button>
-          <button type="submit" class="popup-submit-btn">OK</button>
+  <!-- 1. Two-Factor Authentication (2FA) Verification Modal -->
+  <div id="twoFactorPopup" class="popup-overlay" style="display: none;">
+    <div class="popup-card" style="max-width: 440px; text-align: left !important;">
+      <div class="flex items-center gap-2.5 mb-2">
+        <span class="w-9 h-9 rounded-xl bg-[#FFF5F4] border border-[#FFE1DD] text-[#E05A4F] flex items-center justify-center text-lg">🔐</span>
+        <div>
+          <h3 style="font-size: 18px; font-weight: 800; color: #1c1917; margin: 0;">Two-Factor Verification</h3>
+          <p id="twoFactorEmailLabel" style="font-size: 12px; color: #6b7280; margin: 0;"></p>
         </div>
+      </div>
+      <p style="font-size: 13px; color: #4b5563; margin: 10px 0 12px 0; line-height: 1.5;">
+        Enter the 6-digit verification code or one of your saved single-use backup codes to complete sign-in.
+      </p>
+      <div id="twoFactorLocalBanner" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #065f46;">
+        <div style="font-weight: 700; margin-bottom: 2px;">Local XAMPP Verification Code</div>
+        <div>Your 6-digit code is: <strong id="twoFactorDemoCode" style="font-family: monospace; font-size: 15px; letter-spacing: 0.14em; color: #047857;"></strong></div>
+      </div>
+      <p id="twoFactorErrorMsg" style="display: none; font-size: 12px; font-weight: 600; color: #dc2626; margin: 0 0 10px 0;"></p>
+      <form action="../php/log_in.php" method="POST">
+        <input type="hidden" name="action" value="verify_2fa">
+        <input type="text" name="two_factor_code" id="twoFactorCodeInput" class="prompt-input" placeholder="6-digit code or ADPT-XXXX-XXXX" autocomplete="one-time-code" required style="letter-spacing: 0.08em; font-family: monospace; font-weight: 600;">
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px;">
+          <button type="button" class="popup-cancel-btn" onclick="cancelTwoFactorLogin()">Cancel</button>
+          <button type="submit" class="popup-submit-btn">Verify &amp; Log In</button>
+        </div>
+      </form>
+      <form id="cancelTwoFactorForm" action="../php/log_in.php" method="POST" style="display:none;">
+        <input type="hidden" name="action" value="cancel_2fa">
       </form>
     </div>
   </div>
@@ -272,48 +249,90 @@
 
   <!-- JavaScript Handlers -->
   <script>
+    const EYE_OPEN_SVG = `
+      <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+    `;
+    const EYE_CLOSED_SVG = `
+      <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908A8.982 8.982 0 0112 5c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21M3 3l18 18" />
+    `;
+
+    function handleEmailInput() {
+      const emailInput = document.getElementById('email');
+      const validIcon = document.getElementById('emailValidIcon');
+      if (!emailInput || !validIcon) return;
+      const isValid = emailInput.value.trim() !== '' && emailInput.checkValidity();
+      validIcon.classList.toggle('hidden', !isValid);
+    }
+
     function handlePasswordInput() {
       const passwordInput = document.getElementById('password');
-      const toggleBtn = document.getElementById('togglePassword');
+      const eyeIcon = document.getElementById('eyeIcon');
+      if (!passwordInput || !eyeIcon) return;
 
-      if (passwordInput.value.length > 0) {
-        toggleBtn.classList.remove('cursor-default', 'pointer-events-none');
-        toggleBtn.classList.add('cursor-pointer');
-      } else {
-        toggleBtn.classList.remove('cursor-pointer');
-        toggleBtn.classList.add('cursor-default', 'pointer-events-none');
+      if (passwordInput.value.length === 0) {
         passwordInput.type = 'password';
+        eyeIcon.innerHTML = EYE_OPEN_SVG;
       }
     }
 
     function togglePasswordVisibility() {
       const passwordInput = document.getElementById('password');
       const eyeIcon = document.getElementById('eyeIcon');
+      if (!passwordInput || !eyeIcon) return;
 
       if (passwordInput.type === 'password') {
         passwordInput.type = 'text';
-        eyeIcon.innerHTML = `
-          <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908A8.982 8.982 0 0112 5c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21M3 3l18 18" />
-        `;
+        eyeIcon.innerHTML = EYE_CLOSED_SVG;
       } else {
         passwordInput.type = 'password';
-        eyeIcon.innerHTML = `
-          <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-        `;
+        eyeIcon.innerHTML = EYE_OPEN_SVG;
       }
     }
 
-    function openSocialPrompt(provider) {
-      document.getElementById('socialPromptTitle').innerText = 'Log in with ' + provider;
-      document.getElementById('socialPromptMessage').innerText = 'Please enter your ' + provider + ' account email and password to continue:';
-      document.getElementById('socialEmailInput').value = '';
-      var pwdEl = document.getElementById('socialPasswordInput');
-      if (pwdEl) pwdEl.value = '';
-      document.getElementById('socialPromptPopup').style.display = 'flex';
+    function openTwoFactorPrompt(email, demoCode, errorMsg) {
+      var modal = document.getElementById('twoFactorPopup');
+      var emailEl = document.getElementById('twoFactorEmailLabel');
+      var bannerEl = document.getElementById('twoFactorLocalBanner');
+      var codeEl = document.getElementById('twoFactorDemoCode');
+      var errEl = document.getElementById('twoFactorErrorMsg');
+      var inputEl = document.getElementById('twoFactorCodeInput');
+      if (!modal) return;
+      if (emailEl) emailEl.textContent = email || '';
+      if (bannerEl && codeEl) {
+        if (demoCode) {
+          codeEl.textContent = demoCode;
+          bannerEl.style.display = 'block';
+        } else {
+          bannerEl.style.display = 'none';
+        }
+      }
+      if (errEl) {
+        if (errorMsg) {
+          errEl.textContent = errorMsg;
+          errEl.style.display = 'block';
+        } else {
+          errEl.style.display = 'none';
+        }
+      }
+      modal.style.display = 'flex';
+      if (inputEl) {
+        inputEl.value = '';
+        setTimeout(function () { inputEl.focus(); }, 60);
+      }
+    }
+
+    function cancelTwoFactorLogin() {
+      var f = document.getElementById('cancelTwoFactorForm');
+      if (f) f.submit();
+      else {
+        var modal = document.getElementById('twoFactorPopup');
+        if (modal) modal.style.display = 'none';
+      }
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+      handleEmailInput();
       try {
         var favs = JSON.parse(localStorage.getItem('adoptly:favorites') || '[]');
         var el = document.getElementById('loginWishlistSummary');
@@ -325,10 +344,6 @@
       } catch (e) {}
     });
 
-    function closeSocialPrompt() {
-      document.getElementById('socialPromptPopup').style.display = 'none';
-    }
-
     function showPopup(type, title, message) {
       const popup = document.getElementById('customPopup');
       const icon = document.getElementById('popupIcon');
@@ -338,6 +353,8 @@
 
       if (type === 'success') {
         icon.innerHTML = '✔️';
+      } else if (type === 'info') {
+        icon.innerHTML = 'ℹ️';
       } else {
         icon.innerHTML = '⚠️';
       }

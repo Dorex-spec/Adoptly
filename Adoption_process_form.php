@@ -3,6 +3,11 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+require_once __DIR__ . '/database/db.php';
+if (empty($_SESSION['loggedInUser']) && function_exists('db_try_auto_login_remembered_user')) {
+    db_try_auto_login_remembered_user();
+}
+
 // -------------------------------------------------------------
 // STRICT ADOPTION AUTHENTICATION GUARD
 // Users cannot adopt unless they are logged in or signed in first.
@@ -122,7 +127,54 @@ if ($isJustSubmittedReceipt) {
     $activeAdoptionBlock = $blockingActiveApp;
 }
 
-// 1. When allowed to adopt, initialize a fresh adoption application when requested or starting from Adoption Process
+// 1. Hydrate adopter profile for phone/address pre-fill and generate collision-free reference IDs
+$adopterProfile = is_array($_SESSION['adopter_profile'] ?? null) ? $_SESSION['adopter_profile'] : [];
+if ($adopterProfile === [] && $loggedInUser !== '' && function_exists('db_get_user_profile_data')) {
+    $dbProfData = db_get_user_profile_data($loggedInUser);
+    if (is_array($dbProfData) && $dbProfData !== []) {
+        $adopterProfile = $dbProfData;
+        $_SESSION['adopter_profile'] = $adopterProfile;
+    }
+}
+$profilePhone = trim((string)($adopterProfile['phone'] ?? ''));
+$profileAddress = implode(', ', array_values(array_filter([
+    trim((string)($adopterProfile['address'] ?? '')),
+    trim((string)($adopterProfile['city'] ?? '')),
+    trim((string)($adopterProfile['state'] ?? '')),
+    trim((string)($adopterProfile['zip'] ?? '')),
+], static fn(string $part): bool => $part !== '')));
+
+$generateAppRef = static function (): string {
+    try {
+        return '#APP-' . strtoupper(bin2hex(random_bytes(4)));
+    } catch (Throwable $_) {
+        return '#APP-' . strtoupper(substr(md5(uniqid('', true) . microtime(true)), 0, 8));
+    }
+};
+
+$petUnavailableNotice = '';
+$existingDraft = is_array($_SESSION['adoptly'] ?? null) ? $_SESSION['adoptly'] : null;
+$existingAnswers = is_array($existingDraft['answers'] ?? null) ? $existingDraft['answers'] : [];
+$existingTargetPet = trim((string)($existingAnswers['target_pet'] ?? ''));
+$nonEmptyAnswerCount = 0;
+foreach ($existingAnswers as $ek => $ev) {
+    if (in_array($ek, ['full_name', 'email', 'phone', 'address'], true)) {
+        continue;
+    }
+    if (is_array($ev) ? $ev !== [] : trim((string)$ev) !== '') {
+        $nonEmptyAnswerCount++;
+    }
+}
+$hasInProgressDraft = (
+    $existingDraft !== null
+    && empty($existingDraft['submitted'])
+    && (
+        (int)($existingDraft['page'] ?? 0) > 0
+        || $nonEmptyAnswerCount > 0
+        || !empty($existingDraft['files'])
+    )
+);
+
 $refererUrl = (string)($_SERVER['HTTP_REFERER'] ?? '');
 $refererPath = $refererUrl !== '' ? (string)(parse_url($refererUrl, PHP_URL_PATH) ?? $refererUrl) : '';
 $cameFromExternalPage = (
@@ -133,25 +185,36 @@ $cameFromExternalPage = (
     && stripos($refererPath, 'sign_in.php') === false
 );
 
-$isCleanStartAppVisit = (
-    $_SERVER['REQUEST_METHOD'] === 'GET'
-    && empty($_GET['pet'])
+$petParam = trim((string)($_GET['pet'] ?? ''));
+$matchedPetObj = ($petParam !== '') ? ($allPetsByName[strtolower($petParam)] ?? null) : null;
+$isAdoptableMatch = ($matchedPetObj !== null && empty($matchedPetObj['adopted']) && empty($matchedPetObj['draft']));
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $petParam !== '' && !$isAdoptableMatch && $activeAdoptionBlock === null) {
+    $petUnavailableNotice = 'Sorry, "' . $petParam . '" is currently unavailable for adoption. Please select another available companion below.';
+}
+
+$petExplicitlyChanged = (
+    $petParam !== ''
+    && $isAdoptableMatch
+    && ($existingTargetPet === '' || strcasecmp($existingTargetPet, (string)$matchedPetObj['name']) !== 0)
+);
+
+$shouldResetDraft = (
+    $activeAdoptionBlock === null
+    && $_SERVER['REQUEST_METHOD'] === 'GET'
     && !$isJustSubmittedReceipt
     && !$isPrgRedirect
     && (
         isset($_GET['new'])
-        || $cameFromExternalPage
-        || !empty($_SESSION['adoptly']['submitted'])
-        || ((int)($_SESSION['adoptly']['page'] ?? 0) === 0 && !empty($_SESSION['adoptly']['picked_via_adopt_me']))
+        || $petExplicitlyChanged
+        || !empty($existingDraft['submitted'])
+        || ($petParam !== '' && !$hasInProgressDraft)
+        || (!$hasInProgressDraft && ($cameFromExternalPage || ((int)($existingDraft['page'] ?? 0) === 0 && !empty($existingDraft['picked_via_adopt_me']))))
     )
 );
 
-if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']) || $isCleanStartAppVisit)) {
-    $petParam = trim((string)($_GET['pet'] ?? ''));
-    $matchedPetObj = ($petParam !== '') ? ($allPetsByName[strtolower($petParam)] ?? null) : null;
-    $isAdoptableMatch = ($matchedPetObj !== null && empty($matchedPetObj['adopted']) && empty($matchedPetObj['draft']));
-    $resolvedPetName = $isAdoptableMatch ? $matchedPetObj['name'] : '';
-    $resolvedIntent = $matchedPetObj ? $matchedPetObj['intent'] : '';
+if ($shouldResetDraft) {
+    $resolvedPetName = $isAdoptableMatch ? (string)$matchedPetObj['name'] : '';
+    $resolvedIntent = $isAdoptableMatch ? (string)$matchedPetObj['intent'] : '';
 
     if ($resolvedPetName !== '') {
         $_SESSION['target_pet'] = $resolvedPetName;
@@ -160,11 +223,10 @@ if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']
     }
 
     // Preserve account personal details while resetting form to Page 0
-    $existingAnswers = $_SESSION['adoptly']['answers'] ?? [];
     $fullName = trim((string)($_SESSION['full_name'] ?? ($existingAnswers['full_name'] ?? '')));
     $email = trim((string)($_SESSION['loggedInUser'] ?? ($existingAnswers['email'] ?? '')));
-    $phone = trim((string)($existingAnswers['phone'] ?? ''));
-    $address = trim((string)($existingAnswers['address'] ?? ''));
+    $phone = trim((string)($existingAnswers['phone'] ?? '')) ?: $profilePhone;
+    $address = trim((string)($existingAnswers['address'] ?? '')) ?: $profileAddress;
 
     $_SESSION['adoptly'] = [
         'page' => 0,
@@ -178,11 +240,12 @@ if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']
             'phone' => $phone,
             'address' => $address,
         ],
-        'files' => []
+        'files' => [],
+        'uploaded_files' => [],
     ];
     $_SESSION['adoption_submitted'] = false;
-    $_SESSION['current_app_ref'] = '#APP-' . strtoupper(substr(md5($email . $resolvedPetName . microtime()), 0, 4));
-} elseif (!isset($_SESSION['adoptly'])) {
+    $_SESSION['current_app_ref'] = $generateAppRef();
+} elseif (!isset($_SESSION['adoptly']) || !is_array($_SESSION['adoptly'])) {
     $_SESSION['adoptly'] = [
         'page' => 0,
         'submitted' => false,
@@ -190,11 +253,25 @@ if ($activeAdoptionBlock === null && (!empty($_GET['pet']) || isset($_GET['new']
         'answers' => [
             'intent' => '',
             'target_pet' => '',
-            'full_name' => $_SESSION['full_name'] ?? '',
-            'email' => $_SESSION['loggedInUser'] ?? '',
+            'full_name' => trim((string)($_SESSION['full_name'] ?? '')),
+            'email' => trim((string)($_SESSION['loggedInUser'] ?? '')),
+            'phone' => $profilePhone,
+            'address' => $profileAddress,
         ],
-        'files' => []
+        'files' => [],
+        'uploaded_files' => [],
     ];
+    if (empty($_SESSION['current_app_ref'])) {
+        $_SESSION['current_app_ref'] = $generateAppRef();
+    }
+} else {
+    // Ensure existing draft pre-fills empty phone & address from adopter profile
+    if (empty($_SESSION['adoptly']['answers']['phone']) && $profilePhone !== '') {
+        $_SESSION['adoptly']['answers']['phone'] = $profilePhone;
+    }
+    if (empty($_SESSION['adoptly']['answers']['address']) && $profileAddress !== '') {
+        $_SESSION['adoptly']['answers']['address'] = $profileAddress;
+    }
 }
 
 $sections = [
@@ -268,7 +345,19 @@ $sections = [
     'code' => '#ADP-INF',
     'description' => 'Share your preferred rescue, household composition, and motivation for adopting.',
     'fields' => [
-      ['shelter', 'Shelter Location', 'select', [['bulacan', 'Bulacan Rescue Haven'], ['bacolod', 'Bacolod Sanctuary']]],
+      [
+        'shelter',
+        'Shelter Location',
+        'select',
+        [
+          ['quezon_city', 'Quezon City Shelter Hub (Metro Manila)'],
+          ['makati', 'Makati Care Hub (Metro Manila)'],
+          ['manila', 'Manila Animal Sanctuary (Metro Manila)'],
+          ['bgc', 'BGC Intake Center (Taguig, Metro Manila)'],
+          ['bulacan', 'Bulacan Rescue Haven'],
+          ['bacolod', 'Bacolod Sanctuary'],
+        ]
+      ],
       ['target_pet', 'Pet you want to adopt', 'pet_picker', null, 'Choose a pet to adopt'],
       [
         'alternative',
@@ -639,25 +728,152 @@ $exclusiveCheckOptions = [
 ];
 
 if (!isset($_SESSION['adoptly'])) {
-  $_SESSION['adoptly'] = ['page' => 0, 'answers' => [], 'files' => []];
+  $_SESSION['adoptly'] = ['page' => 0, 'answers' => [], 'files' => [], 'uploaded_files' => []];
 }
+
+// Build strict allowlists of form fields from $sections so stray/nested inputs never cause PHP 8 TypeError
+$allowedScalarKeys = ['declaration' => true];
+$allowedArrayKeys = [];
+foreach ($sections as $secDef) {
+  foreach ($secDef['fields'] as $fDef) {
+    $fKey = $fDef[0];
+    $fType = $fDef[2] ?? 'text';
+    if ($fType === 'file') {
+      continue;
+    } elseif ($fType === 'checks') {
+      $allowedArrayKeys[$fKey] = true;
+    } elseif ($fType === 'rating' && is_array($fDef[3] ?? null)) {
+      foreach ($fDef[3] as $rOpt) {
+        $allowedScalarKeys[$fKey . '-' . $rOpt[0]] = true;
+      }
+    } else {
+      $allowedScalarKeys[$fKey] = true;
+    }
+  }
+}
+$allowedFileKeys = ['valid_id', 'home_photos'];
+$allowedFileExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'];
+$allowedFileMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+$maxDob = date('Y-m-d', strtotime('-18 years'));
+
+$validateDobAdult = static function (string $dobRaw): bool {
+  if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dobRaw)) {
+    return false;
+  }
+  $dobObj = DateTimeImmutable::createFromFormat('!Y-m-d', $dobRaw);
+  if (!$dobObj || $dobObj->format('Y-m-d') !== $dobRaw) {
+    return false;
+  }
+  $cutoff = new DateTimeImmutable('today -18 years');
+  return $dobObj <= $cutoff && $dobObj >= new DateTimeImmutable('1900-01-01');
+};
+
+$validateSection = static function (int $secIndex, array $ansMap, array $filesMap) use ($sections, $allPetsByName, $validateDobAdult): array {
+  $errs = [];
+  if (!isset($sections[$secIndex])) {
+    return $errs;
+  }
+  foreach ($sections[$secIndex]['fields'] as $fDef) {
+    $fKey = $fDef[0];
+    $fLabel = $fDef[1];
+    $fType = $fDef[2] ?? 'text';
+    $fOpts = $fDef[3] ?? null;
+    $fOptional = (bool)($fDef[5] ?? false);
+
+    if ($fType === 'rating') {
+      $missingRating = false;
+      foreach ((array)$fOpts as $rOpt) {
+        $rk = $fKey . '-' . $rOpt[0];
+        $rv = trim((string)($ansMap[$rk] ?? ''));
+        if (!in_array($rv, ['1', '2', '3', '4', '5'], true)) {
+          $missingRating = true;
+          break;
+        }
+      }
+      if ($missingRating) {
+        $errs[] = 'Please complete all self-assessment ratings in "' . $sections[$secIndex]['title'] . '".';
+      }
+      continue;
+    }
+
+    if ($fType === 'checks') {
+      if (!$fOptional) {
+        $val = $ansMap[$fKey] ?? [];
+        if (!is_array($val) || count($val) === 0) {
+          $errs[] = 'Please select at least one option for "' . $fLabel . '".';
+        }
+      }
+      if ($fKey === 'income_source') {
+        $incVals = is_array($ansMap['income_source'] ?? null) ? $ansMap['income_source'] : [];
+        if (in_array('other', $incVals, true) && trim((string)($ansMap['income_source_other'] ?? '')) === '') {
+          $errs[] = 'Please specify your Source of Income / Job.';
+        }
+      }
+      continue;
+    }
+
+    if ($fType === 'file') {
+      if (!$fOptional) {
+        $fVal = $filesMap[$fKey] ?? null;
+        $hasFile = is_array($fVal) ? (count($fVal) > 0) : (trim((string)$fVal) !== '');
+        if (!$hasFile) {
+          $errs[] = 'Please upload a file for "' . $fLabel . '".';
+        }
+      }
+      continue;
+    }
+
+    if ($fKey === 'income_source_other') {
+      continue;
+    }
+
+    if ($fType === 'pet_picker') {
+      $petVal = trim((string)($ansMap[$fKey] ?? ''));
+      if ($petVal === '') {
+        $errs[] = 'Please select the pet you want to adopt.';
+      } else {
+        $matched = $allPetsByName[strtolower($petVal)] ?? null;
+        if ($matched === null || !empty($matched['adopted']) || !empty($matched['draft'])) {
+          $errs[] = 'The selected pet ("' . $petVal . '") is currently unavailable for adoption. Please select an available pet.';
+        }
+      }
+      continue;
+    }
+
+    if (!$fOptional) {
+      $val = trim((string)($ansMap[$fKey] ?? ''));
+      if ($val === '') {
+        $errs[] = 'Please complete "' . $fLabel . '".';
+      } elseif ($fType === 'email' && !filter_var($val, FILTER_VALIDATE_EMAIL)) {
+        $errs[] = 'Please enter a valid email address.';
+      } elseif ($fKey === 'dob' && !$validateDobAdult($val)) {
+        $errs[] = 'Applicants must be at least 18 years old. Please enter a valid Date of Birth.';
+      }
+    }
+  }
+  return $errs;
+};
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   if ($activeAdoptionBlock !== null) {
     header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'));
     exit;
   }
-  $action = $_POST['action'] ?? 'next';
-  $page = (int) ($_POST['page'] ?? $_SESSION['adoptly']['page']);
+  $action = is_scalar($_POST['action'] ?? null) ? (string)$_POST['action'] : 'next';
+  $currentSessionPage = (int)($_SESSION['adoptly']['page'] ?? 0);
+  $postedPage = (int)($_POST['page'] ?? $currentSessionPage);
+  $page = max(0, min(12, $postedPage));
 
   if ($action === 'restart') {
-    $_SESSION['adoptly'] = ['page' => 0, 'answers' => [], 'files' => []];
+    $_SESSION['adoptly'] = ['page' => 0, 'submitted' => false, 'picked_via_adopt_me' => false, 'answers' => [], 'files' => [], 'uploaded_files' => []];
     $_SESSION['adoption_submitted'] = false;
     $_SESSION['adoption_milestone_stage'] = 0;
+    unset($_SESSION['current_app_ref'], $_SESSION['target_pet'], $_SESSION['adoptly_just_submitted'], $_SESSION['adoptly_form_errors']);
   } else {
+    $postErrors = [];
     // Preserve edits on both Next and Back. Clear checkbox groups first so
     // unchecking every option is also saved correctly.
-    if ($page >= 2 && $page <= 10) {
+    if ($page >= 2 && $page <= 10 && isset($sections[$page - 2])) {
       foreach ($sections[$page - 2]['fields'] as $field) {
         if (($field[2] ?? '') === 'checks') {
           $_SESSION['adoptly']['answers'][$field[0]] = [];
@@ -665,24 +881,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
     }
     foreach ($_POST as $key => $value) {
-      if (!in_array($key, ['action', 'page', 'target'], true)) {
-        $_SESSION['adoptly']['answers'][$key] = is_array($value)
-          ? array_map('strip_tags', $value)
-          : trim(strip_tags($value));
+      if (!is_string($key) || in_array($key, ['action', 'page', 'target'], true)) {
+        continue;
+      }
+      if (isset($allowedArrayKeys[$key])) {
+        $cleanList = [];
+        if (is_array($value)) {
+          foreach ($value as $item) {
+            if (is_scalar($item)) {
+              $cleanItem = trim(strip_tags((string)$item));
+              if ($cleanItem !== '') {
+                $cleanList[] = $cleanItem;
+              }
+            }
+          }
+        } elseif (is_scalar($value)) {
+          $cleanItem = trim(strip_tags((string)$value));
+          if ($cleanItem !== '') {
+            $cleanList[] = $cleanItem;
+          }
+        }
+        $_SESSION['adoptly']['answers'][$key] = array_values(array_unique($cleanList));
+      } elseif (isset($allowedScalarKeys[$key])) {
+        if (is_scalar($value)) {
+          $_SESSION['adoptly']['answers'][$key] = trim(strip_tags((string)$value));
+        }
       }
     }
-    if (isset($_POST['target_pet'])) {
+    if (isset($_POST['target_pet']) && is_scalar($_POST['target_pet'])) {
       $postedPet = trim(strip_tags((string)$_POST['target_pet']));
-      $_SESSION['target_pet'] = $postedPet;
+      $matchedPostedPet = ($postedPet !== '') ? ($allPetsByName[strtolower($postedPet)] ?? null) : null;
+      if ($matchedPostedPet !== null && empty($matchedPostedPet['adopted']) && empty($matchedPostedPet['draft'])) {
+        $_SESSION['adoptly']['answers']['target_pet'] = (string)$matchedPostedPet['name'];
+        $_SESSION['target_pet'] = (string)$matchedPostedPet['name'];
+      } else {
+        $_SESSION['adoptly']['answers']['target_pet'] = $postedPet;
+        unset($_SESSION['target_pet']);
+      }
     }
     // If Step 1 intent changed and the currently saved pet belongs to another species group, clear it
-    if ($page === 2 && isset($_POST['intent'])) {
+    if ($page === 2 && isset($_POST['intent']) && is_scalar($_POST['intent'])) {
       $newIntent = strtolower(trim((string)$_POST['intent']));
       $curTargetPet = trim((string)($_SESSION['adoptly']['answers']['target_pet'] ?? ''));
       if ($curTargetPet !== '' && isset($allPetsByName[strtolower($curTargetPet)])) {
         if ($allPetsByName[strtolower($curTargetPet)]['intent'] !== $newIntent) {
           $_SESSION['adoptly']['answers']['target_pet'] = '';
-          $_SESSION['target_pet'] = '';
+          unset($_SESSION['target_pet']);
         }
       }
     }
@@ -709,25 +953,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
       }
     }
-    // Process uploaded files and save to disk
-    $uploadDir = __DIR__ . '/uploads/application-photos';
-    if (!is_dir($uploadDir)) {
-      @mkdir($uploadDir, 0777, true);
-    }
-    if (!isset($_SESSION['adoptly']['uploaded_files'])) {
-      $_SESSION['adoptly']['uploaded_files'] = [];
-    }
 
-    foreach ($_FILES as $key => $fileData) {
-      if (is_array($fileData['name'])) {
-        $count = count($fileData['name']);
-        for ($i = 0; $i < $count; $i++) {
-          if (($fileData['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-            $origName = basename($fileData['name'][$i]);
+    // Process allowlisted uploaded files only when NOT going back
+    if ($action !== 'back' && !empty($_FILES)) {
+      $uploadDir = __DIR__ . '/uploads/application-photos';
+      if (!is_dir($uploadDir)) {
+        @mkdir($uploadDir, 0755, true);
+      }
+      if (!isset($_SESSION['adoptly']['uploaded_files']) || !is_array($_SESSION['adoptly']['uploaded_files'])) {
+        $_SESSION['adoptly']['uploaded_files'] = [];
+      }
+      if (!isset($_SESSION['adoptly']['files']) || !is_array($_SESSION['adoptly']['files'])) {
+        $_SESSION['adoptly']['files'] = [];
+      }
+
+      foreach ($_FILES as $key => $fileData) {
+        if (!in_array($key, $allowedFileKeys, true) || !is_array($fileData)) {
+          continue;
+        }
+        $isMulti = is_array($fileData['name'] ?? null);
+        if ($isMulti) {
+          $count = count($fileData['name']);
+          for ($i = 0; $i < $count; $i++) {
+            $errCode = (int)($fileData['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($errCode === UPLOAD_ERR_NO_FILE) {
+              continue;
+            }
+            $tmpName = is_string($fileData['tmp_name'][$i] ?? null) ? $fileData['tmp_name'][$i] : '';
+            $fSize = (int)($fileData['size'][$i] ?? 0);
+            if ($errCode !== UPLOAD_ERR_OK || $tmpName === '' || !is_uploaded_file($tmpName) || $fSize <= 0 || $fSize > 25 * 1024 * 1024) {
+              $postErrors[] = 'One of the uploaded files failed or exceeded the 25 MB limit.';
+              continue;
+            }
+            $origName = basename((string)($fileData['name'][$i] ?? 'upload'));
             $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-            $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '.jpg');
+            if (!in_array($ext, $allowedFileExts, true)) {
+              $postErrors[] = 'Unsupported file type for "' . $origName . '". Allowed formats: JPG, PNG, WEBP, GIF, or PDF.';
+              continue;
+            }
+            if (class_exists('finfo')) {
+              $detectedMime = (new finfo(FILEINFO_MIME_TYPE))->file($tmpName);
+              if (!is_string($detectedMime) || !in_array($detectedMime, $allowedFileMimes, true)) {
+                $postErrors[] = 'Invalid file content for "' . $origName . '". Please upload a real image or PDF file.';
+                continue;
+              }
+            }
+            $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
             $dest = $uploadDir . '/' . $safeName;
-            if (move_uploaded_file($fileData['tmp_name'][$i], $dest)) {
+            if (move_uploaded_file($tmpName, $dest)) {
               $relPath = 'uploads/application-photos/' . $safeName;
               if (!isset($_SESSION['adoptly']['uploaded_files'][$key]) || !is_array($_SESSION['adoptly']['uploaded_files'][$key])) {
                 $_SESSION['adoptly']['uploaded_files'][$key] = [];
@@ -736,29 +1009,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'name' => $origName,
                 'path' => $relPath,
                 'url' => $relPath,
-                'size' => $fileData['size'][$i],
+                'size' => $fSize,
+                'uploaded_at' => date('Y-m-d H:i:s'),
+              ];
+              if (!isset($_SESSION['adoptly']['files'][$key]) || !is_array($_SESSION['adoptly']['files'][$key])) {
+                $_SESSION['adoptly']['files'][$key] = !empty($_SESSION['adoptly']['files'][$key])
+                  ? [(string)$_SESSION['adoptly']['files'][$key]]
+                  : [];
+              }
+              $_SESSION['adoptly']['files'][$key][] = $origName;
+            }
+          }
+        } else {
+          $errCode = (int)($fileData['error'] ?? UPLOAD_ERR_NO_FILE);
+          if ($errCode === UPLOAD_ERR_NO_FILE) {
+            continue;
+          }
+          $tmpName = is_string($fileData['tmp_name'] ?? null) ? $fileData['tmp_name'] : '';
+          $fSize = (int)($fileData['size'] ?? 0);
+          if ($errCode !== UPLOAD_ERR_OK || $tmpName === '' || !is_uploaded_file($tmpName) || $fSize <= 0 || $fSize > 25 * 1024 * 1024) {
+            $postErrors[] = 'The uploaded file failed or exceeded the 25 MB limit.';
+            continue;
+          }
+          $origName = basename((string)($fileData['name'] ?? 'upload'));
+          $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+          if (!in_array($ext, $allowedFileExts, true)) {
+            $postErrors[] = 'Unsupported file type for "' . $origName . '". Allowed formats: JPG, PNG, WEBP, GIF, or PDF.';
+            continue;
+          }
+          if (class_exists('finfo')) {
+            $detectedMime = (new finfo(FILEINFO_MIME_TYPE))->file($tmpName);
+            if (!is_string($detectedMime) || !in_array($detectedMime, $allowedFileMimes, true)) {
+              $postErrors[] = 'Invalid file content for "' . $origName . '". Please upload a real image or PDF file.';
+              continue;
+            }
+          }
+          $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+          $dest = $uploadDir . '/' . $safeName;
+          if (move_uploaded_file($tmpName, $dest)) {
+            $relPath = 'uploads/application-photos/' . $safeName;
+            if ($key === 'home_photos') {
+              if (!isset($_SESSION['adoptly']['uploaded_files'][$key]) || !is_array($_SESSION['adoptly']['uploaded_files'][$key])) {
+                $_SESSION['adoptly']['uploaded_files'][$key] = [];
+              }
+              $_SESSION['adoptly']['uploaded_files'][$key][] = [
+                'name' => $origName,
+                'path' => $relPath,
+                'url' => $relPath,
+                'size' => $fSize,
+                'uploaded_at' => date('Y-m-d H:i:s'),
+              ];
+              if (!isset($_SESSION['adoptly']['files'][$key]) || !is_array($_SESSION['adoptly']['files'][$key])) {
+                $_SESSION['adoptly']['files'][$key] = !empty($_SESSION['adoptly']['files'][$key])
+                  ? [(string)$_SESSION['adoptly']['files'][$key]]
+                  : [];
+              }
+              $_SESSION['adoptly']['files'][$key][] = $origName;
+            } else {
+              $_SESSION['adoptly']['uploaded_files'][$key] = [
+                'name' => $origName,
+                'path' => $relPath,
+                'url' => $relPath,
+                'size' => $fSize,
                 'uploaded_at' => date('Y-m-d H:i:s'),
               ];
               $_SESSION['adoptly']['files'][$key] = $origName;
             }
-          }
-        }
-      } else {
-        if (($fileData['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
-          $origName = basename($fileData['name']);
-          $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-          $safeName = $key . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '.jpg');
-          $dest = $uploadDir . '/' . $safeName;
-          if (move_uploaded_file($fileData['tmp_name'], $dest)) {
-            $relPath = 'uploads/application-photos/' . $safeName;
-            $_SESSION['adoptly']['uploaded_files'][$key] = [
-              'name' => $origName,
-              'path' => $relPath,
-              'url' => $relPath,
-              'size' => $fileData['size'],
-              'uploaded_at' => date('Y-m-d H:i:s'),
-            ];
-            $_SESSION['adoptly']['files'][$key] = $origName;
           }
         }
       }
@@ -766,114 +1082,149 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'back') {
       $_SESSION['adoptly']['page'] = max(0, $page - 1);
+      unset($_SESSION['adoptly_form_errors']);
     } elseif ($action === 'goto') {
-      $_SESSION['adoptly']['page'] = max(0, min(12, (int) ($_POST['target'] ?? 0)));
+      // Never allow goto to jump straight to page 12 confirmation
+      $_SESSION['adoptly']['page'] = max(0, min(11, (int)($_POST['target'] ?? 0)));
+      unset($_SESSION['adoptly_form_errors']);
     } else {
+      $ansNow = $_SESSION['adoptly']['answers'] ?? [];
+      $filesNow = $_SESSION['adoptly']['files'] ?? [];
+
+      if ($page >= 2 && $page <= 10) {
+        $stepErrors = $validateSection($page - 2, $ansNow, $filesNow);
+        $postErrors = array_merge($postErrors, $stepErrors);
+      }
+
       $nextPage = min(12, $page + 1);
-      $_SESSION['adoptly']['page'] = $nextPage;
       if ($nextPage >= 12) {
-        $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+        if ($page !== 11 || (string)($_POST['declaration'] ?? '') !== 'yes') {
+          $postErrors[] = 'Please review your application summary and check the certification declaration before submitting.';
+        }
+        for ($si = 0; $si < count($sections); $si++) {
+          $postErrors = array_merge($postErrors, $validateSection($si, $ansNow, $filesNow));
+        }
+      }
 
-        // Only process and submit if a real user is signed in / logged in
-        if ($loggedInUser !== '') {
-          $_SESSION['adoptly']['submitted'] = true;
-          $_SESSION['adoption_submitted'] = true;
-          $_SESSION['adoptly_just_submitted'] = true;
-          if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 1) {
-            $_SESSION['adoption_milestone_stage'] = 1;
+      if ($postErrors !== []) {
+        $_SESSION['adoptly']['page'] = ($nextPage >= 12) ? 11 : $page;
+        $_SESSION['adoptly_form_errors'] = array_values(array_unique($postErrors));
+      } else {
+        unset($_SESSION['adoptly_form_errors']);
+        $_SESSION['adoptly']['page'] = $nextPage;
+        if ($nextPage >= 12) {
+          $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+
+          // Only process and submit if a real user is signed in / logged in
+          if ($loggedInUser !== '') {
+            $_SESSION['adoptly']['submitted'] = true;
+            $_SESSION['adoption_submitted'] = true;
+            $_SESSION['adoptly_just_submitted'] = true;
+            if (empty($_SESSION['adoption_milestone_stage']) || (int)$_SESSION['adoption_milestone_stage'] < 1) {
+              $_SESSION['adoption_milestone_stage'] = 1;
+            }
+
+            // Save application to database for admin ADOPTION_REVIEW_V1.php
+            require_once __DIR__ . '/database/db.php';
+            $ans = $_SESSION['adoptly']['answers'] ?? [];
+            $typedApplicant = trim((string)($ans['full_name'] ?? ''));
+            $appApplicant = $typedApplicant !== ''
+              ? $typedApplicant
+              : (trim((string)($_SESSION['full_name'] ?? '')) ?: $loggedInUser);
+            $appPet = trim((string)($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? '')));
+            $matchedSubmitPet = ($appPet !== '') ? ($allPetsByName[strtolower($appPet)] ?? null) : null;
+            if ($matchedSubmitPet !== null) {
+              $appPet = (string)$matchedSubmitPet['name'];
+            }
+            $appEmail = $loggedInUser;
+            $appPhone = trim((string)($ans['phone'] ?? ''));
+            $appAddress = trim((string)($ans['address'] ?? ''));
+            $appIntent = trim((string)($ans['intent'] ?? 'Cat')) ?: 'Cat';
+            $resolvedPetType = $matchedSubmitPet ? $matchedSubmitPet['type'] : ucfirst($appIntent);
+            $resolvedPetBreed = ($matchedSubmitPet && !empty($matchedSubmitPet['breed'])) ? $matchedSubmitPet['breed'] : 'Companion Pet';
+
+            $appPhoto = db_resolve_pet_photo($appPet, false);
+            if ($appPhoto === '' || !file_exists(__DIR__ . '/' . $appPhoto)) {
+              $appPhoto = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+            }
+
+            if (empty($_SESSION['current_app_ref'])) {
+              $_SESSION['current_app_ref'] = $generateAppRef();
+            }
+            $appRef = $_SESSION['current_app_ref'];
+
+            $householdParts = [];
+            $resType = trim((string)($ans['residence_type'] ?? ($ans['housing_type'] ?? '')));
+            $resOwn = trim((string)($ans['residence'] ?? ($ans['ownership'] ?? '')));
+            $hhMembers = trim((string)($ans['household_members'] ?? ($ans['household_count'] ?? '')));
+            $hhPeople = trim((string)($ans['household_people'] ?? ''));
+            if ($resType !== '') $householdParts[] = 'Type: ' . $resType;
+            if ($resOwn !== '') $householdParts[] = 'Ownership: ' . $resOwn;
+            if ($hhMembers !== '') $householdParts[] = $hhMembers . ' Household Members';
+            if ($hhPeople !== '') $householdParts[] = $hhPeople;
+            $householdInfo = !empty($householdParts) ? implode(' • ', $householdParts) : ($appAddress ?: 'Residential Home');
+
+            $shelterMap = [
+              'quezon_city' => 'Quezon City Shelter Hub',
+              'makati' => 'Makati Care Hub',
+              'manila' => 'Manila Animal Sanctuary',
+              'bgc' => 'BGC Intake Center',
+              'bulacan' => 'Bulacan Rescue Haven',
+              'bacolod' => 'Bacolod Sanctuary',
+            ];
+            $shelterRaw = strtolower(trim((string)($ans['shelter'] ?? '')));
+            $shelterLabel = $shelterMap[$shelterRaw] ?? 'Quezon City Shelter Hub';
+
+            $careParts = array_values(array_filter([
+              (string)($ans['prior_experience'] ?? ''),
+              (string)($ans['care_experience'] ?? ''),
+            ]));
+            $careSummary = !empty($careParts) ? implode(' • ', $careParts) : 'Experienced pet guardian';
+
+            $reasonText = trim((string)($ans['reason'] ?? ($ans['adoption_reason'] ?? '')));
+            $interviewPrefs = trim(implode(' ', array_filter([
+              (string)($ans['date'] ?? ''),
+              (string)($ans['time'] ?? ''),
+              (string)($ans['platform'] ?? ''),
+            ])));
+
+            db_save_or_update_application([
+              'user_email' => $loggedInUser,
+              'reference_id' => $appRef,
+              'applicant_name' => $appApplicant,
+              'email' => $appEmail,
+              'phone' => $appPhone,
+              'location' => $appAddress !== '' ? $appAddress : 'Quezon City, Metro Manila',
+              'pet_name' => $appPet,
+              'pet_type' => $resolvedPetType,
+              'pet_breed' => $resolvedPetBreed,
+              'pet_id' => '#' . strtoupper(substr($resolvedPetType, 0, 3)) . '-' . rand(1000, 9999),
+              'pet_photo' => $appPhoto,
+              'shelter_location' => $shelterLabel,
+              'tab_category' => 'review_applications',
+              'stage' => 1,
+              'status' => 'pending_review',
+              'status_label' => 'Under Review',
+              'reviewer' => 'Unassigned',
+              'sla_badge' => 'Just Now',
+              'sla_type' => 'normal',
+              'household_info' => $householdInfo,
+              'care_experience' => $careSummary,
+              'income_range' => (string)($ans['income'] ?? ''),
+              'documents_status' => 'Pending Initial Review',
+              'interview_slot' => $interviewPrefs !== '' ? $interviewPrefs : 'Not Scheduled',
+              'notes' => $reasonText !== '' ? $reasonText : 'Submitted through Adoptly process form.',
+              'form_data' => json_encode(array_merge($ans, [
+                'uploaded_files' => $_SESSION['adoptly']['uploaded_files'] ?? [],
+                'files_summary' => $_SESSION['adoptly']['files'] ?? []
+              ])),
+            ]);
+          } else {
+            // If no user is signed in or logged in, do not advance to submitted page.
+            // Require authentication first so no orphan/fake account is created in database.
+            header('Location: php/log_in.php?msg=login_required');
+            exit;
           }
-
-          // Save application to database for admin ADOPTION_REVIEW_V1.php
-          require_once __DIR__ . '/database/db.php';
-          $ans = $_SESSION['adoptly']['answers'] ?? [];
-          $appApplicant = trim((string)($_SESSION['full_name'] ?? ($ans['full_name'] ?? ''))) ?: $loggedInUser;
-          $appPet = trim((string)($ans['target_pet'] ?? ($_SESSION['target_pet'] ?? 'Bella'))) ?: 'Bella';
-          $appEmail = $loggedInUser;
-          $appPhone = trim((string)($ans['phone'] ?? ''));
-          $appAddress = trim((string)($ans['address'] ?? ''));
-          $appIntent = trim((string)($ans['intent'] ?? 'Cat')) ?: 'Cat';
-          $matchedSubmitPet = $allPetsByName[strtolower($appPet)] ?? null;
-          $resolvedPetType = $matchedSubmitPet ? $matchedSubmitPet['type'] : ucfirst($appIntent);
-          $resolvedPetBreed = ($matchedSubmitPet && !empty($matchedSubmitPet['breed'])) ? $matchedSubmitPet['breed'] : 'Companion Pet';
-
-          $appPhoto = db_resolve_pet_photo($appPet, false);
-          if ($appPhoto === '' || !file_exists(__DIR__ . '/' . $appPhoto)) {
-            $appPhoto = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
-          }
-
-          if (empty($_SESSION['current_app_ref'])) {
-            $_SESSION['current_app_ref'] = '#APP-' . strtoupper(substr(md5($loggedInUser . time()), 0, 4));
-          }
-          $appRef = $_SESSION['current_app_ref'];
-
-          $householdParts = [];
-          $resType = trim((string)($ans['residence_type'] ?? ($ans['housing_type'] ?? '')));
-          $resOwn = trim((string)($ans['residence'] ?? ($ans['ownership'] ?? '')));
-          $hhMembers = trim((string)($ans['household_members'] ?? ($ans['household_count'] ?? '')));
-          $hhPeople = trim((string)($ans['household_people'] ?? ''));
-          if ($resType !== '') $householdParts[] = 'Type: ' . $resType;
-          if ($resOwn !== '') $householdParts[] = 'Ownership: ' . $resOwn;
-          if ($hhMembers !== '') $householdParts[] = $hhMembers . ' Household Members';
-          if ($hhPeople !== '') $householdParts[] = $hhPeople;
-          $householdInfo = !empty($householdParts) ? implode(' • ', $householdParts) : ($appAddress ?: 'Residential Home');
-
-          $shelterRaw = strtolower((string)($ans['shelter'] ?? ''));
-          $shelterLabel = 'Quezon City Shelter';
-          if ($shelterRaw === 'bacolod') {
-            $shelterLabel = 'Bacolod Sanctuary';
-          } elseif ($shelterRaw === 'bulacan') {
-            $shelterLabel = 'Bulacan Rescue Haven';
-          }
-
-          $careParts = array_values(array_filter([
-            (string)($ans['prior_experience'] ?? ''),
-            (string)($ans['care_experience'] ?? ''),
-          ]));
-          $careSummary = !empty($careParts) ? implode(' • ', $careParts) : 'Experienced pet guardian';
-
-          $reasonText = trim((string)($ans['reason'] ?? ($ans['adoption_reason'] ?? '')));
-          $interviewPrefs = trim(implode(' ', array_filter([
-            (string)($ans['date'] ?? ''),
-            (string)($ans['time'] ?? ''),
-            (string)($ans['platform'] ?? ''),
-          ])));
-
-          db_save_or_update_application([
-            'user_email' => $loggedInUser,
-            'reference_id' => $appRef,
-            'applicant_name' => $appApplicant,
-            'email' => $appEmail,
-            'phone' => $appPhone,
-            'location' => $appAddress !== '' ? $appAddress : 'Quezon City, Metro Manila',
-            'pet_name' => $appPet,
-            'pet_type' => $resolvedPetType,
-            'pet_breed' => $resolvedPetBreed,
-            'pet_id' => '#' . strtoupper(substr($resolvedPetType, 0, 3)) . '-' . rand(1000, 9999),
-            'pet_photo' => $appPhoto,
-            'shelter_location' => $shelterLabel,
-            'tab_category' => 'review_applications',
-            'stage' => 1,
-            'status' => 'pending_review',
-            'status_label' => 'Under Review',
-            'reviewer' => 'Unassigned',
-            'sla_badge' => 'Just Now',
-            'sla_type' => 'normal',
-            'household_info' => $householdInfo,
-            'care_experience' => $careSummary,
-            'income_range' => (string)($ans['income'] ?? ''),
-            'documents_status' => 'Pending Initial Review',
-            'interview_slot' => $interviewPrefs !== '' ? $interviewPrefs : 'Not Scheduled',
-            'notes' => $reasonText !== '' ? $reasonText : 'Submitted through Adoptly process form.',
-            'form_data' => json_encode(array_merge($ans, [
-              'uploaded_files' => $_SESSION['adoptly']['uploaded_files'] ?? [],
-              'files_summary' => $_SESSION['adoptly']['files'] ?? []
-            ])),
-          ]);
-        } else {
-          // If no user is signed in or logged in, do not advance to submitted page.
-          // Require authentication first so no orphan/fake account is created in database.
-          header('Location: php/log_in.php?msg=login_required');
-          exit;
         }
       }
     }
@@ -883,9 +1234,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   exit;
 }
 
-$page = (int) $_SESSION['adoptly']['page'];
-$answers = $_SESSION['adoptly']['answers'];
-$files = $_SESSION['adoptly']['files'];
+$page = (int) ($_SESSION['adoptly']['page'] ?? 0);
+$answers = is_array($_SESSION['adoptly']['answers'] ?? null) ? $_SESSION['adoptly']['answers'] : [];
+$files = is_array($_SESSION['adoptly']['files'] ?? null) ? $_SESSION['adoptly']['files'] : [];
+$formErrors = is_array($_SESSION['adoptly_form_errors'] ?? null) ? $_SESSION['adoptly_form_errors'] : [];
+unset($_SESSION['adoptly_form_errors']);
 
 if (!function_exists('e')) {
   function e($value): string
@@ -896,13 +1249,19 @@ if (!function_exists('e')) {
 if (!function_exists('answer')) {
   function answer(string $key, $default = '')
   {
-    global $answers;
+    global $answers, $profilePhone, $profileAddress;
     if (!isset($answers[$key]) || $answers[$key] === '') {
       if ($key === 'email' && !empty($_SESSION['loggedInUser'])) {
         return (string)$_SESSION['loggedInUser'];
       }
       if ($key === 'full_name' && !empty($_SESSION['full_name'])) {
         return (string)$_SESSION['full_name'];
+      }
+      if ($key === 'phone' && !empty($profilePhone)) {
+        return (string)$profilePhone;
+      }
+      if ($key === 'address' && !empty($profileAddress)) {
+        return (string)$profileAddress;
       }
     }
     return $answers[$key] ?? $default;
@@ -938,9 +1297,7 @@ if (!function_exists('labelFor')) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Adoptly — Adoption Application</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">
+  <link href="assets/vendor/fonts/fonts.css" rel="stylesheet">
   <style>
     :root {
       --coral: #df594d;
@@ -1764,7 +2121,53 @@ if (!function_exists('labelFor')) {
 
     .text-button {
       background: none;
-      color: #88817b
+      color: #88817b;
+      font-family: Poppins, sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .text-button:hover {
+      color: var(--coral);
+    }
+
+    .form-notice-banner {
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 11.5px;
+      line-height: 1.55;
+    }
+
+    .form-notice-banner--warn {
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      color: #9a3412;
+    }
+
+    .form-notice-banner--error {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .form-notice-banner ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+    }
+
+    .field-check-error {
+      display: block;
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--coral);
+    }
+
+    .field-check-error[hidden] {
+      display: none !important;
     }
 
     .process {
@@ -2410,6 +2813,9 @@ if (!function_exists('labelFor')) {
           </div>
         </div>
       <?php elseif ($page === 0): ?>
+        <?php if ($petUnavailableNotice !== ''): ?>
+          <div class="form-notice-banner form-notice-banner--warn" role="alert"><?= e($petUnavailableNotice) ?></div>
+        <?php endif; ?>
         <section class="intro">
           <h1>Bring Love Home: Adoption Application</h1>
           <div class="intro-copy">
@@ -2424,8 +2830,8 @@ if (!function_exists('labelFor')) {
             <p>Thank you for choosing adoption and for believing that every animal deserves love.</p><strong>Ready to
               bring love home?</strong>
           </div>
-          <form method="post" class="actions"><input type="hidden" name="page" value="0"><button type="button"
-              class="text-button">Cancel & return to shelter catalog</button><button class="primary" name="action"
+          <form method="post" class="actions"><input type="hidden" name="page" value="0"><a href="Html/Browse_page.html"
+              class="text-button">Cancel &amp; return to shelter catalog</a><button class="primary" name="action"
               value="next">Start Here →</button></form>
         </section>
       <?php elseif ($page === 1): ?>
@@ -2446,8 +2852,8 @@ if (!function_exists('labelFor')) {
                 rescue, and welcome love home through your chosen rescue.</p>
             </div>
             <aside><strong>Important reminders:</strong>
-              <p>Our shelters are located in Bulacan and Bacolod. Adopters must be willing to travel to meet and pick up
-                their chosen rescue.</p>
+              <p>Our partner shelters are located across Metro Manila (Quezon City, Makati, Manila, and BGC), Bulacan,
+                and Bacolod. Adopters must be willing to travel to meet and pick up their chosen rescue.</p>
               <p>In some cases, adopters may also pick up their rescue during scheduled adoption events.</p>
               <p>The ₱1,000 adoption fee supports rehabilitation and shelter upkeep while ensuring adopters are ready
                 to meet their new family member’s lifelong needs.</p>
@@ -2459,6 +2865,15 @@ if (!function_exists('labelFor')) {
               value="next">Begin Application →</button></form>
         </section>
       <?php elseif ($page >= 2 && $page <= 10): $section = $sections[$page - 2]; ?>
+        <?php if ($petUnavailableNotice !== ''): ?>
+          <div class="form-notice-banner form-notice-banner--warn" role="alert"><?= e($petUnavailableNotice) ?></div>
+        <?php endif; ?>
+        <?php if ($formErrors !== []): ?>
+          <div class="form-notice-banner form-notice-banner--error" role="alert">
+            <strong>Please review the following before continuing:</strong>
+            <ul><?php foreach ($formErrors as $fe): ?><li><?= e($fe) ?></li><?php endforeach; ?></ul>
+          </div>
+        <?php endif; ?>
         <form method="post" enctype="multipart/form-data">
           <input type="hidden" name="page" value="<?= $page ?>">
           <div class="heading">
@@ -2502,7 +2917,7 @@ if (!function_exists('labelFor')) {
                   }
                 }
                 ?>
-                <fieldset class="field field-<?= e($key) ?>"<?= !empty($exclusiveList) ? ' data-exclusive="' . e(implode(',', $exclusiveList)) . '"' : '' ?>>
+                <fieldset class="field field-<?= e($key) ?>"<?= !empty($exclusiveList) ? ' data-exclusive="' . e(implode(',', $exclusiveList)) . '"' : '' ?><?= ($type === 'checks' && !$optional) ? ' data-required-checks="1"' : '' ?>>
                   <legend><?= e($label) ?>       <?php if (!$optional): ?><em>*</em><?php endif; ?></legend>
                   <div class="options">
                     <?php foreach ($options as $option):
@@ -2515,6 +2930,9 @@ if (!function_exists('labelFor')) {
                           class="mark <?= $type === 'cards' ? 'radio' : 'check' ?>"></span><span><strong><?= e($option[1]) ?></strong><?php if (!empty($option[2])): ?><small><?= e($option[2]) ?></small><?php endif; ?></span></label>
                     <?php endforeach; ?>
                   </div>
+                  <?php if ($type === 'checks' && !$optional): ?>
+                    <small class="field-check-error" hidden>Please select at least one option.</small>
+                  <?php endif; ?>
                 </fieldset>
               <?php elseif ($type === 'pet_picker'):
                 $selectedIntent = strtolower(trim((string)answer('intent')));
@@ -2621,7 +3039,7 @@ if (!function_exists('labelFor')) {
                   <?php elseif ($type === 'file'): ?><input type="file" name="<?= ($key === 'home_photos') ? 'home_photos[]' : e($key) ?>" accept="image/*,.pdf"
                       <?= $key === 'home_photos' ? 'multiple' : '' ?> <?= empty($files[$key]) ? 'required' : '' ?>><?php if (!empty($files[$key])): ?><small>Uploaded: <?= e(is_array($files[$key]) ? implode(', ', $files[$key]) : $files[$key]) ?></small><?php endif; ?>
                   <?php else: ?><input type="<?= e($type) ?>" name="<?= e($key) ?>" value="<?= e(answer($key)) ?>"
-                      placeholder="<?= e($placeholder) ?>" <?= ($isOtherIncomeField ? ($isOtherIncomeActive ? 'required' : 'disabled') : (!$optional ? 'required' : '')) ?>><?php endif; ?>
+                      placeholder="<?= e($placeholder) ?>"<?= $key === 'dob' ? ' min="1900-01-01" max="' . e($maxDob) . '"' : '' ?> <?= ($isOtherIncomeField ? ($isOtherIncomeActive ? 'required' : 'disabled') : (!$optional ? 'required' : '')) ?>><?php endif; ?>
                 </label>
               <?php endif; ?>
             <?php endforeach; ?>
@@ -2639,20 +3057,36 @@ if (!function_exists('labelFor')) {
                 back to edit any section if changes are needed.</p>
             </div>
           </div>
+          <?php if ($formErrors !== []): ?>
+            <div class="form-notice-banner form-notice-banner--error" role="alert">
+              <strong>Please complete the following required details before submitting:</strong>
+              <ul><?php foreach ($formErrors as $fe): ?><li><?= e($fe) ?></li><?php endforeach; ?></ul>
+            </div>
+          <?php endif; ?>
           <?php if (empty($_SESSION['loggedInUser'])): ?>
             <div style="background:#fff3cd;color:#856404;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-size:12px;border:1px solid #ffeeba;">
               <strong>Notice:</strong> You are not currently signed in. To submit this application and track its progress, please <a href="php/sign_in.php" style="color:#df594d;font-weight:700;text-decoration:underline;">Sign In</a> or <a href="php/log_in.php" style="color:#df594d;font-weight:700;text-decoration:underline;">Log In</a>.
             </div>
           <?php endif; ?>
+          <?php
+            $homePhotosDisplay = 'No files uploaded';
+            if (!empty($files['home_photos'])) {
+              $homePhotosDisplay = is_array($files['home_photos'])
+                ? implode(', ', $files['home_photos'])
+                : (string)$files['home_photos'];
+            }
+          ?>
           <div class="summary">
             <?php foreach ([
-              ['Chosen Pet & Motivation', labelFor('target_pet', $sections), labelFor('shelter', $sections), 4],
+              ['Adoption Intent', labelFor('intent', $sections), 'Step 1 — Companion category', 2],
               ['Personal Information', answer('full_name'), answer('email') . ' · ' . answer('phone'), 3],
+              ['Chosen Pet & Motivation', labelFor('target_pet', $sections), labelFor('shelter', $sections), 4],
               ['Household Information', labelFor('residence_type', $sections), labelFor('household_members', $sections), 5],
               ['Animal Care & Experience', labelFor('care_experience', $sections), answer('clinic'), 6],
-              ['Home Environment & Photos', labelFor('move_plans', $sections), $files['home_photos'] ?? 'No filename', 7],
-              ['Health & Kapon Readiness', labelFor('vaccination', $sections), labelFor('kapon', $sections), 8],
-              ['Proposed Virtual Interview', answer('date') . ' ' . answer('time'), labelFor('platform', $sections), 10],
+              ['Home Environment & Photos', labelFor('move_plans', $sections), $homePhotosDisplay, 7],
+              ['Health & Vaccination', labelFor('vaccination', $sections), labelFor('altered', $sections), 8],
+              ['Adoption Commitment and Readiness', labelFor('daily_care', $sections), 'Kapon: ' . (labelFor('kapon', $sections) ?: 'Not specified'), 9],
+              ['Proposed Virtual Interview', trim(answer('date') . ' ' . answer('time')), labelFor('platform', $sections), 10],
             ] as $item): ?>
               <div>
                 <small><?= e($item[0]) ?></small><strong><?= e($item[1] ?: 'Not specified') ?></strong><span><?= e($item[2]) ?></span>
@@ -2669,12 +3103,34 @@ if (!function_exists('labelFor')) {
           </form>
         </section>
       <?php else: ?>
+        <?php
+          $receiptRef = trim((string)($_SESSION['current_app_ref'] ?? ''));
+          if ($receiptRef === '' && $loggedInUser !== '' && function_exists('db_get_user_application')) {
+            $latestSubmittedApp = db_get_user_application($loggedInUser);
+            $receiptRef = trim((string)($latestSubmittedApp['reference_id'] ?? ''));
+          }
+          $snapPet = trim((string)answer('target_pet'));
+          if ($snapPet === '') {
+            $snapPet = trim((string)($_SESSION['target_pet'] ?? ''));
+          }
+          if ($snapPet === '') {
+            $snapPet = 'Selected Rescue Pet';
+          }
+          $snapName = trim((string)answer('full_name'));
+          if ($snapName === '') {
+            $snapName = trim((string)($_SESSION['full_name'] ?? ''));
+          }
+          if ($snapName === '') {
+            $snapName = trim((string)($_SESSION['loggedInUser'] ?? 'Applicant'));
+          }
+          $snapEmail = trim((string)($_SESSION['loggedInUser'] ?? answer('email')));
+        ?>
         <section class="confirmation">
           <div class="tick">✓</div>
           <h1>Thank You! Your Application Has Been Received</h1>
           <p>We’re thrilled you’ve taken the first step toward giving a rescue pet their forever home. Our adoption review
             specialists are already screening your responses.</p>
-          <p class="ref-id-line">Reference ID: <strong><?= htmlspecialchars($_SESSION['current_app_ref'] ?? '#APP-857F') ?></strong></p>
+          <p class="ref-id-line">Reference ID: <strong><?= e($receiptRef !== '' ? $receiptRef : 'Pending Assignment') ?></strong></p>
           <div class="milestones">
             <small>Application milestones & timeline</small>
             <div class="milestone-step">
@@ -2698,15 +3154,6 @@ if (!function_exists('labelFor')) {
               <em>Final approval</em>
             </div>
           </div>
-          <?php
-            $snapPet = answer('target_pet', trim((string)($_SESSION['target_pet'] ?? 'Jasper')));
-            if ($snapPet === '') $snapPet = 'Jasper';
-            $snapName = trim((string)($_SESSION['full_name'] ?? answer('full_name')));
-            if ($snapName === '') {
-              $snapName = trim((string)($_SESSION['loggedInUser'] ?? 'Applicant'));
-            }
-            $snapEmail = trim((string)($_SESSION['loggedInUser'] ?? answer('email')));
-          ?>
           <div class="application-snapshot">
             <small>Application snapshot</small>
             <div class="snapshot-col-pet">
@@ -2726,10 +3173,8 @@ if (!function_exists('labelFor')) {
               <span>Go to Application Dashboard</span>
               <span>→</span>
             </a>
-            <form method="post"><input type="hidden" name="page" value="12"><input type="hidden" name="target"
-                value="11"><button class="secondary-btn" name="action" value="goto">Review Answers</button></form>
-            <form method="post"><input type="hidden" name="page" value="12"><button class="secondary-btn" name="action"
-                value="restart">Start New Application</button></form>
+            <a class="secondary-btn" href="Dashboard_applicationReview.php" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">Review Answers</a>
+            <a class="secondary-btn" href="Dashboard_userProfile.php" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">View Application Tracker</a>
           </div>
         </section>
       <?php endif; ?>
@@ -3060,6 +3505,41 @@ if (!function_exists('labelFor')) {
             }
           });
         }
+      }
+
+      // Client-side validation for required checkbox groups (income_source, current_animals, outdoor_space, pet_stay)
+      var stepForm = document.querySelector('form[enctype="multipart/form-data"]');
+      if (stepForm) {
+        var reqCheckGroups = Array.prototype.slice.call(stepForm.querySelectorAll('fieldset[data-required-checks="1"]'));
+        reqCheckGroups.forEach(function (group) {
+          group.addEventListener('change', function () {
+            var checked = group.querySelectorAll('input[type="checkbox"]:checked').length;
+            var errEl = group.querySelector('.field-check-error');
+            if (errEl && checked > 0) {
+              errEl.hidden = true;
+            }
+          });
+        });
+
+        stepForm.addEventListener('submit', function (e) {
+          var submitter = e.submitter || document.activeElement;
+          if (submitter && submitter.getAttribute('value') === 'back') return;
+          var firstBadGroup = null;
+          reqCheckGroups.forEach(function (group) {
+            var checked = group.querySelectorAll('input[type="checkbox"]:checked').length;
+            var errEl = group.querySelector('.field-check-error');
+            if (checked === 0) {
+              if (errEl) errEl.hidden = false;
+              if (!firstBadGroup) firstBadGroup = group;
+            } else if (errEl) {
+              errEl.hidden = true;
+            }
+          });
+          if (firstBadGroup) {
+            e.preventDefault();
+            firstBadGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
       }
     });
   </script>

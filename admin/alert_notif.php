@@ -61,6 +61,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         $msg = 'Batch acknowledgement executed for active queue items.';
+    } elseif ($action === 'mark_read') {
+        $rid = trim((string)($_POST['alert_id'] ?? ''));
+        if ($rid !== '') {
+            $_SESSION['read_alerts'][$rid] = true;
+            if (function_exists('db_set_alert_state')) {
+                db_set_alert_state($rid, 'read', $adminActor, 'Marked read in Inbox');
+            }
+            $msg = "Alert {$rid} marked as read.";
+        }
     } elseif ($action === 'resolve_alert') {
         $rid = trim((string)($_POST['alert_id'] ?? ''));
         if ($rid !== '') {
@@ -105,9 +114,18 @@ unset($_SESSION['flash']);
 // ------------------------------------------------------------------
 // 3. Fetch live operational alerts from site database
 // ------------------------------------------------------------------
-$alerts = db_get_operational_alerts();
-$active_filter = $_GET['filter'] ?? 'all';
-$search_query  = trim($_GET['q'] ?? '');
+$all_alerts     = db_get_operational_alerts();
+$active_filter  = trim((string)($_GET['filter'] ?? 'all'));
+$active_shelter = trim((string)($_GET['shelter'] ?? 'all'));
+$search_query   = trim((string)($_GET['q'] ?? ''));
+
+$alerts = array_values(array_filter($all_alerts, static function (array $item) use ($active_shelter): bool {
+    if ($active_shelter === '' || strtolower($active_shelter) === 'all') {
+        return true;
+    }
+    $bayHay = strtolower((string)($item['pet_bay'] ?? '') . ' ' . (string)($item['details'] ?? ''));
+    return strpos($bayHay, strtolower($active_shelter)) !== false;
+}));
 
 $filter_types = [
     'sla'          => ['sla_breach'],
@@ -120,7 +138,7 @@ $filter_types = [
 $filtered_alerts = array_values(array_filter($alerts, function ($item) use ($active_filter, $search_query, $filter_types) {
     if (isset($filter_types[$active_filter]) && !in_array($item['type'], $filter_types[$active_filter], true)) return false;
     if ($search_query !== '') {
-        $hay = strtolower($item['pet_name'].' '.$item['applicant_name'].' '.$item['details'].' '.$item['id'].' '.($item['pet_bay'] ?? ''));
+        $hay = strtolower($item['pet_name'].' '.$item['applicant_name'].' '.$item['details'].' '.$item['id'].' '.($item['pet_bay'] ?? '').' '.($item['assigned_to'] ?? ''));
         if (strpos($hay, strtolower($search_query)) === false) return false;
     }
     return true;
@@ -141,14 +159,54 @@ $contracts_count    = $count_type('pending_contract');
 $handover_count     = $count_type('ready_handover');
 $doc_count          = $count_type('doc_verification');
 
+$critical_sla_count = count(array_filter($alerts, fn($a) => ($a['type'] ?? '') === 'sla_breach' && ($a['severity'] ?? '') === 'critical'));
+$unread_alerts_count = count(array_filter($alerts, fn($a) => ($a['status'] ?? '') === 'unread'));
+$handover_bays = array_values(array_unique(array_filter(array_map(
+    static fn($a) => ($a['type'] ?? '') === 'ready_handover' ? trim((string)($a['pet_bay'] ?? '')) : '',
+    $alerts
+))));
+$sla_subtitle = $sla_breaches_count > 0
+    ? ($critical_sla_count > 0 ? "{$critical_sla_count} overdue (>48h SLA)" : "{$sla_breaches_count} active within 48h SLA")
+    : 'All SLAs On Track';
+$meet_greet_subtitle = $meet_greet_count > 0
+    ? "{$meet_greet_count} pending slot lock"
+    : 'No sessions scheduled';
+$contracts_subtitle = $contracts_count > 0
+    ? "{$contracts_count} awaiting shelter countersign"
+    : 'No unsigned contracts';
+$handover_subtitle = $handover_count > 0
+    ? (count($handover_bays) . ' shelter ' . (count($handover_bays) === 1 ? 'bay' : 'bays') . ' active')
+    : 'No pending pickups';
+
+// Helper to build query strings preserving active filter, shelter, and search
+$buildAlertQuery = static function (array $overrides = []) use ($active_filter, $active_shelter, $search_query): string {
+    $params = [
+        'filter' => $active_filter,
+        'shelter' => $active_shelter,
+        'q' => $search_query,
+    ];
+    foreach ($overrides as $k => $v) {
+        if ($v === null || $v === '') {
+            unset($params[$k]);
+        } else {
+            $params[$k] = $v;
+        }
+    }
+    return '?' . http_build_query($params);
+};
+
+$currentPostAction = $self . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');
+$canAccessStaffSettings = function_exists('admin_can_access_page') && admin_can_access_page('STAFF_ACCESS_AND_ROLE_PERMISSION.php');
+$alertProfileHref = $canAccessStaffSettings ? 'STAFF_ACCESS_AND_ROLE_PERMISSION.php' : 'v1_dashboard.php#my-access';
+
 // ------------------------------------------------------------------
 // 4. UI config
 // ------------------------------------------------------------------
 $kpis = [
-  ['Urgent SLA Deadlines', 'High Priority', "$sla_breaches_count Breaches", 'Applications pending > 48h without review', 'bg-[#E05A4F]', 'bg-[#FFE1DD] text-[#E05A4F]', 'text-[#E05A4F]', ($sla_breaches_count > 0 ? 'Max delay: 51h 14m' : 'All SLAs On Track'), 'Immediate Action', 'sla'],
-  ['Meet & Greet Holds', 'Needs Action', "$meet_greet_count Pending", 'Virtual room invites pending counselor slot lock', 'bg-amber-500', 'bg-amber-50 text-amber-700', 'text-[#1F1F1F]', ($meet_greet_count > 0 ? "$meet_greet_count sessions scheduled today" : 'No sessions scheduled'), 'Video Rooms Ready', 'meet_greet'],
-  ['Unsigned Contracts', 'Countersign', "$contracts_count Covenants", 'Adopter signed, awaiting shelter executive sign', 'bg-sky-500', 'bg-sky-50 text-sky-700', 'text-[#1F1F1F]', 'Avg turnaround: 3.2h', 'e-Vault Ready', 'contracts'],
-  ['Handover Readiness', 'Ready', "$handover_count Pickups", 'Health clearances verified, ready at bay', 'bg-emerald-500', 'bg-emerald-50 text-emerald-700', 'text-[#1F1F1F]', 'Bay #2 & Bay #5 active', 'Clearances Active', 'handover'],
+  ['Urgent SLA Deadlines', 'High Priority', "$sla_breaches_count Breaches", 'Applications pending > 48h without review', 'bg-[#E05A4F]', 'bg-[#FFE1DD] text-[#E05A4F]', 'text-[#E05A4F]', $sla_subtitle, 'Immediate Action', 'sla'],
+  ['Meet & Greet Holds', 'Needs Action', "$meet_greet_count Pending", 'Virtual room invites pending counselor slot lock', 'bg-amber-500', 'bg-amber-50 text-amber-700', 'text-[#1F1F1F]', $meet_greet_subtitle, 'Video Rooms Ready', 'meet_greet'],
+  ['Unsigned Contracts', 'Countersign', "$contracts_count Covenants", 'Adopter signed, awaiting shelter executive sign', 'bg-sky-500', 'bg-sky-50 text-sky-700', 'text-[#1F1F1F]', $contracts_subtitle, 'e-Vault Ready', 'contracts'],
+  ['Handover Readiness', 'Ready', "$handover_count Pickups", 'Health clearances verified, ready at bay', 'bg-emerald-500', 'bg-emerald-50 text-emerald-700', 'text-[#1F1F1F]', $handover_subtitle, 'Clearances Active', 'handover'],
 ];
 $kpi_footer_color = ['text-[#E05A4F]', 'text-amber-600', 'text-sky-600', 'text-emerald-600'];
 
@@ -171,10 +229,8 @@ $dot = [
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Adoptly Admin Portal - Inbox &amp; Operational Alerts</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="../assets/vendor/fonts/fonts.css" rel="stylesheet">
+  <script src="../assets/vendor/tailwindcss.js"></script>
   <script>
     tailwind.config = { theme: { extend: { fontFamily: {
       sans: ['Plus Jakarta Sans', 'Poppins', 'sans-serif'],
@@ -208,19 +264,63 @@ $dot = [
       <div class="flex items-center space-x-4">
         <form method="GET" action="" class="relative">
           <input type="hidden" name="filter" value="<?= h($active_filter) ?>">
+          <input type="hidden" name="shelter" value="<?= h($active_shelter) ?>">
           <input type="text" name="q" value="<?= h($search_query) ?>" placeholder="Search alerts, pets, adopters..."
                  class="w-64 pl-3 pr-8 py-1.5 text-xs rounded-lg border border-[#EAE5E3] bg-[#FCF9F8] focus:outline-none focus:border-[#E05A4F] focus:bg-white transition">
           <?php if ($search_query !== ''): ?>
-            <a href="?filter=<?= h(urlencode($active_filter)) ?>" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-sm">&times;</a>
+            <a href="<?= h($buildAlertQuery(['q' => null])) ?>" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-sm">&times;</a>
           <?php endif; ?>
         </form>
 
-        <button type="button" class="p-2 text-neutral-500 hover:text-neutral-800 rounded-lg hover:bg-neutral-100 transition relative">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
-          <?php if ($total_alerts_count > 0): ?><span class="absolute top-1 right-1 w-2.5 h-2.5 bg-[#E05A4F] rounded-full ring-2 ring-white"></span><?php endif; ?>
-        </button>
+        <div class="relative" id="alertBellContainer">
+          <button type="button" id="alertBellBtn" aria-haspopup="true" aria-expanded="false" aria-controls="alertBellDropdown" aria-label="Toggle quick notifications menu" class="p-2 text-neutral-500 hover:text-neutral-800 rounded-lg hover:bg-neutral-100 transition relative cursor-pointer">
+            <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+            <?php if ($unread_alerts_count > 0): ?><span class="absolute top-1 right-1 w-2.5 h-2.5 bg-[#E05A4F] rounded-full ring-2 ring-white"></span><?php endif; ?>
+          </button>
+          <div id="alertBellDropdown" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl border border-[#EAE5E3] shadow-xl z-40 overflow-hidden">
+            <div class="px-4 py-3 bg-[#FCF9F8] border-b border-[#EAE5E3] flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-neutral-900">Operational Notifications</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold <?= $unread_alerts_count > 0 ? 'bg-[#FFE1DD] text-[#E05A4F]' : 'bg-emerald-50 text-emerald-700' ?>"><?= (int)$unread_alerts_count ?> unread</span>
+              </div>
+              <?php if ($unread_alerts_count > 0): ?>
+              <form method="POST" action="<?= h($currentPostAction) ?>" class="inline">
+                <input type="hidden" name="action" value="mark_all_read">
+                <button type="submit" class="text-[11px] font-bold text-[#E05A4F] hover:underline cursor-pointer">Mark all read</button>
+              </form>
+              <?php endif; ?>
+            </div>
+            <div class="max-h-72 overflow-y-auto divide-y divide-[#F6F3F2] custom-scrollbar">
+              <?php $bellPreviewItems = array_slice($alerts, 0, 5); ?>
+              <?php if (empty($bellPreviewItems)): ?>
+              <div class="px-4 py-6 text-center text-xs text-neutral-400">All operational queues are clear.</div>
+              <?php else: ?>
+              <?php foreach ($bellPreviewItems as $bItem):
+                $bUnread = (($bItem['status'] ?? '') === 'unread');
+                $bSev = (string)($bItem['severity'] ?? 'info');
+                $bDotCls = $bSev === 'critical' ? 'bg-[#E05A4F]' : ($dot[$bSev] ?? 'bg-sky-500');
+              ?>
+              <a href="<?= h($buildAlertQuery(['selected_id' => $bItem['id']])) ?>" class="flex items-start gap-3 px-4 py-3 hover:bg-[#FCF9F8] transition-colors <?= $bUnread ? 'bg-[#FFF5F4]/50' : '' ?>">
+                <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 <?= $bDotCls ?>"></span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-neutral-900 truncate"><?= h($bItem['pet_name'] . ' — ' . $bItem['applicant_name']) ?></span>
+                    <span class="text-[10px] font-mono text-neutral-400 shrink-0"><?= h($bItem['time_ago'] ?? '') ?></span>
+                  </div>
+                  <p class="text-[11px] text-neutral-500 line-clamp-2 mt-0.5"><?= h($bItem['details'] ?? '') ?></p>
+                </div>
+              </a>
+              <?php endforeach; ?>
+              <?php endif; ?>
+            </div>
+            <div class="px-4 py-2.5 bg-[#FCF9F8] border-t border-[#EAE5E3] flex items-center justify-between text-[11px]">
+              <a href="<?= h($buildAlertQuery(['filter' => 'sla'])) ?>" class="font-semibold text-[#E05A4F] hover:underline">Urgent SLAs (<?= (int)$sla_breaches_count ?>)</a>
+              <a href="<?= h($buildAlertQuery(['filter' => 'all', 'selected_id' => null])) ?>" class="font-semibold text-neutral-600 hover:text-neutral-900">View all <?= (int)$total_alerts_count ?> alerts &rarr;</a>
+            </div>
+          </div>
+        </div>
 
-        <a href="STAFF_ACCESS_AND_ROLE_PERMISION_.php" class="flex items-center space-x-3 border-l border-neutral-200 pl-4 hover:opacity-80 transition-opacity" title="Staff Access Settings">
+        <a href="<?= h($alertProfileHref) ?>" class="flex items-center space-x-3 border-l border-neutral-200 pl-4 hover:opacity-80 transition-opacity" title="<?= $canAccessStaffSettings ? 'Staff Access Settings' : 'Active Staff Profile' ?>">
           <div class="text-right leading-tight">
             <div class="text-xs font-semibold text-neutral-800"><?= h(get_current_admin_name()) ?></div>
             <div class="text-[10px] text-neutral-400"><?= h(get_current_admin_role()) ?></div>
@@ -250,20 +350,26 @@ $dot = [
           <p class="text-xs text-neutral-500 mt-1 max-w-2xl">Central triage hub for high-priority adoption events, time-sensitive SLA breaches, applicant document verification, and scheduled meet &amp; greet approvals for verified users.</p>
         </div>
 
-        <div class="flex items-center space-x-3">
-          <select class="text-xs rounded-lg border border-[#EAE5E3] bg-white px-3 py-2 text-neutral-700 font-medium focus:outline-none focus:border-[#E05A4F]">
-            <option>All Philippine Shelters</option>
-            <option>Quezon City Central Shelter</option>
-            <option>Makati Companion Animal Hub</option>
-            <option>Cebu City Rescue Sanctuary</option>
-            <option>Davao Paws Care Annex</option>
-          </select>
+        <div class="flex items-center space-x-3 flex-wrap gap-y-2">
+          <form method="GET" action="<?= h($self) ?>" class="inline-flex">
+            <input type="hidden" name="filter" value="<?= h($active_filter) ?>">
+            <?php if ($search_query !== ''): ?>
+              <input type="hidden" name="q" value="<?= h($search_query) ?>">
+            <?php endif; ?>
+            <select name="shelter" onchange="this.form.submit()" class="text-xs rounded-lg border border-[#EAE5E3] bg-white px-3 py-2 text-neutral-700 font-medium focus:outline-none focus:border-[#E05A4F] cursor-pointer">
+              <option value="all" <?= strtolower($active_shelter) === 'all' ? 'selected' : '' ?>>All Philippine Shelters</option>
+              <option value="Quezon City" <?= strcasecmp($active_shelter, 'Quezon City') === 0 ? 'selected' : '' ?>>Quezon City Central Shelter</option>
+              <option value="Makati" <?= strcasecmp($active_shelter, 'Makati') === 0 ? 'selected' : '' ?>>Makati Companion Animal Hub</option>
+              <option value="Cebu" <?= strcasecmp($active_shelter, 'Cebu') === 0 ? 'selected' : '' ?>>Cebu City Rescue Sanctuary</option>
+              <option value="Davao" <?= strcasecmp($active_shelter, 'Davao') === 0 ? 'selected' : '' ?>>Davao Paws Care Annex</option>
+            </select>
+          </form>
           <a href="?reset=1" class="px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-[#EAE5E3] text-neutral-500 hover:bg-neutral-50 transition" title="Restore live alerts">Reset Live Queue</a>
-          <form method="POST" action="">
+          <form method="POST" action="<?= h($currentPostAction) ?>">
             <input type="hidden" name="action" value="mark_all_read">
             <button type="submit" class="px-3 py-2 text-xs font-semibold rounded-lg border border-[#EAE5E3] bg-white text-neutral-700 hover:bg-neutral-50 transition shadow-sm">&#10003; Mark All Read</button>
           </form>
-          <form method="POST" action="">
+          <form method="POST" action="<?= h($currentPostAction) ?>">
             <input type="hidden" name="action" value="batch_acknowledge">
             <button type="submit" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#E05A4F] hover:bg-[#C94B41] text-white transition shadow-sm">Batch Acknowledge</button>
           </form>
@@ -274,7 +380,7 @@ $dot = [
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <?php foreach ($kpis as $i => $k): 
             $is_kpi_active = ($active_filter === $k[9]); ?>
-          <a href="?filter=<?= h($k[9]) ?>&q=<?= urlencode($search_query) ?>" class="bg-white rounded-xl border <?= $is_kpi_active ? 'border-[#E05A4F] ring-2 ring-[#E05A4F]/20 shadow-md' : 'border-[#EAE5E3]' ?> p-4 relative overflow-hidden shadow-sm hover:shadow transition block">
+          <a href="<?= h($buildAlertQuery(['filter' => $k[9]])) ?>" class="bg-white rounded-xl border <?= $is_kpi_active ? 'border-[#E05A4F] ring-2 ring-[#E05A4F]/20 shadow-md' : 'border-[#EAE5E3]' ?> p-4 relative overflow-hidden shadow-sm hover:shadow transition block">
             <div class="absolute top-0 inset-x-0 h-1 <?= $k[4] ?>"></div>
             <div class="flex items-center justify-between mb-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-neutral-400"><?= h($k[0]) ?></span>
@@ -293,7 +399,7 @@ $dot = [
       <!-- Filter chips -->
       <div class="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-semibold custom-scrollbar">
         <?php foreach ($chips as $key => $label): ?>
-          <a href="?filter=<?= $key ?>&q=<?= urlencode($search_query) ?>"
+          <a href="<?= h($buildAlertQuery(['filter' => $key])) ?>"
              class="px-3.5 py-1.5 rounded-full whitespace-nowrap transition <?= $active_filter === $key ? 'bg-[#E05A4F] text-white shadow-sm' : 'bg-white border border-[#EAE5E3] text-neutral-600 hover:bg-neutral-50' ?>">
             <?= h($label) ?>
           </a>
@@ -333,6 +439,11 @@ $dot = [
                     <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F6F3F2] text-neutral-500"><?= h($alert['id']) ?></span>
                     <?php if ($alert['status'] === 'unread'): ?>
                       <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FFE1DD] text-[#E05A4F]">NEW</span>
+                    <?php elseif ($alert['status'] === 'snoozed'): ?>
+                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">SNOOZED</span>
+                    <?php endif; ?>
+                    <?php if (!empty($alert['assigned_to']) && strcasecmp(trim((string)$alert['assigned_to']), 'Unassigned') !== 0): ?>
+                      <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">Assigned: <?= h($alert['assigned_to']) ?></span>
                     <?php endif; ?>
                   </div>
 
@@ -349,7 +460,7 @@ $dot = [
                     <span class="text-[11px] font-medium text-neutral-500">Status: <strong class="text-neutral-700"><?= h($alert['sla_status']) ?></strong></span>
 
                     <div class="flex items-center space-x-2">
-                      <a href="?selected_id=<?= urlencode($alert['id']) ?>&filter=<?= urlencode($active_filter) ?>&q=<?= urlencode($search_query) ?>"
+                      <a href="<?= h($buildAlertQuery(['selected_id' => $alert['id']])) ?>"
                          class="px-2.5 py-1 rounded text-xs font-semibold <?= $is_sel ? 'bg-[#FFE1DD] text-[#E05A4F]' : 'text-neutral-600 hover:bg-neutral-100' ?>">
                         <?= $is_sel ? 'Inspecting' : 'View Details' ?>
                       </a>
@@ -360,7 +471,7 @@ $dot = [
                       </a>
 
                       <!-- Archive / resolve action -->
-                      <form method="POST" action="" onsubmit="return confirm('Resolve and archive <?= h($alert['id']) ?>?');">
+                      <form method="POST" action="<?= h($currentPostAction) ?>" onsubmit="return confirm('Resolve and archive <?= h($alert['id']) ?>?');">
                         <input type="hidden" name="action" value="resolve_alert">
                         <input type="hidden" name="alert_id" value="<?= h($alert['id']) ?>">
                         <button type="submit" class="px-2.5 py-1 rounded border border-[#EAE5E3] text-neutral-600 hover:bg-neutral-50 font-semibold text-xs transition">Resolve</button>
@@ -415,6 +526,12 @@ $dot = [
                   <div class="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">Time Critical SLA Status</div>
                   <div class="text-neutral-700 font-medium mt-0.5"><?= h($selected_alert['sla_status']) ?></div>
                 </div>
+                <?php if (!empty($selected_alert['assigned_to']) && strcasecmp(trim((string)$selected_alert['assigned_to']), 'Unassigned') !== 0): ?>
+                <div>
+                  <div class="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">Assigned Operator</div>
+                  <div class="inline-flex items-center mt-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200"><?= h($selected_alert['assigned_to']) ?></div>
+                </div>
+                <?php endif; ?>
                 <div>
                   <div class="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">Supervisor Notes &amp; Instructions</div>
                   <p class="text-neutral-600 mt-1 leading-relaxed bg-[#FCF9F8] p-3 rounded-lg border border-[#EAE5E3]"><?= h($selected_alert['details']) ?></p>
@@ -425,18 +542,25 @@ $dot = [
                 <a href="<?= h($selected_alert['action_link']) ?>" class="block w-full py-2.5 rounded-lg bg-[#E05A4F] hover:bg-[#C94B41] text-white font-bold text-xs shadow-sm transition text-center">
                   <?= h($selected_alert['primary_action']) ?> &rarr;
                 </a>
+                <?php if (($selected_alert['status'] ?? '') === 'unread'): ?>
+                <form method="POST" action="<?= h($currentPostAction) ?>">
+                  <input type="hidden" name="action" value="mark_read">
+                  <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
+                  <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-[#FCF9F8] hover:bg-neutral-100 text-neutral-700 text-xs font-semibold transition">&#10003; Mark Alert as Read</button>
+                </form>
+                <?php endif; ?>
                 <div class="flex items-center space-x-2">
-                  <form method="POST" action="" class="flex-1" onsubmit="return confirm('Resolve and archive <?= h($selected_alert['id']) ?>?');">
+                  <form method="POST" action="<?= h($currentPostAction) ?>" class="flex-1" onsubmit="return confirm('Resolve and archive <?= h($selected_alert['id']) ?>?');">
                     <input type="hidden" name="action" value="resolve_alert">
                     <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
                     <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold transition">Mark Resolved</button>
                   </form>
-                  <form method="POST" action="" class="flex-1">
+                  <form method="POST" action="<?= h($currentPostAction) ?>" class="flex-1">
                     <input type="hidden" name="action" value="snooze_alert">
                     <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
                     <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Snooze reminder">Snooze (4h)</button>
                   </form>
-                  <form method="POST" action="" class="flex-1">
+                  <form method="POST" action="<?= h($currentPostAction) ?>" class="flex-1">
                     <input type="hidden" name="action" value="reassign_alert">
                     <input type="hidden" name="alert_id" value="<?= h($selected_alert['id']) ?>">
                     <button type="submit" class="w-full py-2 rounded-lg border border-[#EAE5E3] bg-white hover:bg-neutral-50 text-neutral-600 text-xs font-semibold transition" title="Notify supervisor">Reassign</button>
@@ -460,5 +584,36 @@ $dot = [
     </main>
   </div>
 </div>
+<script>
+(function () {
+  const bellBtn = document.getElementById('alertBellBtn');
+  const bellMenu = document.getElementById('alertBellDropdown');
+  const bellWrap = document.getElementById('alertBellContainer');
+  if (!bellBtn || !bellMenu) return;
+
+  function setBellOpen(open) {
+    bellMenu.classList.toggle('hidden', !open);
+    bellBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  bellBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setBellOpen(bellMenu.classList.contains('hidden'));
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!bellMenu.classList.contains('hidden') && bellWrap && !bellWrap.contains(e.target)) {
+      setBellOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !bellMenu.classList.contains('hidden')) {
+      setBellOpen(false);
+      bellBtn.focus();
+    }
+  });
+})();
+</script>
 </body>
 </html>

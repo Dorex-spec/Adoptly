@@ -39,7 +39,11 @@ if (!empty($_SESSION['loggedInUser'])) {
     $fullName = isset($_POST['full_name']) ? trim($_POST['full_name']) : '';
     $password = (string)($_POST['password'] ?? '');
 
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    if ($fullName === '') {
+        $popupType = 'error';
+        $popupTitle = 'Sign Up Error';
+        $popupMessage = 'Please enter your full name.';
+    } elseif ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $popupType = 'error';
         $popupTitle = 'Sign Up Error';
         $popupMessage = 'Please enter a valid email address.';
@@ -47,10 +51,6 @@ if (!empty($_SESSION['loggedInUser'])) {
         $popupType = 'error';
         $popupTitle = 'Sign Up Error';
         $popupMessage = 'Please enter a password of at least 6 characters.';
-    } elseif (isset($_POST['full_name']) && $fullName === '') {
-        $popupType = 'error';
-        $popupTitle = 'Sign Up Error';
-        $popupMessage = 'Please enter your full name.';
     } else {
         $normalizedEmail = strtolower($email);
         $existingUser = db_get_user($normalizedEmail);
@@ -59,7 +59,7 @@ if (!empty($_SESSION['loggedInUser'])) {
             $popupType = 'error';
             $popupTitle = ($susp['status'] === 'Banned') ? 'Account Blacklisted' : 'Account Suspended';
             $popupMessage = (string)$susp['message'];
-        } elseif ($existingUser && !empty($existingUser['password_hash'])) {
+        } elseif ($existingUser) {
             $popupType = 'error';
             $popupTitle = 'Account Already Exists';
             $popupMessage = 'An account with this email already exists. Please log in instead.';
@@ -79,6 +79,12 @@ if (!empty($_SESSION['loggedInUser'])) {
 
             $_SESSION['account_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
             $_SESSION['account_password_strength'] = adoption_flow_password_strength($password);
+
+            if (!empty($_POST['remember_me'])) {
+                db_set_remember_user_cookie($normalizedEmail, 30);
+            } else {
+                db_clear_remember_user_cookie($normalizedEmail);
+            }
 
             if (!empty($_SESSION['after_login_redirect'])) {
                 $target = ltrim(trim((string)$_SESSION['after_login_redirect']), '/');
@@ -104,9 +110,9 @@ include __DIR__ . '/../Html/sign_in.html';
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             showPopup(
-                <?= json_encode($popupType) ?>,
-                <?= json_encode($popupTitle) ?>,
-                <?= json_encode($popupMessage) ?>
+                <?= json_encode($popupType, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+                <?= json_encode($popupTitle, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+                <?= json_encode($popupMessage, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
             );
         });
     </script>

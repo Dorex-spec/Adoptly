@@ -3,6 +3,10 @@ declare(strict_types=1);
 if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
+require_once __DIR__ . '/database/db.php';
+if (empty($_SESSION['loggedInUser']) && function_exists('db_try_auto_login_remembered_user')) {
+  db_try_auto_login_remembered_user();
+}
 if (empty($_SESSION['loggedInUser'])) {
   $_SESSION['after_login_redirect'] = 'Resume_profile.php';
   $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account first to access your adopter profile.';
@@ -11,10 +15,20 @@ if (empty($_SESSION['loggedInUser'])) {
 }
 $profileSaved = !empty($_SESSION['profile_saved']);
 unset($_SESSION['profile_saved']);
-require_once __DIR__ . '/profile_data.php';
-require_once __DIR__ . '/adoption_flow.php';
 require_once __DIR__ . '/database/db.php';
 db_enforce_active_user_session('php/log_in.php');
+$loggedEmailInit = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
+if ($loggedEmailInit !== '' && empty($_SESSION['adopter_profile']) && function_exists('db_get_user_profile_data')) {
+  $dbProf = db_get_user_profile_data($loggedEmailInit);
+  if (is_array($dbProf) && $dbProf !== []) {
+    $_SESSION['adopter_profile'] = $dbProf;
+    if (empty($_SESSION['profile_photo']) && !empty($dbProf['photo']) && is_string($dbProf['photo'])) {
+      $_SESSION['profile_photo'] = trim($dbProf['photo']);
+    }
+  }
+}
+require_once __DIR__ . '/profile_data.php';
+require_once __DIR__ . '/adoption_flow.php';
 $fullName = trim($user['first'] . ' ' . $user['last']);
 $profileReadiness = adoption_flow_percent('profile');
 ?>
@@ -24,11 +38,9 @@ $profileReadiness = adoption_flow_percent('profile');
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Adoptly - Resume Profile</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap">
+  <link rel="stylesheet" href="assets/vendor/fonts/fonts.css">
   <link rel="stylesheet" href="Css/style4.css">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="assets/vendor/tailwindcss.js"></script>
 </head>
 <body id="top">
 
@@ -59,7 +71,7 @@ $profileReadiness = adoption_flow_percent('profile');
     </div>
   </section>
 
-  <?php if (isset($_GET['blocked'])): ?>
+  <?php if (($_GET['blocked'] ?? '') === '1'): ?>
     <p class="card" role="alert" style="padding:12px 18px;margin-bottom:20px;color:#b8382e">Complete and save your personal information before continuing.</p>
   <?php endif; ?>
 
@@ -125,9 +137,9 @@ $profileReadiness = adoption_flow_percent('profile');
         <div class="grid grid--2">
           <div class="field<?= field_class($errors, 'email') ?>">
             <label for="email">Email Address <i>*</i></label>
-            <input id="email" name="email" type="email" autocomplete="email" data-required value="<?= e($user['email']) ?>">
+            <input id="email" name="email" type="email" autocomplete="email" data-required readonly aria-readonly="true" style="background-color:#f5f2f0;color:#6b6663;cursor:not-allowed;" value="<?= e($user['email']) ?>">
             <?= field_error($errors, 'email') ?>
-            <small>Shelter responses and adoption status alerts are sent here.</small>
+            <small>Login email is tied to your Adoptly account and cannot be edited here. Shelter responses and adoption alerts are sent to this address.</small>
           </div>
           <div class="field<?= field_class($errors, 'phone') ?>">
             <label for="phone">Phone Number <i>*</i></label>
@@ -257,11 +269,19 @@ $profileReadiness = adoption_flow_percent('profile');
 
   function syncHeader() {
     const f = $('first-name').value.trim(), l = $('last-name').value.trim();
-    $('hdr-name').textContent = (f + ' ' + l).trim() || 'New Applicant';
-    if (!$('hdr-avatar').classList.contains('has-photo'))
-      $('hdr-avatar').textContent = ((f[0] || '') + (l[0] || '')).toUpperCase() || '👤';
+    const hdrName = $('hdr-name');
+    if (hdrName) {
+      hdrName.textContent = (f + ' ' + l).trim() || 'New Applicant';
+    }
+    const av = $('hdr-avatar');
+    if (av && !av.classList.contains('has-photo') && !av.querySelector('img')) {
+      av.textContent = ((f[0] || '') + (l[0] || '')).toUpperCase() || '👤';
+    }
     const n = $('co-name').value.trim(), p = $('co-phone').value.trim();
-    $('co-summary').textContent = (n || p) ? [n, p].filter(Boolean).join(' • ') : 'No co-applicant added.';
+    const coSummary = $('co-summary');
+    if (coSummary) {
+      coSummary.textContent = (n || p) ? [n, p].filter(Boolean).join(' • ') : 'No co-applicant added.';
+    }
   }
 
   const onChange = e => {
@@ -272,11 +292,14 @@ $profileReadiness = adoption_flow_percent('profile');
   form.addEventListener('input', onChange);
   form.addEventListener('change', onChange);
 
-  form.addEventListener('submit', () => {
+  form.addEventListener('submit', e => {
     let first = null;
     req.forEach(el => { const m = msg(el); show(el, m); if (m && !first) first = el; });
     if (first) {
+      e.preventDefault();
       $('form-alert').hidden = false;
+      first.focus();
+      first.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   });
 

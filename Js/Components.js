@@ -36,12 +36,15 @@ const navbarHTML = (headerPlaceholder) => {
     ? rawInitials
     : computeClientInitials(name);
   const role = headerPlaceholder.dataset.userRole || "New Adopter";
+  const isLoggedIn = headerPlaceholder.dataset.loggedIn === "true";
+  const userPhoto = (headerPlaceholder.dataset.userPhoto || "").trim();
+  const hasPhoto = userPhoto !== "";
 
   return `
   <header class="w-full bg-white border-b border-gray-100 sticky top-0 z-50 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
       <a class="group relative flex items-center gap-2" href="${appPath("Html/index.html")}" aria-label="Adoptly home" title="Back to Home">
-        <img src="${appPath("photos/logoNav.png")}" alt="Adoptly Logo" class="h-10 w-auto" loading="lazy" decoding="async">
+        <img src="${appPath("photos/logoNav.png")}" alt="Adoptly Logo" class="h-10 w-auto" loading="eager" decoding="async">
         <span aria-hidden="true" class="pointer-events-none absolute left-1/2 top-full z-50 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">Back to Home</span>
       </a>
       <nav class="hidden h-full items-center gap-8 text-sm font-medium text-gray-600 md:flex" aria-label="Main navigation">
@@ -50,15 +53,15 @@ const navbarHTML = (headerPlaceholder) => {
         <a class="relative flex h-full items-center hover:text-[#E05A4F] transition-colors after:content-[''] after:absolute after:left-1/2 after:bottom-0 after:-translate-x-1/2 after:w-0 after:h-0.5 after:bg-current after:transition-all after:duration-300 hover:after:w-full" href="${appPath("Html/donation.html")}">Donate</a>
         <a class="relative flex h-full items-center hover:text-[#E05A4F] transition-colors after:content-[''] after:absolute after:left-1/2 after:bottom-0 after:-translate-x-1/2 after:w-0 after:h-0.5 after:bg-current after:transition-all after:duration-300 hover:after:w-full" href="${appPath("Html/about_us.html")}">About</a>
       </nav>
-      <div class="flex h-full shrink-0 items-center gap-4">
+      <div class="flex h-full shrink-0 items-center gap-3 sm:gap-4">
         <a href="${appPath("Html/heart.html")}" class="flex h-10 w-10 shrink-0 items-center justify-center self-center rounded-full bg-[#FFE1DD] text-[#E05A4F] shadow-sm transition-colors hover:bg-[#E05A4F] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E05A4F] focus-visible:ring-offset-2" aria-label="View Saved Pets">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
             <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
           </svg>
         </a>
-        ${headerPlaceholder.dataset.loggedIn === "true" ? `
-        <a href="${appPath("Resume_profile.php")}" class="user-pill flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full border border-[#EAE5E3] bg-white hover:border-[#E05A4F] transition-all shadow-xs text-left group" aria-label="Adopter profile: ${escapeHTML(name)}">
-          <span id="hdr-avatar" class="avatar flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-xs font-bold text-[#E05A4F] flex-shrink-0">${headerPlaceholder.dataset.userPhoto ? `<img class="h-full w-full object-cover" src="${appPath(escapeHTML(headerPlaceholder.dataset.userPhoto))}" alt="${escapeHTML(name)} profile photo" loading="lazy" decoding="async">` : escapeHTML(initials)}</span>
+        ${isLoggedIn ? `
+        <a href="${appPath("Resume_profile.php")}" class="user-pill flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full border border-[#EAE5E3] bg-white hover:border-[#E05A4F] transition-all shadow-sm text-left group" aria-label="Adopter profile: ${escapeHTML(name)}">
+          <span id="hdr-avatar" class="avatar ${hasPhoto ? "has-photo " : ""}flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-xs font-bold text-[#E05A4F] flex-shrink-0">${hasPhoto ? `<img class="h-full w-full object-cover" src="${escapeHTML(appPath(userPhoto))}" alt="${escapeHTML(name)} profile photo" loading="lazy" decoding="async">` : escapeHTML(initials)}</span>
           <span class="user-pill__text hidden sm:flex flex-col text-left">
             <strong id="hdr-name" class="font-bold text-gray-900 leading-tight text-xs group-hover:text-[#E05A4F] transition-colors">${escapeHTML(name)}</strong>
             <small class="text-gray-500 font-medium text-[11px] leading-tight mt-0.5">${escapeHTML(role)}</small>
@@ -68,10 +71,41 @@ const navbarHTML = (headerPlaceholder) => {
           </svg>
         </a>
         ` : `
-        <a class="inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-[#E05A4F] transition-colors hidden sm:inline-flex" href="${appPath("Html/log_in.html")}">Login</a>
-        <a class="inline-flex h-10 items-center px-5 rounded-full text-xs font-bold bg-[#E05A4F] text-white hover:bg-red-500 shadow-sm transition" href="${appPath("Html/sign_in.html")}">Sign in</a>
+        <a class="hidden sm:inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-[#E05A4F] transition-colors" href="${appPath("php/log_in.php")}">Login</a>
+        <a class="inline-flex h-10 items-center px-4 sm:px-5 rounded-full text-xs font-bold bg-[#E05A4F] text-white hover:bg-red-500 shadow-sm transition" href="${appPath("php/sign_in.php")}">Sign up</a>
         `}
+        <button type="button" id="adoptly-mobile-menu-btn" class="md:hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 hover:border-[#E05A4F] hover:text-[#E05A4F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E05A4F]" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="adoptly-mobile-menu">
+          <svg id="adoptly-mobile-icon-open" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <svg id="adoptly-mobile-icon-close" class="hidden h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
       </div>
+    </div>
+    <div id="adoptly-mobile-menu" class="hidden md:hidden border-t border-gray-100 bg-white shadow-lg">
+      <nav class="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-1 text-sm font-medium text-gray-700" aria-label="Mobile navigation">
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/Browse_page.html")}">Browse pets</a>
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/Adoption_process.html")}">Adoption Process</a>
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/donation.html")}">Donate</a>
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/about_us.html")}">About</a>
+        <div class="my-2 border-t border-gray-100"></div>
+        ${isLoggedIn ? `
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors flex items-center justify-between" href="${appPath("Resume_profile.php")}">
+          <span>My Profile (${escapeHTML(name)})</span>
+          <span class="text-xs text-gray-400">&rarr;</span>
+        </a>
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Dashboard_userProfile.php")}">Adopter Dashboard</a>
+        <a class="px-3 py-2.5 rounded-xl hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/heart.html")}">Saved Pets</a>
+        <a class="px-3 py-2.5 rounded-xl text-red-600 hover:bg-red-50 font-semibold transition-colors" href="${appPath("php/sign_out.php")}">Log out</a>
+        ` : `
+        <div class="flex items-center gap-2.5 pt-1">
+          <a class="flex-1 text-center py-2.5 px-4 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:border-[#E05A4F] hover:text-[#E05A4F] transition-colors" href="${appPath("php/log_in.php")}">Login</a>
+          <a class="flex-1 text-center py-2.5 px-4 rounded-xl bg-[#E05A4F] text-white text-sm font-bold hover:bg-red-500 shadow-sm transition-colors" href="${appPath("php/sign_in.php")}">Sign up</a>
+        </div>
+        `}
+      </nav>
     </div>
   </header>
 `;
@@ -99,7 +133,7 @@ const footerHTML = `
             <a href="https://www.instagram.com/adoptly_2026?mdxt=MXJ2Z2U4NTI4bHRtNw==" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Instagram" aria-label="Instagram">
               <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
             </a>
-            <a href="https://www.facebook.com/meraki.jz" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Li / LinkedIn" aria-label="LinkedIn">
+            <a href="https://www.linkedin.com" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="LinkedIn" aria-label="LinkedIn">
               <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
             </a>
             <a href="https://youtube.com/@adoptly_2026?si=8xIdk6oKWuvZ1n2U" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="YouTube" aria-label="YouTube">
@@ -235,6 +269,7 @@ const adoptlySessionPromise = fetch(appPath("php/session_nav.php"), { credential
   .then((account) => {
     adoptlyActiveAdoption = account && account.hasActiveAdoption ? account.activeAdoption : null;
     adoptlySessionLoaded = true;
+    syncAccountFavoritesFromNav(account);
     return account;
   })
   .catch((error) => {
@@ -243,6 +278,88 @@ const adoptlySessionPromise = fetch(appPath("php/session_nav.php"), { credential
     adoptlySessionLoaded = true;
     return { loggedIn: false, hasActiveAdoption: false, activeAdoption: null };
   });
+
+function clearAccountFavoriteCache() {
+  try {
+    window.localStorage.removeItem("adoptly:favorites:owner");
+    window.localStorage.removeItem("adoptly:favorites:guest");
+    window.localStorage.removeItem("adoptly:favorites");
+  } catch (e) {}
+}
+
+if (typeof window !== "undefined" && window.location && window.location.search.indexOf("logged_out=1") !== -1) {
+  clearAccountFavoriteCache();
+}
+
+function syncAccountFavoritesFromNav(account) {
+  if (window.AdoptlyFavorites && typeof window.AdoptlyFavorites.syncWithAccount === "function") {
+    return;
+  }
+  try {
+    const FAV_KEY = "adoptly:favorites";
+    const GUEST_KEY = "adoptly:favorites:guest";
+    const OWNER_KEY = "adoptly:favorites:owner";
+    const prevOwner = window.localStorage.getItem(OWNER_KEY) || "";
+    const guestList = JSON.parse(window.localStorage.getItem(GUEST_KEY) || "[]");
+
+    if (account && account.loggedIn && account.userHash) {
+      if (Array.isArray(guestList) && guestList.length > 0) {
+        fetch(appPath("php/public_actions.php"), {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "claim_guest_favorites",
+            favorites: guestList.map((p) => (p && p.name ? p.name : "")).filter(Boolean)
+          })
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data && data.ok && Array.isArray(data.favorites)) {
+              let existingFavs = [];
+              try {
+                const parsed = JSON.parse(window.localStorage.getItem(FAV_KEY) || "[]");
+                if (Array.isArray(parsed)) existingFavs = parsed;
+              } catch (_) {}
+              const byKey = {};
+              [guestList, existingFavs].forEach((pool) => {
+                (pool || []).forEach((item) => {
+                  const k = item && item.name ? String(item.name).trim().toLowerCase() : "";
+                  if (k && (!byKey[k] || (!byKey[k].img && item.img))) {
+                    byKey[k] = item;
+                  }
+                });
+              });
+              const mergedFavs = data.favorites
+                .map((rawName) => {
+                  const name = typeof rawName === "string" ? rawName.trim() : (rawName && rawName.name ? String(rawName.name).trim() : "");
+                  if (!name) return null;
+                  const match = byKey[name.toLowerCase()];
+                  return match ? Object.assign({}, match, { name }) : { name, savedAt: Date.now() };
+                })
+                .filter(Boolean);
+              window.localStorage.setItem(FAV_KEY, JSON.stringify(mergedFavs));
+              window.dispatchEvent(new CustomEvent("adoptly:favorites-updated", { detail: { favorites: mergedFavs } }));
+              document.dispatchEvent(new CustomEvent("adoptly:favorites-updated", { detail: { favorites: mergedFavs } }));
+            }
+            window.localStorage.removeItem(GUEST_KEY);
+            window.localStorage.setItem(OWNER_KEY, account.userHash);
+          })
+          .catch(() => {});
+      } else if (prevOwner !== account.userHash) {
+        if (prevOwner !== "") {
+          window.localStorage.removeItem(FAV_KEY);
+        }
+        window.localStorage.setItem(OWNER_KEY, account.userHash);
+      }
+    } else if (prevOwner !== "") {
+      window.localStorage.removeItem(OWNER_KEY);
+      window.localStorage.removeItem(GUEST_KEY);
+      window.localStorage.removeItem(FAV_KEY);
+    }
+  } catch (e) {}
+}
 
 // Prevent navigating to the adoption application form if user already has an active unresolved application
 document.addEventListener("click", (event) => {
@@ -283,6 +400,38 @@ document.addEventListener("DOMContentLoaded", () => {
       headerPlaceholder.dataset.userPhoto = account.photo || "";
       headerPlaceholder.dataset.userRole = account.role || "New Adopter";
       headerPlaceholder.innerHTML = navbarHTML(headerPlaceholder);
+
+      const mobileBtn = document.getElementById("adoptly-mobile-menu-btn");
+      const mobileMenu = document.getElementById("adoptly-mobile-menu");
+      const iconOpen = document.getElementById("adoptly-mobile-icon-open");
+      const iconClose = document.getElementById("adoptly-mobile-icon-close");
+      if (mobileBtn && mobileMenu) {
+        const setMenuOpen = (open) => {
+          mobileMenu.classList.toggle("hidden", !open);
+          mobileBtn.setAttribute("aria-expanded", String(open));
+          if (iconOpen) iconOpen.classList.toggle("hidden", open);
+          if (iconClose) iconClose.classList.toggle("hidden", !open);
+        };
+        mobileBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setMenuOpen(mobileMenu.classList.contains("hidden"));
+        });
+        mobileMenu.addEventListener("click", (e) => {
+          if (e.target instanceof Element && e.target.closest("a[href]")) {
+            setMenuOpen(false);
+          }
+        });
+        document.addEventListener("click", (e) => {
+          if (!mobileMenu.classList.contains("hidden") && e.target instanceof Element && !headerPlaceholder.contains(e.target)) {
+            setMenuOpen(false);
+          }
+        });
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && !mobileMenu.classList.contains("hidden")) {
+            setMenuOpen(false);
+          }
+        });
+      }
     });
   }
 

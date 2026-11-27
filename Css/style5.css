@@ -62,10 +62,16 @@ body {
   border: 1px solid rgba(224, 90, 79, 0.2);
 }
 .note-card {
-  background: #fff8f7;
-  border: 1px solid rgba(224, 90, 79, 0.2);
+  background: #ffe9e8;
+  border: 1px solid #f8c5c2;
   border-radius: 1rem;
   padding: 1.25rem;
+}
+.note-card h4 {
+  color: #f0605d;
+}
+.note-card p {
+  color: #555;
 }
 
 /* ---------- Fields ---------- */
@@ -304,7 +310,7 @@ body {
   justify-self: end;
 }
 
-.user-pill {
+.header .user-pill {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -315,23 +321,23 @@ body {
   cursor: pointer;
   text-align: left;
 }
-.user-pill:hover {
+.header .user-pill:hover {
   border-color: var(--coral);
 }
-.user-pill__text {
+.header .user-pill__text {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
 }
-.user-pill__text strong {
+.header .user-pill__text strong {
   font-size: 13px;
   font-weight: 600;
 }
-.user-pill__text small {
+.header .user-pill__text small {
   font-size: 11px;
   color: var(--muted);
 }
-.avatar {
+.header .avatar {
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -344,14 +350,15 @@ body {
   font-weight: 600;
   flex: none;
 }
-.avatar.has-photo {
+.avatar.has-photo,
+#hdr-avatar.has-photo {
   background-size: cover;
   background-position: center;
   font-size: 0;
 }
 
 .footer {
-  background: #2b2b33;
+  background: #1f1f1f;
   color: #cfcfd6;
   padding-top: 48px;
   font-size: 13px;
@@ -360,7 +367,7 @@ body {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr 1fr 1.4fr;
   gap: 32px;
-  padding-bottom: 32px;
+  padding-bottom: 40px;
 }
 .footer-logo img {
   height: 38px;
@@ -384,9 +391,10 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding-top: 18px;
-  padding-bottom: 22px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 22px;
+  padding-bottom: 26px;
+  margin-top: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
   font-size: 12px;
 }
 .footer-bottom div {
@@ -406,10 +414,10 @@ body {
   }
 }
 @media (max-width: 640px) {
-  .user-pill__text {
+  .header .user-pill__text {
     display: none;
   }
-  .user-pill {
+  .header .user-pill {
     padding: 4px;
   }
   .footer-grid {
@@ -514,15 +522,13 @@ fieldset > .grid > div {
 }
 .hero__eyebrow {
   display: inline-block;
-  padding: 0.3rem 0.75rem;
+  padding: 0.35rem 0.9rem;
   margin-bottom: 0.75rem;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #4b5563;
-  background: #f9fafb;
-  border: 1px solid #eae5e3;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f0605d;
+  background: #ffe9e8;
+  border: 1px solid #fbd0ce;
   border-radius: 999px;
 }
 .hero__title {
@@ -540,106 +546,6 @@ fieldset > .grid > div {
 }
 
 /* ---------- Readiness card ---------- */
-.ready-card {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-  width: 100%;
-  max-width: 320px;
-  flex-shrink: 0;
-  padding: 1rem;
-  background: #fff;
-  border: 1px solid #eae5e3;
-  border-radius: 0.875rem;
-}
-.ready-card__icon {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  flex: none;
-  background: #f3f4f6;
-  border-radius: 50%;
-}
-.ready-card__icon svg {
-  width: 1.25rem;
-  height: 1.25rem;
-  fill: none;
-  stroke: #1f1f1f;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ready-card__body {
-  flex: 1;
-  min-width: 0;
-}
-.ready-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-.ready-card__label {
-  font-size: 0.6875rem;
-  font-weight: 700;
-}
-.ready-card__pill {
-  padding: 0.125rem 0.5rem;
-  font-size: 0.625rem;
-  font-weight: 700;
-  white-space: nowrap;
-  color: #1f1f1f;
-  background: #e5e7eb;
-  border-radius: 999px;
-}
-.ready-bar {
-  height: 0.4rem;
-  overflow: hidden;
-  background: #e5e7eb;
-  border-radius: 999px;
-}
-.ready-bar__fill {
-  height: 100%;
-  background: #1f1f1f;
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-.ready-card__note {
-  margin-top: 0.5rem;
-  font-size: 10px;
-  color: #6b7280;
-}
-
-/* "Why Shelters Ask This" (red) */
-.note-card {
-  background: #ffe9e8;
-  border: 1px solid #f8c5c2;
-  border-radius: 1rem;
-  padding: 1.25rem;
-}
-.note-card h4 {
-  color: #f0605d;
-}
-.note-card p {
-  color: #555;
-}
-
-/* Eyebrow pill (red) */
-.hero__eyebrow {
-  display: inline-block;
-  padding: 0.35rem 0.9rem;
-  margin-bottom: 0.75rem;
-  font-size: 12px;
-  font-weight: 600;
-  color: #f0605d;
-  background: #ffe9e8;
-  border: 1px solid #fbd0ce;
-  border-radius: 999px;
-}
-
-/* Readiness card (red) */
 .ready-card {
   display: flex;
   align-items: center;
@@ -663,6 +569,15 @@ fieldset > .grid > div {
   color: #f0605d;
   background: #ffe9e8;
   border-radius: 50%;
+}
+.ready-card__icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ready-card__body {
   flex: 1;
@@ -730,22 +645,4 @@ fieldset > .grid > div {
   height: 20px;
   fill: #f0605d;
   stroke: none;
-}
-
-/* ---------- Footer spacing fix (match reference) ---------- */
-.footer .footer-grid {
-  padding-bottom: 40px;
-}
-.footer .footer-bottom {
-  padding-top: 22px;
-  padding-bottom: 26px;
-  margin-top: 0;
-}
-
-/* ---------- Black footer ---------- */
-.footer {
-  background: #1f1f1f;
-}
-.footer-bottom {
-  border-top-color: rgba(255, 255, 255, 0.15);
 }

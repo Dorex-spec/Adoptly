@@ -29,11 +29,21 @@ if (!function_exists('get_admin_pet_applicant_badge')) {
         $encName = rawurlencode($petName);
 
         if ($statusLower === 'adopted' || $statusLower === 'placed') {
+            $placedLabel = 'Adopted / Placed';
+            try {
+                $pdoBadge = db_get_connection();
+                $stBadge = $pdoBadge->prepare("SELECT reference_id FROM adoption_applications WHERE LOWER(TRIM(pet_name)) = LOWER(:pet) AND LOWER(COALESCE(status, '')) IN ('finalized', 'adopted', 'completed', 'approved') ORDER BY id DESC LIMIT 1");
+                $stBadge->execute([':pet' => trim($petName)]);
+                $refCode = $stBadge->fetchColumn();
+                if ($refCode !== false && trim((string)$refCode) !== '') {
+                    $placedLabel = 'Placed ' . htmlspecialchars(trim((string)$refCode), ENT_QUOTES, 'UTF-8');
+                }
+            } catch (Throwable $e) {}
             return <<<HTML
 <div class="flex items-center gap-2">
-  <a href="Adoption_Contracts_.php?pet={$encName}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-blue-50 text-gray-700 hover:text-blue-700 text-[12px] font-medium transition-colors" title="View Placement Record">
+  <a href="Adoption_Contracts.php?pet={$encName}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-gray-100 hover:bg-blue-50 text-gray-700 hover:text-blue-700 text-[12px] font-medium transition-colors" title="View Placement Record">
     <span class="material-symbols-outlined text-[15px] text-gray-500">verified_user</span>
-    <span>Placed #AD-490</span>
+    <span>{$placedLabel}</span>
   </a>
 </div>
 HTML;
@@ -306,6 +316,23 @@ if (!function_exists('admin_require_login')) {
             }
         }
 
+        // Auto-restore remembered admin session from persistent cookie when not inactivity-expired
+        if (!$verifiedStaff && empty($expiredRedirect) && function_exists('db_try_auto_login_remembered_admin')) {
+            $rememberedStaff = db_try_auto_login_remembered_admin();
+            if ($rememberedStaff) {
+                $verifiedStaff = $rememberedStaff;
+                $_SESSION['admin_logged_in'] = true;
+                $_SESSION['admin_last_activity'] = time();
+                $_SESSION['admin_email'] = (string)($rememberedStaff['email'] ?? '');
+                $_SESSION['admin_raw_login'] = (string)($rememberedStaff['email'] ?? '');
+                $fmt = admin_format_staff_record($rememberedStaff, (string)($rememberedStaff['email'] ?? ''));
+                $_SESSION['admin_username'] = $fmt['name'];
+                $_SESSION['admin_user'] = $fmt['name'];
+                $_SESSION['admin_role'] = $fmt['role'];
+                $_SESSION['admin_id'] = (int)($rememberedStaff['id'] ?? $fmt['db_id'] ?? 0);
+            }
+        }
+
         if (!$verifiedStaff) {
             unset(
                 $_SESSION['admin_logged_in'],
@@ -317,6 +344,26 @@ if (!function_exists('admin_require_login')) {
                 $_SESSION['admin_id'],
                 $_SESSION['admin_last_activity']
             );
+            $acceptHeader = strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? ''));
+            $contentTypeHeader = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+            $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+                || str_contains($contentTypeHeader, 'application/json')
+                || str_contains($acceptHeader, 'application/json')
+                || isset($_POST['ajax'])
+                || isset($_POST['ajax_action'])
+                || isset($_GET['ajax']);
+            if ($isAjax) {
+                if (!headers_sent()) {
+                    http_response_code(401);
+                    header('Content-Type: application/json; charset=UTF-8');
+                }
+                echo json_encode([
+                    'ok' => false,
+                    'success' => false,
+                    'error' => 'Session expired',
+                ]);
+                exit;
+            }
             $qs = !empty($expiredRedirect) ? 'error=session_expired' : 'error=unverified';
             header('Location: LOG_IN_ADMIN.php?' . $qs);
             exit;
@@ -353,12 +400,12 @@ if (!function_exists('admin_can_access_page')) {
         $reqs = match ($path) {
             'v1_dashboard.php', 'alert_notif.php' => [],
             'ADOPTION_REVIEW_V1.php' => ['pipeline_approval', 'gov_id_audit'],
-            'Meet_and_Greet_V1_.php' => ['schedule_meet_greet'],
-            'Adoption_Contracts_.php', 'READY_FOR_ADOPTION_V1.php' => ['final_contract'],
+            'Meet_and_Greet_V1.php' => ['schedule_meet_greet'],
+            'Adoption_Contracts.php', 'READY_FOR_ADOPTION_V1.php' => ['final_contract'],
             'PET_LISTING_V1.php', 'INTAKE_AND_HEALTH_MANAGEMENT_V1.php', 'ADD_PET_LISTING.php' => ['medical_records'],
             'Adopters_and_User_Management_V1.php' => ['gov_id_audit', 'pipeline_approval'],
-            'STAFF_ACCESS_AND_ROLE_PERMISION_.php', 'Provision_New_Staff_Account_V1.php' => ['staff_management'],
-            'ADOPTION_METRICS_V1_.php' => ((($qs['tab'] ?? '') === 'audit' || ($qs['tab'] ?? '') === 'export') ? ['audit_export'] : ['audit_export', 'pipeline_approval']),
+            'STAFF_ACCESS_AND_ROLE_PERMISSION.php', 'Provision_New_Staff_Account_V1.php' => ['staff_management'],
+            'ADOPTION_METRICS_V1.php' => ((($qs['tab'] ?? '') === 'audit' || ($qs['tab'] ?? '') === 'export') ? ['audit_export'] : ['audit_export', 'pipeline_approval']),
             default => [],
         };
         if (empty($reqs)) {
@@ -508,10 +555,13 @@ if (!function_exists('admin_format_staff_record')) {
 
         $isActiveNow = $activeEmail !== null && $activeEmail !== '' && strcasecmp($email, $activeEmail) === 0;
         $codeNum = str_pad((string)((int)($row['id'] ?? 1)), 4, '0', STR_PAD_LEFT);
-        $rawLastActive = $row['last_login'] ?? $row['last_active_at'] ?? '';
+        $rawLastActive = trim((string)($row['last_login'] ?? $row['last_active_at'] ?? ''));
+        $lastActiveTs = $rawLastActive !== '' ? strtotime($rawLastActive) : false;
         $lastActive = $isActiveNow
             ? 'Active Now'
-            : (!empty($rawLastActive) ? date('M d, g:i A', strtotime((string)$rawLastActive)) : ($status === 'suspended' ? 'Suspended' : 'Active'));
+            : ($lastActiveTs !== false ? date('M d, g:i A', $lastActiveTs) : ($status === 'suspended' ? 'Suspended' : 'Active'));
+        $rawCreatedAt = trim((string)($row['created_at'] ?? ''));
+        $createdAtTs = $rawCreatedAt !== '' ? strtotime($rawCreatedAt) : false;
 
         return [
             'db_id' => (int)($row['id'] ?? 0),
@@ -544,7 +594,7 @@ if (!function_exists('admin_format_staff_record')) {
             'avatar_bg' => $avatarBg,
             'role_pill' => $rolePill,
             'role_dot' => $roleDot,
-            'joined' => !empty($row['created_at']) ? date('F Y', strtotime((string)$row['created_at'])) . ' · ' . $hub : $hub,
+            'joined' => $createdAtTs !== false ? date('F Y', $createdAtTs) . ' · ' . $hub : $hub,
             'last_active' => $lastActive,
             'default_last_active' => $lastActive,
             'status' => $status,
@@ -560,6 +610,7 @@ if (!function_exists('admin_format_staff_record')) {
 if (!function_exists('get_logged_in_admin_profile')) {
     /**
      * Resolves the profile details of the currently authenticated administrator from database staff_accounts.
+     * Never impersonates Super Admin when no verified admin session is active.
      */
     function get_logged_in_admin_profile(): array
     {
@@ -567,23 +618,71 @@ if (!function_exists('get_logged_in_admin_profile')) {
             session_start();
         }
 
-        $rawLogin = trim((string)($_SESSION['admin_email'] ?? $_SESSION['admin_raw_login'] ?? $_SESSION['admin_username'] ?? ''));
-        $staffRow = ($rawLogin !== '' && function_exists('db_get_verified_staff_by_identifier'))
-            ? db_get_verified_staff_by_identifier($rawLogin)
-            : ($rawLogin !== '' ? db_get_staff_by_identifier($rawLogin) : null);
-        if ($staffRow && strtolower(trim((string)($staffRow['status'] ?? ''))) !== 'active') {
-            $staffRow = null;
+        $guestProfile = [
+            'db_id' => 0,
+            'key' => 'guest',
+            'id' => '#STF-0000',
+            'staff_code' => 'STF-0000',
+            'name' => 'Guest',
+            'full_name' => 'Guest',
+            'username' => '',
+            'role' => 'Unauthenticated',
+            'role_normalized' => 'Unauthenticated',
+            'position' => 'Unauthenticated',
+            'tier' => 'Unauthenticated',
+            'tier_select' => '',
+            'email' => '',
+            'department' => '',
+            'hub' => 'Quezon City Shelter Hub',
+            'security' => 'None',
+            'security_method' => 'None',
+            'security_icon' => 'lock',
+            'security_class' => 'text-slate-600 bg-slate-100 border-slate-200',
+            'phone' => '',
+            'station' => 'Unauthenticated Session',
+            'initials' => 'GU',
+            'avatar_bg' => 'bg-slate-200 text-slate-700 border-slate-300',
+            'role_pill' => 'bg-slate-100 text-slate-600 border-slate-200',
+            'role_dot' => 'bg-slate-400',
+            'joined' => '',
+            'last_active' => 'Signed Out',
+            'default_last_active' => 'Signed Out',
+            'status' => 'inactive',
+            'is_active_now' => false,
+            'is_verified' => false,
+            'is_protected_super_admin' => false,
+            'tier_num' => 0,
+            'tier_filter_group' => 'None',
+            'effective_flags' => [],
+            'flags_configured' => true,
+            'session_timeout_min' => 15,
+            'ip_boundary' => '',
+            'permissions' => [],
+        ];
+
+        if (empty($_SESSION['admin_logged_in'])) {
+            return $guestProfile;
         }
-        if (!$staffRow) {
-            $all = function_exists('db_get_verified_staff_accounts')
-                ? db_get_verified_staff_accounts()
-                : array_values(array_filter(db_get_staff_accounts(), function ($row) {
-                    return strtolower(trim((string)($row['status'] ?? ''))) === 'active';
-                }));
-            if (!empty($all)) {
-                $staffRow = $all[0];
+
+        $lookupCandidates = [];
+        foreach (['admin_email', 'admin_raw_login', 'admin_id', 'admin_username'] as $sessKey) {
+            $val = trim((string)($_SESSION[$sessKey] ?? ''));
+            if ($val !== '' && $val !== '0') {
+                $lookupCandidates[] = $val;
             }
         }
+
+        $staffRow = null;
+        foreach ($lookupCandidates as $ident) {
+            $candidate = function_exists('db_get_verified_staff_by_identifier')
+                ? db_get_verified_staff_by_identifier($ident)
+                : db_get_staff_by_identifier($ident);
+            if ($candidate && strtolower(trim((string)($candidate['status'] ?? ''))) === 'active') {
+                $staffRow = $candidate;
+                break;
+            }
+        }
+
         if ($staffRow) {
             $formatted = admin_format_staff_record($staffRow, (string)($staffRow['email'] ?? ''));
             $formatted['is_verified'] = true;
@@ -591,38 +690,7 @@ if (!function_exists('get_logged_in_admin_profile')) {
             return $formatted;
         }
 
-        return [
-            'db_id' => 0,
-            'key' => 'spmatienzo',
-            'id' => '#STF-0001',
-            'name' => 'Sean Matienzo',
-            'role' => 'Super Administration',
-            'tier' => 'Tier 1 Policy',
-            'tier_select' => 'Tier 1: Super Administration (Root Access)',
-            'email' => 'spmatienzo0210qc@student.fatima.edu.ph',
-            'department' => 'Executive Administration / System Operations',
-            'hub' => 'Quezon City HQ Command',
-            'security' => 'Hardware Key (FIDO2)',
-            'security_icon' => 'verified_user',
-            'security_class' => 'text-emerald-800 bg-emerald-50 border-emerald-200',
-            'phone' => '+63 917 892 0210',
-            'station' => 'Quezon City HQ / System Terminal A',
-            'initials' => 'SM',
-            'avatar_bg' => 'bg-primary text-white border-primary',
-            'role_pill' => 'bg-primary/10 text-primary border-primary/20',
-            'role_dot' => 'bg-primary',
-            'joined' => 'Founding Administrator · Quezon City Hub',
-            'default_last_active' => 'Active Now',
-            'status' => 'active',
-            'is_active_now' => true,
-            'is_protected_super_admin' => true,
-            'tier_num' => 1,
-            'tier_filter_group' => 'Tier 1',
-            'effective_flags' => ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'final_contract', 'medical_records', 'audit_export', 'staff_management'],
-            'session_timeout_min' => 15,
-            'ip_boundary' => 'Quezon City HQ (PH-MNL-QC LAN)',
-            'permissions' => ['tier' => 'Tier 1 Policy', 'all_modules' => true],
-        ];
+        return $guestProfile;
     }
 }
 
@@ -651,6 +719,7 @@ if (!function_exists('get_current_admin_role')) {
 if (!function_exists('get_all_admin_staff_roster')) {
     /**
      * Returns all staff members from database staff_accounts, highlighting the logged-in admin.
+     * Ensures unique keys even if multiple staff share the same email local-part across domains.
      */
     function get_all_admin_staff_roster(): array
     {
@@ -659,9 +728,16 @@ if (!function_exists('get_all_admin_staff_roster')) {
         $roster = [];
         foreach ($rows as $row) {
             $formatted = admin_format_staff_record($row, $activeProfile['email'] ?? '');
-            $roster[$formatted['key']] = $formatted;
+            $baseKey = (string)($formatted['key'] ?? ('staff_' . (int)($formatted['db_id'] ?? 0)));
+            $uniqueKey = $baseKey;
+            if (isset($roster[$uniqueKey])) {
+                $suffix = (int)($formatted['db_id'] ?? 0);
+                $uniqueKey = $baseKey . '_' . ($suffix > 0 ? $suffix : (count($roster) + 1));
+                $formatted['key'] = $uniqueKey;
+            }
+            $roster[$uniqueKey] = $formatted;
         }
-        if ($roster === []) {
+        if ($roster === [] && !empty($activeProfile['email'])) {
             $roster[$activeProfile['key']] = $activeProfile;
         }
         return $roster;

@@ -25,7 +25,7 @@ $morePets = [
         'breed' => 'Calico / Tortoiseshell',
         'age' => 'Kitten',
         'lifeStage' => 'Baby / Juvenile',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -38,7 +38,7 @@ $morePets = [
         'breed' => 'Pug / French Bulldog',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'brown',
         'size' => 'small',
         'goodWith' => ['dog', 'cat', 'children']
@@ -77,7 +77,7 @@ $morePets = [
         'breed' => 'Domestic Long Hair',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'white',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -90,7 +90,7 @@ $morePets = [
         'breed' => 'Dutch Rabbit',
         'age' => 'Young',
         'lifeStage' => 'Young',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['rabbit', 'children']
@@ -103,7 +103,7 @@ $morePets = [
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'brown',
         'size' => 'medium',
         'goodWith' => ['dog', 'cat', 'children']
@@ -129,7 +129,7 @@ $morePets = [
         'breed' => 'Calico / Tortoiseshell',
         'age' => 'Old',
         'lifeStage' => 'Senior',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -155,7 +155,7 @@ $morePets = [
         'breed' => 'Shih Tzu / Shih Tzu Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['dog', 'cat', 'children']
@@ -181,7 +181,7 @@ $morePets = [
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'brown',
         'size' => 'medium',
         'goodWith' => ['dog', 'cat', 'children']
@@ -207,7 +207,7 @@ $morePets = [
         'breed' => 'Calico / Tortoiseshell',
         'age' => 'Kitten',
         'lifeStage' => 'Baby / Juvenile',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -259,7 +259,7 @@ $morePets = [
         'breed' => 'Aspin (Asong Pinoy)',
         'age' => 'Puppy',
         'lifeStage' => 'Baby / Juvenile',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'brown',
         'size' => 'medium',
         'goodWith' => ['dog', 'cat', 'children']
@@ -285,7 +285,7 @@ $morePets = [
         'breed' => 'Siamese Mix',
         'age' => '(2-3 Years Old)',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -311,7 +311,7 @@ $morePets = [
         'breed' => 'Shih Tzu / Shih Tzu Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['dog', 'cat', 'children']
@@ -389,7 +389,7 @@ $morePets = [
         'breed' => 'Shih Tzu / Shih Tzu Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['dog', 'cat', 'children']
@@ -428,7 +428,7 @@ $morePets = [
         'breed' => 'Siamese Mix',
         'age' => '4 Years Old',
         'lifeStage' => 'Adult',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -584,7 +584,7 @@ $morePets = [
         'breed' => 'Persian / Persian Mix',
         'age' => '(3-8 years)',
         'lifeStage' => 'Adult',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'brown',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -597,7 +597,7 @@ $morePets = [
         'breed' => 'Calico / Tortoiseshell',
         'age' => '5 Years Old',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['cat', 'dog']
@@ -623,7 +623,7 @@ $morePets = [
         'breed' => 'Beagle / Beagle Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['dog', 'cat', 'children']
@@ -649,7 +649,7 @@ $morePets = [
         'breed' => 'Beagle / Beagle Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'medium',
         'goodWith' => ['dog', 'cat', 'children']
@@ -714,7 +714,7 @@ $morePets = [
         'breed' => 'New Zealand White Mix',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'white',
         'size' => 'large',
         'goodWith' => ['rabbit', 'children']
@@ -844,7 +844,7 @@ $morePets = [
         'breed' => 'Cockatiel',
         'age' => 'Young',
         'lifeStage' => 'Young',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['bird']
@@ -857,7 +857,7 @@ $morePets = [
         'breed' => 'African Lovebird',
         'age' => 'Adult',
         'lifeStage' => 'Adult',
-        'gender' => 'Male',
+        'gender' => 'Female',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['bird']
@@ -974,7 +974,7 @@ $morePets = [
         'breed' => 'Cockatiel',
         'age' => 'Young',
         'lifeStage' => 'Young',
-        'gender' => 'Female',
+        'gender' => 'Male',
         'color' => 'mixed',
         'size' => 'small',
         'goodWith' => ['bird']
@@ -1233,43 +1233,6 @@ foreach ($morePets as &$pet) {
 }
 unset($pet);
 
-if (!function_exists('getAvailablePetImagePaths')) {
-function getAvailablePetImagePaths() {
-    $availablePetImagePaths = [];
-    $photosRoot = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'photos';
-    $dirs = [
-        $photosRoot . DIRECTORY_SEPARATOR . 'images',
-        $photosRoot . DIRECTORY_SEPARATOR . 'BROWSE PAGE',
-        $photosRoot . DIRECTORY_SEPARATOR . 'extra phto',
-        $photosRoot . DIRECTORY_SEPARATOR . 'cats',
-        $photosRoot . DIRECTORY_SEPARATOR . 'dogs',
-        $photosRoot . DIRECTORY_SEPARATOR . 'rabbits',
-        $photosRoot . DIRECTORY_SEPARATOR . 'birds',
-        $photosRoot . DIRECTORY_SEPARATOR . 'hamster',
-    ];
-    foreach ($dirs as $petImageDirectory) {
-        if (!is_dir($petImageDirectory)) {
-            continue;
-        }
-        $imageFiles = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($petImageDirectory, FilesystemIterator::SKIP_DOTS)
-        );
-        foreach ($imageFiles as $imageFile) {
-            if (!$imageFile->isFile() || !in_array(strtolower($imageFile->getExtension()), ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'], true)) {
-                continue;
-            }
-
-            $relativePath = substr($imageFile->getPathname(), strlen($photosRoot) + 1);
-            $availablePetImagePaths[] = '../photos/' . implode('/', array_map(
-                'rawurlencode',
-                explode(DIRECTORY_SEPARATOR, $relativePath)
-            ));
-        }
-    }
-    return $availablePetImagePaths;
-}
-}
-
 if (!function_exists('browse_normalize_asset_path')) {
 function browse_normalize_asset_path(?string $rawImg, string $name, ?string $breed = null, ?string $type = null, string $assetPrefix = '../'): string {
     $projectRoot = dirname(__DIR__);
@@ -1443,7 +1406,7 @@ function browse_get_merged_pets_catalog(array $options = []): array {
         }
         $pet['status'] = $status;
 
-        if (!$includeDrafts && $status === 'draft') {
+        if (!$includeDrafts && in_array($status, ['draft', 'archived'], true)) {
             continue;
         }
 
@@ -1497,7 +1460,6 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
         @session_write_close();
     }
 
-    $availableImages = getAvailablePetImagePaths();
     $pets = browse_get_merged_pets_catalog([
         'include_drafts' => false,
         'resolve_paths' => true,
@@ -1510,11 +1472,11 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_pets') {
     header('Expires: 0');
     echo json_encode([
         'pets' => $pets,
-        'availableImages' => $availableImages,
         'adoptionCategory' => $adoptionCategory,
     ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
-header('Location: ../Html/Browse_page.html');
+$qs = trim((string)($_SERVER['QUERY_STRING'] ?? ''));
+header('Location: ../Html/Browse_page.html' . ($qs !== '' ? '?' . $qs : ''));
 exit;

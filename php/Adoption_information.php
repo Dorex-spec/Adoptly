@@ -65,11 +65,6 @@ function validate(array $r): array {
     return $errors;
 }
 
-function readiness(array $r): int {
-    $filled = count(array_filter(array_keys(REQUIRED), fn($k) => trim((string) ($r[$k] ?? '')) !== ''));
-    return (int) round($filled / count(REQUIRED) * 100);
-}
-
 /* ---------- 3. CONTROLLER ---------- */
 $loggedInEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
 $saved = is_array($_SESSION['adoption_information'] ?? null) ? $_SESSION['adoption_information'] : [];
@@ -86,13 +81,9 @@ $errors = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $merged = array_merge($saved, sanitize($_POST));   // dating data + binago lang
     $errors = validate($merged);
-    $merged['updated_at'] = date('c');
-    $_SESSION['adoption_information'] = $merged;
-    if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
-        db_save_user_profile_section($loggedInEmail, 'adoption_information', $merged);
-    }
     if (!$errors) {
         $merged['created_at'] = $saved['created_at'] ?? date('c');
+        $merged['updated_at'] = date('c');
         $_SESSION['adoption_information'] = $merged;
         if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
             db_save_user_profile_section($loggedInEmail, 'adoption_information', $merged);
@@ -106,18 +97,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $showForm  = $_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['edit']) || !adoption_flow_is_complete('adoption');
 $readiness = adoption_flow_percent('adoption');
 $val = fn(string $k): string => e($old[$k] ?? '');
-
-foreach ($navLinks as &$link) {
-    $link['href'] = '../' . $link['href'];
-}
-unset($link);
-foreach ($footerCols as &$links) {
-    foreach ($links as &$link) {
-        $link[1] = str_starts_with($link[1], 'mailto:') ? $link[1] : '../' . $link[1];
-    }
-    unset($link);
-}
-unset($links);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -125,8 +104,8 @@ unset($links);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Adoption Information | Adoptly</title>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.tailwindcss.com"></script>
+<link href="../assets/vendor/fonts/fonts.css" rel="stylesheet">
+<script src="../assets/vendor/tailwindcss.js"></script>
 <script>
   tailwind.config = { theme: { extend: {
     colors: { brand: { coral: '#E05A4F', dark: '#1F1F1F', border: '#EAE5E3' } },
@@ -246,6 +225,10 @@ unset($links);
           <span class="text-xs text-gray-400">* Mandatory fields</span>
         </div>
 
+        <?php if (($_GET['blocked'] ?? '') === '1'): ?>
+          <div class="alert alert-error" role="alert">Please complete and save your Adoption Information before continuing to Household Information.</div>
+        <?php endif; ?>
+
         <?php if ($errors): ?>
           <div class="alert alert-error"><ul class="list-disc pl-4">
             <?php foreach ($errors as $err): ?><li><?= e($err) ?></li><?php endforeach; ?>
@@ -301,7 +284,7 @@ unset($links);
               <input class="sr-only toggle-switch-input" type="checkbox" id="willing" name="willing_alternate" value="1"
                      <?= ($old['willing_alternate'] ?? '0') === '1' ? 'checked' : '' ?>>
               <span class="toggle-switch-track"><span class="toggle-switch-knob"></span></span>
-              <span class="ml-2.5 text-xs font-bold" id="willing-label"></span>
+              <span class="ml-2.5 text-xs font-bold" id="willing-label"><?= ($old['willing_alternate'] ?? '0') === '1' ? 'Yes' : 'No' ?></span>
             </label>
           </div>
         </div>
@@ -407,13 +390,43 @@ catRadios.forEach(radio => {
   });
 });
 
+// Live Yes/No toggle label and reason word count
+const willingEl = document.getElementById('willing');
+const willingLabelEl = document.getElementById('willing-label');
+const reasonEl = document.getElementById('adoption_reason');
+const wordCountEl = document.getElementById('word-count');
+
+function updateWillingLabel() {
+  if (!willingEl || !willingLabelEl) return;
+  willingLabelEl.textContent = willingEl.checked ? 'Yes' : 'No';
+}
+
+function updateWordCount() {
+  if (!reasonEl || !wordCountEl) return;
+  const trimmed = reasonEl.value.trim();
+  wordCountEl.textContent = String(trimmed === '' ? 0 : trimmed.split(/\s+/).length);
+}
+
+if (willingEl) {
+  willingEl.addEventListener('change', updateWillingLabel);
+}
+if (reasonEl) {
+  reasonEl.addEventListener('input', updateWordCount);
+}
+
 formEl.addEventListener('input', updateReadiness);
 formEl.addEventListener('change', updateReadiness);
 formEl.addEventListener('reset', () => {
   activeCategoryVal = '';
-  setTimeout(updateReadiness);
+  setTimeout(() => {
+    updateReadiness();
+    updateWillingLabel();
+    updateWordCount();
+  });
 });
 updateReadiness();
+updateWillingLabel();
+updateWordCount();
       </script>
 <?php endif; ?>
     </section>

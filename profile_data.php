@@ -22,13 +22,20 @@ $user = [
     'coName' => '', 'coPhone' => '',
 ];
 if (session_status() === PHP_SESSION_NONE) { session_start(); }
+$loggedEmailForProfile = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
 $savedProfile = isset($_SESSION['adopter_profile']) && is_array($_SESSION['adopter_profile'])
     ? $_SESSION['adopter_profile']
     : [];
-$profileDraft = isset($_SESSION['adopter_profile_draft']) && is_array($_SESSION['adopter_profile_draft'])
-    ? $_SESSION['adopter_profile_draft']
-    : [];
-$savedProfile = array_merge($savedProfile, $profileDraft);
+if ($savedProfile === [] && $loggedEmailForProfile !== '') {
+    require_once __DIR__ . '/database/db.php';
+    if (function_exists('db_get_user_profile_data')) {
+        $dbProfileData = db_get_user_profile_data($loggedEmailForProfile);
+        if (is_array($dbProfileData) && $dbProfileData !== []) {
+            $savedProfile = $dbProfileData;
+            $_SESSION['adopter_profile'] = $savedProfile;
+        }
+    }
+}
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
 if ($fullName !== '') {
     $nameParts = preg_split('/\s+/', $fullName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -46,13 +53,20 @@ foreach ($profileMap as $userKey => $profileKey) {
         $user[$userKey] = trim((string)$savedProfile[$profileKey]);
     }
 }
+if ($loggedEmailForProfile !== '') {
+    $user['email'] = (string)$_SESSION['loggedInUser'];
+}
 $user['initials'] = compute_user_initials($user['first'], $user['last'], $fullName);
 
 $user['preferences'] = array_values(array_filter(
     array_map('intval', (array)($savedProfile['preferences'] ?? [])),
     static fn (int $preference): bool => in_array($preference, [0, 1], true)
 ));
-$user['photo'] = (string)($_SESSION['profile_photo'] ?? ''); // saved photo path, '' if none
+$user['photo'] = trim((string)($_SESSION['profile_photo'] ?? '')); // saved photo path, '' if none
+if ($user['photo'] === '' && !empty($savedProfile['photo']) && is_string($savedProfile['photo'])) {
+    $user['photo'] = trim($savedProfile['photo']);
+    $_SESSION['profile_photo'] = $user['photo'];
+}
 $verified = false; // set true only after real identity verification
 
 // Optional: account.php can set $profileOld (the POST data) and $profileErrors
@@ -62,6 +76,9 @@ if (!empty($profileOld) && is_array($profileOld)) {
             'address' => 'address', 'city' => 'city', 'state' => 'state', 'zip' => 'zip',
             'coName' => 'co_name', 'coPhone' => 'co_phone'];
     foreach ($map as $uk => $fk) { $user[$uk] = trim((string)($profileOld[$fk] ?? '')); }
+    if ($loggedEmailForProfile !== '') {
+        $user['email'] = (string)$_SESSION['loggedInUser'];
+    }
     $user['initials'] = compute_user_initials($user['first'], $user['last'], $fullName);
     $user['preferences'] = array_values(array_filter(
         array_map('intval', (array)($profileOld['pref'] ?? [])),
@@ -121,17 +138,65 @@ function profile_validate(array $in, array $required, array $states): array
  *  Returns [relativePath|null, errorMessage|null]; [null, null] means no photo was sent. */
 function profile_save_photo(array $f, string $dir = __DIR__ . '/uploads/profile'): array
 {
-    $err = $f['error'] ?? UPLOAD_ERR_NO_FILE;
-    if ($err === UPLOAD_ERR_NO_FILE) { return [null, null]; }
-    if ($err !== UPLOAD_ERR_OK) { return [null, 'Photo upload failed. Try again.']; }
-    if ($f['size'] > 5 * 1024 * 1024) { return [null, 'Photo must be 5 MB or smaller.']; }
-    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif']
-        [(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name'])] ?? null;
-    if (!$ext) { return [null, 'Photo must be a JPG, PNG, WEBP or GIF image.']; }
-    if (!is_dir($dir) && !mkdir($dir, 0755, true)) { return [null, 'Could not save the photo.']; }
+    if (!isset($f['error'])) {
+        return [null, null];
+    }
+    if (is_array($f['error'])) {
+        return [null, 'Photo upload failed. Try again.'];
+    }
+    $err = (int)$f['error'];
+    if ($err === UPLOAD_ERR_NO_FILE) {
+        return [null, null];
+    }
+    if ($err !== UPLOAD_ERR_OK) {
+        return [null, 'Photo upload failed. Try again.'];
+    }
+    if (!isset($f['size']) || is_array($f['size']) || (int)$f['size'] <= 0 || (int)$f['size'] > 5 * 1024 * 1024) {
+        return [null, 'Photo must be 5 MB or smaller.'];
+    }
+    if (!isset($f['tmp_name']) || !is_string($f['tmp_name']) || $f['tmp_name'] === '' || !is_uploaded_file($f['tmp_name'])) {
+        return [null, 'Photo upload failed. Try again.'];
+    }
+
+    $mime = '';
+    if (class_exists('finfo')) {
+        $detected = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+        if (is_string($detected)) {
+            $mime = $detected;
+        }
+    } elseif (function_exists('mime_content_type')) {
+        $detected = @mime_content_type($f['tmp_name']);
+        if (is_string($detected)) {
+            $mime = $detected;
+        }
+    } elseif (function_exists('getimagesize')) {
+        $imgInfo = @getimagesize($f['tmp_name']);
+        if (is_array($imgInfo) && isset($imgInfo['mime']) && is_string($imgInfo['mime'])) {
+            $mime = $imgInfo['mime'];
+        }
+    }
+
+    $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif'][$mime] ?? null;
+    if ($ext === null) {
+        return [null, 'Photo must be a JPG, PNG, WEBP or GIF image.'];
+    }
+
+    $targetDir = rtrim($dir, "/\\");
+    if (!is_dir($targetDir) && !mkdir($targetDir, 0755, true) && !is_dir($targetDir)) {
+        return [null, 'Could not save the photo.'];
+    }
     $name = bin2hex(random_bytes(8)) . '.' . $ext;
-    if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) { return [null, 'Could not save the photo.']; }
-    return ['uploads/profile/' . $name, null];
+    if (!move_uploaded_file($f['tmp_name'], $targetDir . '/' . $name)) {
+        return [null, 'Could not save the photo.'];
+    }
+
+    $baseNorm = rtrim(str_replace('\\', '/', __DIR__), '/') . '/';
+    $dirNorm = rtrim(str_replace('\\', '/', $targetDir), '/') . '/';
+    $relDir = str_starts_with($dirNorm, $baseNorm)
+        ? substr($dirNorm, strlen($baseNorm))
+        : 'uploads/profile/';
+
+    return [$relDir . $name, null];
 }
 
 function field_class(array $errors, string $k): string { return isset($errors[$k]) ? ' has-error' : ''; }

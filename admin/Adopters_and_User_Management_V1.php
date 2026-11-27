@@ -4,8 +4,43 @@ require_once __DIR__ . '/admin_helpers.php';
 admin_require_login();
 admin_require_permission(['gov_id_audit', 'pipeline_approval'], 'Adopters & User Management');
 
+// Canonical adopter role normalizer (maps legacy strings cleanly)
+$normalizeAdopterRole = static function (string $raw): string {
+    $r = trim($raw);
+    return match (strtolower($r)) {
+        'new adopter', 'adopter - first time', 'adopter - first' => 'Adopter - First Time',
+        'experienced adopter', 'adopter - experienced', 'adopter - exp' => 'Adopter - Experienced',
+        'volunteer / foster', 'volunteer', 'foster' => 'Volunteer / Foster',
+        'home inspector' => 'Home Inspector',
+        'shelter partner admin', 'shelter admin' => 'Shelter Partner Admin',
+        default => $r,
+    };
+};
+
+// Helper to resolve uploaded government ID path & display name across storage shapes
+$extractGovIdInfo = static function (array $docs): array {
+    $govDoc = is_array($docs['government_id'] ?? null) ? $docs['government_id'] : null;
+    if (!$govDoc && is_array($docs['gov_id'] ?? null)) {
+        $govDoc = $docs['gov_id'];
+    }
+    if (!$govDoc) {
+        return ['doc' => null, 'raw_path' => '', 'web_path' => '', 'name' => ''];
+    }
+    $rawPath = trim((string)($govDoc['relative_path'] ?? $govDoc['path'] ?? $govDoc['url'] ?? ''));
+    $webPath = '';
+    if ($rawPath !== '') {
+        if (str_starts_with($rawPath, 'http://') || str_starts_with($rawPath, 'https://') || str_starts_with($rawPath, '../')) {
+            $webPath = $rawPath;
+        } else {
+            $webPath = '../' . ltrim(str_replace('\\', '/', $rawPath), '/');
+        }
+    }
+    $name = trim((string)($govDoc['name'] ?? $govDoc['original_name'] ?? ''));
+    return ['doc' => $govDoc, 'raw_path' => $rawPath, 'web_path' => $webPath, 'name' => $name];
+};
+
 // Helper to enrich db_get_all_users_with_stats() rows with full profile_json inspection fields
-$buildUserDirectory = static function (): array {
+$buildUserDirectory = static function () use ($normalizeAdopterRole, $extractGovIdInfo): array {
     $rawUsers = function_exists('db_get_all_users_with_stats') ? db_get_all_users_with_stats() : [];
     $enriched = [];
     foreach ($rawUsers as $u) {
@@ -17,20 +52,26 @@ $buildUserDirectory = static function (): array {
         $docs = is_array($prof['adoption_documents'] ?? null) ? $prof['adoption_documents'] : [];
         $latestApp = is_array($u['latest_app'] ?? null) ? $u['latest_app'] : null;
 
-        // Assigned Role
-        $assignedRole = trim((string)($audit['assigned_role'] ?? ''));
+        // Assigned Role (canonicalized)
+        $assignedRole = $normalizeAdopterRole((string)($audit['assigned_role'] ?? ''));
         if ($assignedRole === '') {
             $expLevel = strtolower((string)($adoptInfo['experience_level'] ?? ''));
             $assignedRole = ($expLevel === 'experienced' || count($u['apps'] ?? []) > 1)
                 ? 'Adopter - Experienced'
                 : 'Adopter - First Time';
         }
-        $roleShort = str_replace(['Adopter - Experienced', 'Adopter - First Time', 'Shelter Partner Admin'], ['Adopter - Exp', 'Adopter - First', 'Shelter Admin'], $assignedRole);
+        $roleShort = str_replace(
+            ['Adopter - Experienced', 'Adopter - First Time', 'Shelter Partner Admin', 'Volunteer / Foster'],
+            ['Adopter - Exp', 'Adopter - First', 'Shelter Admin', 'Volunteer'],
+            $assignedRole
+        );
 
         // Verification Status
+        $govInfo = $extractGovIdInfo($docs);
+        $hasGovId = ($govInfo['raw_path'] !== '');
         $verification = strtolower(trim((string)($audit['verification_status'] ?? '')));
         if ($verification === '') {
-            if (!empty($docs['government_id']['relative_path'])) {
+            if ($hasGovId) {
                 $verification = 'verified';
             } elseif (!empty($u['app_count']) || !empty($household) || !empty($adoptInfo)) {
                 $verification = 'pending';
@@ -102,6 +143,9 @@ $buildUserDirectory = static function (): array {
             'housing_sub' => $housingSub,
             'risk' => $riskLevel,
             'account_status' => $accountStatus,
+            'raw_account_status' => $acctRaw,
+            'has_gov_id' => $hasGovId,
+            'gov_id_info' => $govInfo,
             'profile' => $prof,
             'household' => $household,
             'adopt_info' => $adoptInfo,
@@ -132,7 +176,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $allForBatch = $buildUserDirectory();
         $verifiedBatchCount = 0;
         foreach ($allForBatch as $bu) {
-            if (in_array($bu['verification'], ['pending', 'unverified'], true) && $bu['account_status'] !== 'Banned') {
+            // ONLY verify active (non-suspended, non-banned) users who are 'pending' AND have an uploaded government_id
+            $isSuspendedOrBanned = (($bu['raw_account_status'] ?? 'active') === 'suspended')
+                || in_array($bu['account_status'] ?? '', ['Suspended', 'Banned'], true);
+            if ($bu['verification'] === 'pending' && !empty($bu['has_gov_id']) && !$isSuspendedOrBanned) {
                 $audit = $bu['audit'];
                 $audit['verification_status'] = 'verified';
                 $audit['risk_level'] = 'clear';
@@ -142,7 +189,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $audit['updated_by'] = $adminName;
                 $audit['updated_at'] = $nowPht;
                 db_save_user_profile_section($bu['email'], 'admin_audit', $audit);
-                db_save_user_profile_section($bu['email'], 'account_status', 'active');
                 $verifiedBatchCount++;
             }
         }
@@ -169,6 +215,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $processedCount = 0;
+        $bulkPausedApps = 0;
+        $bulkResumedApps = 0;
         foreach ($uniqueEmails as $em) {
             if (!db_get_user($em)) {
                 continue;
@@ -182,12 +230,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $audit['audit_note'] = 'ID verified via bulk admin action.';
                 }
                 db_save_user_profile_section($em, 'account_status', 'active');
+                if (function_exists('db_resume_user_paused_applications')) {
+                    $bulkResumedApps += db_resume_user_paused_applications($em, $adminName);
+                }
             } elseif ($bulkOp === 'suspend') {
                 $audit['risk_level'] = 'blacklisted';
                 if (empty($audit['audit_note'])) {
                     $audit['audit_note'] = 'Account suspended via bulk admin action.';
                 }
                 db_save_user_profile_section($em, 'account_status', 'suspended');
+                if (function_exists('db_pause_user_active_applications')) {
+                    $bulkPausedApps += db_pause_user_active_applications($em, 'Account suspended via bulk admin action by ' . $adminName);
+                }
             } elseif ($bulkOp === 'reactivate') {
                 if (($audit['verification_status'] ?? '') === 'fraud') {
                     $audit['verification_status'] = 'pending';
@@ -195,6 +249,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $audit['risk_level'] = 'clear';
                 $audit['audit_note'] = 'Account reactivated via bulk admin action (' . $nowPht . ').';
                 db_save_user_profile_section($em, 'account_status', 'active');
+                if (function_exists('db_resume_user_paused_applications')) {
+                    $bulkResumedApps += db_resume_user_paused_applications($em, $adminName);
+                }
             }
             $audit['updated_by'] = $adminName;
             $audit['updated_at'] = $nowPht;
@@ -202,7 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $processedCount++;
         }
 
-        $qs = $buildKeepQs(['notice' => 'bulk_done', 'op' => $bulkOp, 'count' => $processedCount]);
+        $qs = $buildKeepQs(['notice' => 'bulk_done', 'op' => $bulkOp, 'count' => $processedCount, 'paused' => $bulkPausedApps, 'resumed' => $bulkResumedApps]);
         header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
         exit;
     }
@@ -217,7 +274,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $regCity = trim((string)($_POST['city'] ?? ''));
         $regState = trim((string)($_POST['state'] ?? ''));
         $regZip = trim((string)($_POST['zip'] ?? ''));
-        $regRole = trim((string)($_POST['assigned_role'] ?? 'New Adopter'));
+        $regRole = $normalizeAdopterRole((string)($_POST['assigned_role'] ?? 'Adopter - First Time'));
+        if ($regRole === '') {
+            $regRole = 'Adopter - First Time';
+        }
         $regVerif = trim((string)($_POST['initial_verification'] ?? 'pending'));
         $regStatus = trim((string)($_POST['initial_status'] ?? 'active'));
 
@@ -231,7 +291,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
             exit;
         }
-        if ($regPassConfirm !== '' && $regPass !== $regPassConfirm) {
+        if ($regPass !== $regPassConfirm) {
             $qs = $buildKeepQs(['error' => 'reg_password_mismatch']);
             header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
             exit;
@@ -262,7 +322,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'account_status' => $safeStatus,
             'admin_audit' => [
                 'verification_status' => $safeVerif,
-                'assigned_role' => $regRole !== '' ? $regRole : 'New Adopter',
+                'assigned_role' => $regRole,
                 'risk_level' => ($safeStatus === 'suspended') ? 'blacklisted' : 'clear',
                 'audit_note' => trim((string)($_POST['audit_note'] ?? '')) ?: 'Account registered by administrator (' . $nowPht . ').',
                 'updated_by' => $adminName,
@@ -296,6 +356,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $prof = db_get_user_profile_data($targetEmail);
         $audit = is_array($prof['admin_audit'] ?? null) ? $prof['admin_audit'] : [];
         $notice = 'updated';
+        $pausedAppsCount = 0;
+        $resumedAppsCount = 0;
 
         if ($action === 'quick_verify') {
             $audit['verification_status'] = 'verified';
@@ -304,6 +366,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $audit['updated_at'] = $nowPht;
             db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
             db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            if (function_exists('db_resume_user_paused_applications')) {
+                $resumedAppsCount = db_resume_user_paused_applications($targetEmail, $adminName);
+            }
             $notice = 'verified';
         } elseif ($action === 'quick_flag' || $action === 'flag_account') {
             $audit['verification_status'] = 'fraud';
@@ -318,6 +383,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $audit['updated_at'] = $nowPht;
             db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
             db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+            if (function_exists('db_pause_user_active_applications')) {
+                $pausedAppsCount = db_pause_user_active_applications($targetEmail, 'Account flagged/blacklisted by ' . $adminName);
+            }
             $notice = 'flagged';
         } elseif ($action === 'reactivate_account') {
             if (($audit['verification_status'] ?? '') === 'fraud') {
@@ -330,6 +398,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $audit['updated_at'] = $nowPht;
             db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
             db_save_user_profile_section($targetEmail, 'account_status', 'active');
+            if (function_exists('db_resume_user_paused_applications')) {
+                $resumedAppsCount = db_resume_user_paused_applications($targetEmail, $adminName);
+            }
             $notice = 'reactivated';
         } elseif ($action === 'suspend_account') {
             $audit['risk_level'] = 'blacklisted';
@@ -343,15 +414,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $audit['updated_at'] = $nowPht;
             db_save_user_profile_section($targetEmail, 'admin_audit', $audit);
             db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+            if (function_exists('db_pause_user_active_applications')) {
+                $pausedAppsCount = db_pause_user_active_applications($targetEmail, 'Account suspended by ' . $adminName);
+            }
             $notice = 'suspended';
         } elseif ($action === 'edit_user' && function_exists('db_save_user')) {
+            if (!db_get_user($targetEmail)) {
+                $qs = $buildKeepQs(['error' => 'user_not_found']);
+                header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs));
+                exit;
+            }
             $editName = trim((string)($_POST['full_name'] ?? ''));
             $editPhone = trim((string)($_POST['phone'] ?? ''));
             $editAddress = trim((string)($_POST['address'] ?? ''));
             $editCity = trim((string)($_POST['city'] ?? ''));
             $editState = trim((string)($_POST['state'] ?? ''));
             $editZip = trim((string)($_POST['zip'] ?? ''));
-            $editRole = trim((string)($_POST['assigned_role'] ?? ''));
+            $editRole = $normalizeAdopterRole((string)($_POST['assigned_role'] ?? ''));
             $editStatus = trim((string)($_POST['account_status'] ?? 'active'));
             $newPass = (string)($_POST['new_password'] ?? '');
             $confirmPass = (string)($_POST['confirm_password'] ?? '');
@@ -407,6 +486,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'admin_audit' => $audit,
             ]);
 
+            if ($safeStatus === 'suspended' && function_exists('db_pause_user_active_applications')) {
+                $pausedAppsCount = db_pause_user_active_applications($targetEmail, 'Account suspended via admin edit by ' . $adminName);
+            } elseif ($safeStatus === 'active' && function_exists('db_resume_user_paused_applications')) {
+                $resumedAppsCount = db_resume_user_paused_applications($targetEmail, $adminName);
+            }
+
             if ($newPass !== '' && function_exists('db_update_user_password')) {
                 db_update_user_password($targetEmail, $newPass);
                 $notice = 'edited_pw';
@@ -419,19 +504,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $audit['verification_status'] = $verifChoice;
             }
             $audit['audit_note'] = trim((string)($_POST['audit_note'] ?? ($audit['audit_note'] ?? '')));
-            $roleChoice = trim((string)($_POST['assigned_role'] ?? ''));
+            $roleChoice = $normalizeAdopterRole((string)($_POST['assigned_role'] ?? ''));
             if ($roleChoice !== '') {
                 $audit['assigned_role'] = $roleChoice;
             }
+            // Preserve existing account_status unless explicitly flagging fraud (never silently un-suspend suspended users)
+            $existingAcctStatus = strtolower(trim((string)($prof['account_status'] ?? 'active')));
             if (($audit['verification_status'] ?? '') === 'fraud') {
                 $audit['risk_level'] = 'blacklisted';
                 db_save_user_profile_section($targetEmail, 'account_status', 'suspended');
+                if (function_exists('db_pause_user_active_applications')) {
+                    $pausedAppsCount = db_pause_user_active_applications($targetEmail, 'Account flagged for fraud by ' . $adminName);
+                }
+            } elseif ($existingAcctStatus === 'suspended') {
+                $audit['risk_level'] = 'blacklisted';
             } elseif (($audit['verification_status'] ?? '') === 'resubmit') {
                 $audit['risk_level'] = 'audit';
-                db_save_user_profile_section($targetEmail, 'account_status', 'active');
             } else {
                 $audit['risk_level'] = 'clear';
-                db_save_user_profile_section($targetEmail, 'account_status', 'active');
             }
             $audit['updated_by'] = $adminName;
             $audit['updated_at'] = $nowPht;
@@ -439,7 +529,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $notice = 'saved';
         }
 
-        $qs = $buildKeepQs(['email' => $targetEmail, 'notice' => $notice]);
+        $qsExtra = ['email' => $targetEmail, 'notice' => $notice];
+        if ($pausedAppsCount > 0) $qsExtra['paused'] = $pausedAppsCount;
+        if ($resumedAppsCount > 0) $qsExtra['resumed'] = $resumedAppsCount;
+        $qs = $buildKeepQs($qsExtra);
         header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#inspector-panel');
         exit;
     }
@@ -506,6 +599,7 @@ $filteredUsers = array_values(array_filter($allUsers, static function (array $u)
         $rLower = strtolower($u['role']);
         if ($roleFilter === 'adopter-first' && !str_contains($rLower, 'first')) return false;
         if ($roleFilter === 'adopter-exp' && !str_contains($rLower, 'experienced')) return false;
+        if ($roleFilter === 'volunteer' && !str_contains($rLower, 'volunteer') && !str_contains($rLower, 'foster')) return false;
         if ($roleFilter === 'inspector' && !str_contains($rLower, 'inspector')) return false;
         if ($roleFilter === 'shelter-admin' && !str_contains($rLower, 'shelter')) return false;
     }
@@ -556,25 +650,35 @@ if (isset($_GET['notice'])) {
             'reactivate' => 'reactivated',
             default => 'updated',
         };
-        $noticeMsg = 'Bulk action completed: ' . (int)($_GET['count'] ?? 0) . ' selected account(s) ' . $opLabel . '.';
+        $pCnt = (int)($_GET['paused'] ?? 0);
+        $rCnt = (int)($_GET['resumed'] ?? 0);
+        $suffix = $pCnt > 0 ? (' (' . $pCnt . ' active application' . ($pCnt === 1 ? '' : 's') . ' auto-paused)') : ($rCnt > 0 ? (' (' . $rCnt . ' paused application' . ($rCnt === 1 ? '' : 's') . ' resumed)') : '');
+        $noticeMsg = 'Bulk action completed: ' . (int)($_GET['count'] ?? 0) . ' selected account(s) ' . $opLabel . $suffix . '.';
     } elseif ($n === 'registered') {
         $noticeMsg = 'New adopter user account registered and saved to the directory.';
     } elseif ($n === 'edited') {
-        $noticeMsg = 'Adopter account details updated successfully.';
+        $pCnt = (int)($_GET['paused'] ?? 0);
+        $rCnt = (int)($_GET['resumed'] ?? 0);
+        $noticeMsg = 'Adopter account details updated successfully' . ($pCnt > 0 ? ('; ' . $pCnt . ' active application(s) auto-paused.') : ($rCnt > 0 ? ('; ' . $rCnt . ' paused application(s) resumed.') : '.'));
     } elseif ($n === 'edited_pw') {
         $noticeMsg = 'Adopter account details and new password updated successfully.';
     } elseif ($n === 'reactivated') {
-        $noticeMsg = 'User account reactivated and restored to active status.';
+        $rCnt = (int)($_GET['resumed'] ?? 0);
+        $noticeMsg = 'User account reactivated and restored to active status' . ($rCnt > 0 ? (' (' . $rCnt . ' paused application' . ($rCnt === 1 ? '' : 's') . ' resumed).') : '.');
     } elseif ($n === 'suspended') {
-        $noticeMsg = 'User account suspended; active sign-ins and applications are now blocked.';
+        $pCnt = (int)($_GET['paused'] ?? 0);
+        $noticeMsg = 'User account suspended; active sign-ins are blocked' . ($pCnt > 0 ? (' and ' . $pCnt . ' active application' . ($pCnt === 1 ? ' was' : 's were') . ' automatically paused.') : '.');
     } elseif ($n === 'deleted') {
         $noticeMsg = 'User account and non-finalized application drafts permanently deleted.';
     } elseif ($n === 'verified') {
-        $noticeMsg = 'Adopter PhilSys / Government ID marked as Verified.';
+        $rCnt = (int)($_GET['resumed'] ?? 0);
+        $noticeMsg = 'Adopter PhilSys / Government ID marked as Verified' . ($rCnt > 0 ? (' (' . $rCnt . ' paused application(s) resumed).') : '.');
     } elseif ($n === 'flagged') {
-        $noticeMsg = 'Account flagged and blacklisted in the directory.';
+        $pCnt = (int)($_GET['paused'] ?? 0);
+        $noticeMsg = 'Account flagged and blacklisted in the directory' . ($pCnt > 0 ? (' (' . $pCnt . ' active application' . ($pCnt === 1 ? '' : 's') . ' auto-paused).') : '.');
     } elseif ($n === 'saved') {
-        $noticeMsg = 'Audit log note, verification decision, and role updated in database.';
+        $pCnt = (int)($_GET['paused'] ?? 0);
+        $noticeMsg = 'Audit log note, verification decision, and role updated in database' . ($pCnt > 0 ? (' (' . $pCnt . ' active application(s) auto-paused).') : '.');
     }
 }
 
@@ -596,15 +700,26 @@ if (isset($_GET['error'])) {
         $errorMsg = 'Please select at least one user row checkbox before running a bulk action.';
     } elseif ($errCode === 'delete_blocked') {
         $errorMsg = $errDetail !== '' ? $errDetail : 'Cannot delete this user because they have a finalized or approved adoption.';
+    } elseif ($errCode === 'user_not_found') {
+        $errorMsg = 'Update failed: Target adopter account does not exist in the users registry.';
     }
 }
+$dismissParams = array_filter([
+    'q' => $searchQ,
+    'role' => $roleFilter,
+    'verification' => $verifFilter,
+    'housing' => $housingFilter !== 'all' ? $housingFilter : '',
+    'page' => $currentPage > 1 ? $currentPage : '',
+    'email' => $inspectedUser ? $inspectedUser['email'] : '',
+], static fn($v) => $v !== '' && $v !== null);
+$dismissUrl = 'Adopters_and_User_Management_V1.php' . (!empty($dismissParams) ? ('?' . http_build_query($dismissParams)) : '');
 ?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="utf-8">
-<meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet">
 <title>Adoptly Admin Portal - Adopters &amp; Users</title>
 <!-- Load Tailwind CSS v3 with forms and container queries plugins -->
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script src="../assets/vendor/tailwindcss.js"></script>
 <script data-purpose="tailwind-config">
     tailwind.config = {
       theme: {
@@ -693,7 +808,7 @@ if (isset($_GET['error'])) {
 </button>
 <div class="h-6 w-px bg-slate-200 mx-1"></div>
 <!-- Profile Badge -->
-<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-3 pl-2 cursor-pointer" title="Staff Access Settings">
+<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="flex items-center gap-3 pl-2 cursor-pointer" title="Staff Access Settings">
 <div class="w-8 h-8 rounded-full bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-600 font-bold text-xs">
   <?= htmlspecialchars(get_logged_in_admin_profile()['initials']) ?>
 </div>
@@ -728,8 +843,13 @@ if (isset($_GET['error'])) {
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Export Adopters CSV
   </button>
-<form method="POST" action="Adopters_and_User_Management_V1.php" onsubmit="return confirm('Mark all pending non-flagged users with valid profiles as Verified?');" class="inline">
+<form method="POST" action="Adopters_and_User_Management_V1.php" onsubmit="return confirm('Mark all active pending users who have uploaded a government ID as Verified?');" class="inline">
 <input type="hidden" name="action" value="batch_verify">
+<input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+<input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+<input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+<input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+<input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
 <button type="submit" class="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm">
 <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
     Run Batch ID Verification
@@ -748,13 +868,13 @@ if (isset($_GET['error'])) {
 <?php if ($noticeMsg !== ''): ?>
 <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
   <span><?= htmlspecialchars($noticeMsg) ?></span>
-  <a href="Adopters_and_User_Management_V1.php<?= $inspectedUser ? ('?email=' . urlencode($inspectedUser['email'])) : '' ?>" class="text-emerald-700 underline">Dismiss</a>
+  <a href="<?= htmlspecialchars($dismissUrl) ?>" class="text-emerald-700 underline">Dismiss</a>
 </div>
 <?php endif; ?>
 <?php if ($errorMsg !== ''): ?>
 <div class="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
   <span><?= htmlspecialchars($errorMsg) ?></span>
-  <a href="Adopters_and_User_Management_V1.php<?= $inspectedUser ? ('?email=' . urlencode($inspectedUser['email'])) : '' ?>" class="text-rose-700 underline">Dismiss</a>
+  <a href="<?= htmlspecialchars($dismissUrl) ?>" class="text-rose-700 underline">Dismiss</a>
 </div>
 <?php endif; ?>
 <!-- BEGIN: TopKPIs (1. Summary Overview Bar) -->
@@ -835,6 +955,7 @@ if (isset($_GET['error'])) {
 <option value="">Role: All Roles</option>
 <option value="adopter-first" <?= $roleFilter === 'adopter-first' ? 'selected' : '' ?>>Adopter - First Time</option>
 <option value="adopter-exp" <?= $roleFilter === 'adopter-exp' ? 'selected' : '' ?>>Adopter - Experienced</option>
+<option value="volunteer" <?= $roleFilter === 'volunteer' ? 'selected' : '' ?>>Volunteer / Foster</option>
 <option value="inspector" <?= $roleFilter === 'inspector' ? 'selected' : '' ?>>Home Inspector</option>
 <option value="shelter-admin" <?= $roleFilter === 'shelter-admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>
 </select>
@@ -927,10 +1048,10 @@ No adopters matched your current filters. <a href="Adopters_and_User_Management_
     $activeAppsCount = 0;
     $adoptedAppsCount = 0;
     foreach ($row['apps'] as $ra) {
-        $st = strtolower((string)($ra['status'] ?? ''));
-        if (in_array($st, ['approved', 'finalized', 'adopted'], true)) {
+        $st = strtolower(trim((string)($ra['status'] ?? '')));
+        if (in_array($st, ['finalized', 'adopted', 'completed'], true)) {
             $adoptedAppsCount++;
-        } elseif ($st !== 'rejected') {
+        } elseif (!in_array($st, ['withdrawn', 'rejected'], true)) {
             $activeAppsCount++;
         }
     }
@@ -1110,8 +1231,10 @@ Select an adopter from the directory table or register a new user to view their 
     $insAdopt = $inspectedUser['adopt_info'];
     $insDocs = $inspectedUser['docs'];
     $insAudit = $inspectedUser['audit'];
-    $govDoc = is_array($insDocs['government_id'] ?? null) ? $insDocs['government_id'] : null;
-    $govDocPath = !empty($govDoc['relative_path']) ? ('../' . ltrim((string)$govDoc['relative_path'], '/')) : '';
+    $insGovInfo = $inspectedUser['gov_id_info'] ?? $extractGovIdInfo($insDocs);
+    $govDoc = $insGovInfo['doc'] ?? null;
+    $govDocPath = (string)($insGovInfo['web_path'] ?? '');
+    $govDocDisplayName = trim((string)($insGovInfo['name'] ?? '')) ?: 'PhilSys National ID / Gov ID';
     $joinedDisplay = !empty($inspectedUser['created_at']) ? date('M d, Y', strtotime((string)$inspectedUser['created_at'])) : 'Registered Member';
     $resPetsDesc = [];
     if ((int)($insHH['dogs'] ?? 0) > 0) $resPetsDesc[] = (int)$insHH['dogs'] . ' Dog(s)';
@@ -1135,7 +1258,10 @@ Select an adopter from the directory table or register a new user to view their 
         default => ($inspectedUser['role'] === 'Adopter - Experienced' ? 'Experienced Caregiver' : 'First-Time Adopter'),
     };
     $finResp = trim((string)($insAdopt['financial_responsibility'] ?? ''));
-    $budgetText = $finResp !== '' ? ($finResp . ' • ₱30,000+ Emergency Care Reserve') : '₱30,000 Emergency Vet Budget Declared';
+    $declaredIncome = trim((string)($insAdopt['monthly_income'] ?? ($insAdopt['income_range'] ?? ($insHH['monthly_income'] ?? ($inspectedUser['latest_app']['income_range'] ?? '')))));
+    $declaredBudget = trim((string)($insAdopt['emergency_budget'] ?? ($insHH['vet_budget'] ?? '')));
+    $budgetParts = array_values(array_filter([$finResp, $declaredIncome !== '' ? ('Income: ' . $declaredIncome) : '', $declaredBudget], static fn($v) => $v !== ''));
+    $budgetText = !empty($budgetParts) ? implode(' • ', $budgetParts) : 'Not Declared';
     $auditNoteVal = trim((string)($insAudit['audit_note'] ?? ''));
 ?>
 <!-- Profile Audit Inspector Box -->
@@ -1236,7 +1362,7 @@ Select an adopter from the directory table or register a new user to view their 
 </div>
 <?php endif; ?>
 <div class="min-w-0">
-<span class="text-xs font-bold text-slate-800 block truncate"><?= htmlspecialchars($govDoc ? ($govDoc['original_name'] ?? 'PhilSys National ID / Gov ID') : 'PhilSys National ID / Gov ID') ?></span>
+<span class="text-xs font-bold text-slate-800 block truncate"><?= htmlspecialchars($govDocDisplayName) ?></span>
 <span class="text-[10px] text-slate-400"><?= $govDocPath !== '' ? 'Uploaded Document • Verified via Adoptly PH Review' : 'No ID file uploaded by user yet' ?></span>
 </div>
 </div>
@@ -1351,8 +1477,9 @@ No adoption applications submitted by this user yet.
 <div class="flex items-center justify-between pt-1">
 <span class="text-xs text-slate-600 font-medium">Assigned Platform Role:</span>
 <select name="assigned_role" class="text-xs border-slate-200 rounded-lg py-1 px-2 font-semibold text-slate-700 focus:ring-primary-500">
-<option value="Adopter - Experienced" <?= $inspectedUser['role'] === 'Adopter - Experienced' ? 'selected' : '' ?>>Adopter - Experienced</option>
 <option value="Adopter - First Time" <?= $inspectedUser['role'] === 'Adopter - First Time' ? 'selected' : '' ?>>Adopter - First Time</option>
+<option value="Adopter - Experienced" <?= $inspectedUser['role'] === 'Adopter - Experienced' ? 'selected' : '' ?>>Adopter - Experienced</option>
+<option value="Volunteer / Foster" <?= $inspectedUser['role'] === 'Volunteer / Foster' ? 'selected' : '' ?>>Volunteer / Foster</option>
 <option value="Home Inspector" <?= $inspectedUser['role'] === 'Home Inspector' ? 'selected' : '' ?>>Home Inspector</option>
 <option value="Shelter Partner Admin" <?= $inspectedUser['role'] === 'Shelter Partner Admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>
 </select>
@@ -1363,15 +1490,15 @@ No adoption applications submitted by this user yet.
 <div class="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
   <div class="flex items-center gap-2">
     <?php if (in_array($inspectedUser['account_status'], ['Suspended', 'Banned'], true)): ?>
-    <button type="submit" onclick="document.getElementById('audit-form-action').value='reactivate_account'; return confirm('Reactivate this adopter account and allow sign-in again?');" class="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors">
+    <button type="submit" onclick="if(!confirm('Reactivate this adopter account and allow sign-in again?')){return false;} document.getElementById('audit-form-action').value='reactivate_account'; return true;" class="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors">
       Reactivate Account
     </button>
     <?php else: ?>
-    <button type="submit" onclick="document.getElementById('audit-form-action').value='flag_account'; return confirm('Flag and blacklist/suspend this account?');" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-300 rounded-lg transition-colors">
+    <button type="submit" onclick="if(!confirm('Flag and blacklist/suspend this account?')){return false;} document.getElementById('audit-form-action').value='flag_account'; return true;" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-300 rounded-lg transition-colors">
       Flag Account / Blacklist
     </button>
     <?php endif; ?>
-    <button type="submit" onclick="document.getElementById('audit-form-action').value='delete_user'; return confirm('Permanently delete this user and any non-finalized application drafts? Users with approved/finalized contracts cannot be deleted.');" class="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors" title="Delete User">
+    <button type="submit" onclick="if(!confirm('Permanently delete this user and any non-finalized application drafts? Users with approved/finalized contracts cannot be deleted.')){return false;} document.getElementById('audit-form-action').value='delete_user'; return true;" class="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 rounded-lg transition-colors" title="Delete User">
       Delete
     </button>
   </div>
@@ -1626,10 +1753,11 @@ document.addEventListener('DOMContentLoaded', function() {
         <div>
           <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Assigned Role</label>
           <select name="assigned_role" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
-            <option value="New Adopter">New Adopter</option>
-            <option value="Experienced Adopter">Experienced Adopter</option>
+            <option value="Adopter - First Time">Adopter - First Time</option>
+            <option value="Adopter - Experienced">Adopter - Experienced</option>
             <option value="Volunteer / Foster">Volunteer / Foster</option>
             <option value="Home Inspector">Home Inspector</option>
+            <option value="Shelter Partner Admin">Shelter Partner Admin</option>
           </select>
         </div>
         <div>
@@ -1718,8 +1846,8 @@ document.addEventListener('DOMContentLoaded', function() {
         <div>
           <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Assigned Role</label>
           <select name="assigned_role" class="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs bg-white">
-            <option value="New Adopter" <?= $inspectedUser['role'] === 'New Adopter' ? 'selected' : '' ?>>New Adopter</option>
-            <option value="Experienced Adopter" <?= $inspectedUser['role'] === 'Experienced Adopter' ? 'selected' : '' ?>>Experienced Adopter</option>
+            <option value="Adopter - First Time" <?= $inspectedUser['role'] === 'Adopter - First Time' ? 'selected' : '' ?>>Adopter - First Time</option>
+            <option value="Adopter - Experienced" <?= $inspectedUser['role'] === 'Adopter - Experienced' ? 'selected' : '' ?>>Adopter - Experienced</option>
             <option value="Volunteer / Foster" <?= $inspectedUser['role'] === 'Volunteer / Foster' ? 'selected' : '' ?>>Volunteer / Foster</option>
             <option value="Home Inspector" <?= $inspectedUser['role'] === 'Home Inspector' ? 'selected' : '' ?>>Home Inspector</option>
             <option value="Shelter Partner Admin" <?= $inspectedUser['role'] === 'Shelter Partner Admin' ? 'selected' : '' ?>>Shelter Partner Admin</option>

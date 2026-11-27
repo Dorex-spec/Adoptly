@@ -5,7 +5,25 @@ if (function_exists('admin_require_login')) {
 }
 $alertBadgeNum = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
 $alertBadge = $alertBadgeNum > 0 ? (string)$alertBadgeNum : null;
+$sidebarDbOnline = false;
+$sidebarDbLatencyMs = 0;
+try {
+    $sbPingStart = microtime(true);
+    if (function_exists('db_get_connection')) {
+        $sbPdo = db_get_connection();
+        $sbPdo->query('SELECT 1');
+        $sidebarDbOnline = true;
+        $sidebarDbLatencyMs = max(1, (int)round((microtime(true) - $sbPingStart) * 1000));
+    }
+} catch (Throwable $_) {
+    $sidebarDbOnline = false;
+}
 $currentAdminPage = basename($_SERVER['PHP_SELF'] ?? '');
+$childPageParentMap = [
+    'ADD_PET_LISTING.php' => 'PET_LISTING_V1.php',
+    'Provision_New_Staff_Account_V1.php' => 'STAFF_ACCESS_AND_ROLE_PERMISSION.php',
+];
+$effectiveAdminPage = $childPageParentMap[$currentAdminPage] ?? $currentAdminPage;
 $currentAdminTab = (string)($_GET['tab'] ?? '');
 $adminNavigation = [
     'Main' => [
@@ -14,8 +32,8 @@ $adminNavigation = [
     ],
     'Adoption Management' => [
         ['ADOPTION_REVIEW_V1.php', 'Applications Review', 'rate_review', null],
-        ['Meet_and_Greet_V1_.php', 'Meet & Greets', 'handshake', null],
-        ['Adoption_Contracts_.php', 'Adoption Contracts', 'description', null],
+        ['Meet_and_Greet_V1.php', 'Meet & Greets', 'handshake', null],
+        ['Adoption_Contracts.php', 'Adoption Contracts', 'description', null],
         ['READY_FOR_ADOPTION_V1.php', 'Ready for Adoption', 'check_circle', null],
     ],
     'Pet Management' => [
@@ -24,16 +42,16 @@ $adminNavigation = [
     ],
     'User & Partner Management' => [
         ['Adopters_and_User_Management_V1.php', 'Manage Users', 'groups', null],
-        ['STAFF_ACCESS_AND_ROLE_PERMISION_.php', 'Staff Access', 'badge', null],
+        ['STAFF_ACCESS_AND_ROLE_PERMISSION.php', 'Staff Access', 'badge', null],
     ],
     'Analytics & Reports' => [
-        ['ADOPTION_METRICS_V1_.php', 'Adoption Metrics', 'analytics', null],
-        ['ADOPTION_METRICS_V1_.php?tab=export', 'Export Reports', 'file_download', null],
+        ['ADOPTION_METRICS_V1.php', 'Adoption Metrics', 'analytics', null],
+        ['ADOPTION_METRICS_V1.php?tab=export', 'Export Reports', 'file_download', null],
     ],
 ];
 ?>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
+  @import url('../assets/vendor/fonts/material-symbols.css');
   .material-symbols-outlined {
     font-family: 'Material Symbols Outlined';
     font-weight: normal;
@@ -73,12 +91,12 @@ $adminNavigation = [
           <div class="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400"><?= htmlspecialchars($section, ENT_QUOTES, 'UTF-8') ?></div>
           <div class="space-y-0.5">
             <?php foreach ($visibleItems as [$href, $label, $icon, $badge]):
-              if ($href === 'ADOPTION_METRICS_V1_.php?tab=export') {
-                $active = ($currentAdminPage === 'ADOPTION_METRICS_V1_.php' && $currentAdminTab === 'export');
-              } elseif ($href === 'ADOPTION_METRICS_V1_.php') {
-                $active = ($currentAdminPage === 'ADOPTION_METRICS_V1_.php' && $currentAdminTab !== 'export');
+              if ($href === 'ADOPTION_METRICS_V1.php?tab=export') {
+                $active = ($effectiveAdminPage === 'ADOPTION_METRICS_V1.php' && $currentAdminTab === 'export');
+              } elseif ($href === 'ADOPTION_METRICS_V1.php') {
+                $active = ($effectiveAdminPage === 'ADOPTION_METRICS_V1.php' && $currentAdminTab !== 'export');
               } else {
-                $active = ($currentAdminPage === $href);
+                $active = ($effectiveAdminPage === $href);
               }
             ?>
               <a
@@ -100,12 +118,12 @@ $adminNavigation = [
   </div>
 
   <div class="space-y-2 border-t border-slate-200 bg-slate-50/70 p-3">
-    <div class="flex items-center justify-between rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-[11px]">
+    <div class="flex items-center justify-between rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-[11px]" title="<?= $sidebarDbOnline ? ('Connected to local XAMPP MySQL (adoptly_db) — ping ' . $sidebarDbLatencyMs . 'ms') : 'Local MySQL connection unavailable' ?>">
       <div class="flex items-center gap-2">
-        <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
-        <span class="font-medium text-slate-700">All Systems Operational</span>
+        <span class="h-2 w-2 rounded-full <?= $sidebarDbOnline ? 'animate-pulse bg-emerald-500' : 'bg-amber-500' ?>"></span>
+        <span class="font-medium text-slate-700"><?= $sidebarDbOnline ? 'Local DB Online' : 'DB Offline' ?></span>
       </div>
-      <span class="font-mono font-semibold text-slate-400">99.98%</span>
+      <span class="font-mono font-semibold <?= $sidebarDbOnline ? 'text-emerald-600' : 'text-amber-600' ?>"><?= $sidebarDbOnline ? ($sidebarDbLatencyMs . 'ms') : 'ERR' ?></span>
     </div>
     <a class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-white hover:text-[#E05A4F]" href="LOG_IN_ADMIN.php?logout=1">
       <span class="material-symbols-outlined text-[18px] text-[#E05A4F]">logout</span>
@@ -113,4 +131,58 @@ $adminNavigation = [
     </a>
   </div>
 </aside>
+<script>
+(function () {
+  if (window.__adoptlyAdminCmdKBound) return;
+  window.__adoptlyAdminCmdKBound = true;
+
+  function findAdminSearchInput() {
+    const selectors = [
+      'header input[type="search"]',
+      'header input[name="search"]',
+      'header input[name="q"]',
+      'header input[type="text"]',
+      '#petTableSearchInput',
+      '#appointment_search_input',
+      'input[name="search"]',
+      'input[name="q"]'
+    ];
+    for (let i = 0; i < selectors.length; i++) {
+      const el = document.querySelector(selectors[i]);
+      if (el && el.offsetParent !== null && !el.disabled) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented) return;
+    if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
+      const input = findAdminSearchInput();
+      if (input) {
+        e.preventDefault();
+        input.focus();
+        if (typeof input.select === 'function') {
+          input.select();
+        }
+      }
+    }
+  });
+
+  // Make clicking any ⌘K badge focus its paired search input
+  document.addEventListener('click', function (e) {
+    const el = e.target;
+    if (!el || el.children.length > 0) return;
+    if ((el.textContent || '').trim() === '⌘K') {
+      const parentForm = el.closest('form') || el.parentElement;
+      const input = (parentForm && parentForm.querySelector('input[type="text"], input[type="search"]')) || findAdminSearchInput();
+      if (input) {
+        input.focus();
+        if (typeof input.select === 'function') input.select();
+      }
+    }
+  });
+})();
+</script>
 <script src="../Js/lazy-load.js" async></script>

@@ -18,14 +18,13 @@ $targetPetName = $isNewPet ? '' : ($editPetParam !== '' ? $editPetParam : 'Bella
 
 $savedParam = strtolower(trim((string)($_GET['saved'] ?? '')));
 if ($savedParam !== '' && !$isNewPet) {
-    $displayPet = htmlspecialchars($targetPetName, ENT_QUOTES, 'UTF-8');
     if ($savedParam === 'draft') {
-        $successMsg = 'Draft saved for "' . $displayPet . '" (internal draft only — hidden from public pages until published).';
+        $successMsg = 'Draft saved for "' . $targetPetName . '" (internal draft only — hidden from public pages until published).';
     } else {
-        $successMsg = 'Pet listing for "' . $displayPet . '" is now LIVE (' . htmlspecialchars(ucfirst($savedParam), ENT_QUOTES, 'UTF-8') . ') and synchronized with the public directory!';
+        $successMsg = 'Pet listing for "' . $targetPetName . '" is now LIVE (' . ucfirst($savedParam) . ') and synchronized with the public directory!';
     }
 } elseif (!empty($_GET['intake_saved']) && !$isNewPet) {
-    $successMsg = 'Intake dossier for "' . htmlspecialchars($targetPetName, ENT_QUOTES, 'UTF-8') . '" finalized and synced with public listings!';
+    $successMsg = 'Intake dossier for "' . $targetPetName . '" finalized and synced with public listings!';
 }
 
 // Helper function to resolve default dossier data by pet name & species
@@ -108,15 +107,47 @@ if (!function_exists('get_default_pet_dossier')) {
 
 // Handle POST dossier publication / saving
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Check if quick AJAX trait update requested
-        // Check if quick AJAX trust badges update requested
-        // Check if media upload requested
+    $resolveOrSeedAjaxPet = static function (string $petName, string $originalName = ''): ?array {
+        $cleanName = trim($petName);
+        if ($cleanName === '' || strtolower($cleanName) === 'new') {
+            return null;
+        }
+        $existing = null;
+        $origClean = trim($originalName);
+        if ($origClean !== '' && strtolower($origClean) !== 'new') {
+            $existing = db_get_pet_listing($origClean);
+        }
+        if (!$existing) {
+            $existing = db_get_pet_listing($cleanName);
+        }
+        if (!$existing) {
+            // Auto-seed catalog pet into pet_listings so AJAX edits persist to MySQL immediately
+            $seeded = get_default_pet_dossier($cleanName);
+            $postedType = trim((string)($_POST['type'] ?? ''));
+            $postedBreed = trim((string)($_POST['breed'] ?? ''));
+            if ($postedType !== '') {
+                $seeded['type'] = $postedType;
+            }
+            if ($postedBreed !== '') {
+                $seeded['breed'] = $postedBreed;
+            }
+            if (db_save_pet_listing($seeded)) {
+                $existing = db_get_pet_listing($cleanName) ?: $seeded;
+            } else {
+                $existing = $seeded;
+            }
+        }
+        return $existing;
+    };
+
+    // Check if media upload requested
     if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'upload_media') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
         $isTemporaryName = ($petName === '' || strtolower($petName) === 'new');
         $target = trim((string)($_POST['target'] ?? 'slot'));
-        $slotIndex = (int)($_POST['slot_index'] ?? 0);
+        $slotIndex = max(0, min(3, (int)($_POST['slot_index'] ?? 0)));
 
         if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
             echo json_encode(['success' => false, 'error' => 'File upload error code: ' . ($_FILES['file']['error'] ?? 'missing')]);
@@ -145,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        $existing = $isTemporaryName ? null : db_get_pet_listing($petName);
+        $existing = $isTemporaryName ? null : $resolveOrSeedAjaxPet($petName, $originalName);
 
         if ($target === 'hero') {
             $saved = true;
@@ -157,19 +188,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         } else {
             if ($existing) {
-                $currentGallery = db_get_pet_gallery_photos($petName, $existing);
-                if ($slotIndex >= count($currentGallery)) {
-                    $currentGallery[] = $relPath;
-                } else {
-                    $currentGallery[$slotIndex] = $relPath;
-                }
+                $currentGallery = db_get_pet_gallery_photos((string)($existing['name'] ?? $petName), $existing);
+                $placedIdx = ($slotIndex < count($currentGallery)) ? $slotIndex : min(3, count($currentGallery));
+                $currentGallery[$placedIdx] = $relPath;
                 $currentGallery = array_slice(array_values($currentGallery), 0, 4);
                 $existing['gallery_photos'] = json_encode($currentGallery);
                 $saved = db_save_pet_listing($existing);
                 echo json_encode([
                     'success' => (bool)$saved,
                     'target' => 'slot',
-                    'slot_index' => $slotIndex,
+                    'slot_index' => $placedIdx,
                     'photo' => $relPath,
                     'gallery' => $currentGallery,
                     'pet' => $petName
@@ -192,15 +220,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_gallery') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
         $galleryJson = trim((string)($_POST['gallery_photos'] ?? '[]'));
         if ($petName === '' || strtolower($petName) === 'new') {
             echo json_encode(['success' => true, 'deferred' => true, 'gallery' => json_decode($galleryJson, true)]);
             exit;
         }
 
-        $existing = db_get_pet_listing($petName);
+        $existing = $resolveOrSeedAjaxPet($petName, $originalName);
         if (!$existing) {
-            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'gallery' => json_decode($galleryJson, true)]);
+            echo json_encode(['success' => false, 'error' => 'Could not resolve pet record']);
             exit;
         }
         $existing['gallery_photos'] = $galleryJson;
@@ -212,16 +241,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_badges') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
         $badgesJson = trim((string)($_POST['trust_badges'] ?? ''));
         if ($petName === '' || strtolower($petName) === 'new') {
             echo json_encode(['success' => true, 'deferred' => true]);
             exit;
         }
 
-        $existing = db_get_pet_listing($petName);
+        $existing = $resolveOrSeedAjaxPet($petName, $originalName);
         if (!$existing) {
-            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'trust_badges' => $badgesJson]);
+            echo json_encode(['success' => false, 'error' => 'Could not resolve pet record']);
             exit;
+        }
+        $prevBadges = !empty($existing['trust_badges']) ? json_decode((string)$existing['trust_badges'], true) : [];
+        $newBadges = json_decode($badgesJson, true);
+        if (is_array($prevBadges) && is_array($newBadges) && !isset($newBadges['suitability_notes']) && isset($prevBadges['suitability_notes'])) {
+            $newBadges['suitability_notes'] = $prevBadges['suitability_notes'];
+            $badgesJson = json_encode($newBadges, JSON_UNESCAPED_UNICODE);
         }
         $existing['trust_badges'] = $badgesJson;
         $saved = db_save_pet_listing($existing);
@@ -232,15 +268,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['ajax_action']) && $_POST['ajax_action'] === 'save_traits') {
         header('Content-Type: application/json; charset=UTF-8');
         $petName = trim((string)($_POST['pet_name'] ?? ''));
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
         $traits = trim((string)($_POST['traits'] ?? ''));
         if ($petName === '' || strtolower($petName) === 'new') {
             echo json_encode(['success' => true, 'deferred' => true, 'traits' => $traits]);
             exit;
         }
 
-        $existing = db_get_pet_listing($petName);
+        $existing = $resolveOrSeedAjaxPet($petName, $originalName);
         if (!$existing) {
-            echo json_encode(['success' => true, 'deferred' => true, 'pet' => $petName, 'traits' => $traits]);
+            echo json_encode(['success' => false, 'error' => 'Could not resolve pet record']);
             exit;
         }
         $existing['traits'] = $traits;
@@ -263,8 +300,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         $feeRaw = trim((string)($_POST['fee'] ?? '1500.00'));
         $feeFormatted = db_format_peso($feeRaw !== '' ? $feeRaw : 1500);
+        $originalName = trim((string)($_POST['original_name'] ?? ''));
+        $petId = (int)($_POST['pet_id'] ?? 0);
+        $medicalNotes = trim((string)($_POST['medical_notes'] ?? ''));
+        $suitabilityNotes = trim((string)($_POST['suitability_notes'] ?? ''));
+        $trustBadgesPayload = [
+            'vaccinated' => isset($_POST['badge_vaccinated']) ? 1 : 0,
+            'fiv_felv' => isset($_POST['badge_fiv_felv']) ? 1 : 0,
+            'verified_shelter' => isset($_POST['badge_verified_shelter']) ? 1 : 0,
+        ];
+        if ($suitabilityNotes !== '') {
+            $trustBadgesPayload['suitability_notes'] = $suitabilityNotes;
+        }
         
         $data = [
+            'id' => $petId,
+            'original_name' => $originalName,
             'name' => $petName,
             'type' => trim((string)($_POST['type'] ?? 'Cat')),
             'breed' => trim((string)($_POST['breed'] ?? 'Domestic Short Hair Mix')),
@@ -274,7 +325,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'fee' => $feeFormatted,
             'location' => db_normalize_ph_location(trim((string)($_POST['location'] ?? 'Quezon City, Metro Manila - Central Shelter Branch PH-8812'))),
             'coat' => trim((string)($_POST['coat'] ?? 'Short Coat')),
+            'color' => strtolower(trim((string)($_POST['color'] ?? 'mixed'))) ?: 'mixed',
             'size' => trim((string)($_POST['size'] ?? 'Medium (4 kg)')),
+            'good_with' => isset($_POST['good_with']) && is_array($_POST['good_with']) ? $_POST['good_with'] : [],
             'house_trained' => trim((string)($_POST['house_trained'] ?? 'Yes (Litterbox certified)')),
             'spayed' => trim((string)($_POST['spayed'] ?? 'Yes (Surgical record verified)')),
             'microchipped' => trim((string)($_POST['microchipped'] ?? 'Yes (RFID scan confirmed)')),
@@ -284,13 +337,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'tagline' => trim((string)($_POST['tagline'] ?? '')),
             'bio' => trim((string)($_POST['bio'] ?? '')),
             'traits' => trim((string)($_POST['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social')),
-            'trust_badges' => json_encode([
-                'vaccinated' => isset($_POST['badge_vaccinated']) ? 1 : 0,
-                'fiv_felv' => isset($_POST['badge_fiv_felv']) ? 1 : 0,
-                'verified_shelter' => isset($_POST['badge_verified_shelter']) ? 1 : 0,
-            ]),
+            'trust_badges' => json_encode($trustBadgesPayload, JSON_UNESCAPED_UNICODE),
             'gallery_photos' => trim((string)($_POST['gallery_photos'] ?? '[]')),
-            'photo' => trim((string)($_POST['photo'] ?? 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg')),
+            'photo' => trim((string)($_POST['photo'] ?? '')),
+            'medical_notes' => $medicalNotes,
             'status' => $status,
         ];
         
@@ -303,8 +353,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $isNewPet = false;
             $targetPetName = $petName;
             $successMsg = ($status === 'draft')
-                ? 'Draft saved for "' . htmlspecialchars($petName) . '" (internal draft only — hidden from public pages until published).'
-                : 'Pet listing for "' . htmlspecialchars($petName) . '" is now LIVE (' . htmlspecialchars(ucfirst($status)) . ') and synchronized with public directory!';
+                ? 'Draft saved for "' . $petName . '" (internal draft only — hidden from public pages until published).'
+                : 'Pet listing for "' . $petName . '" is now LIVE (' . ucfirst($status) . ') and synchronized with public directory!';
         } else {
             $errorMsg = 'Could not save pet listing to database.';
         }
@@ -358,11 +408,14 @@ if (isset($morePets) && is_array($morePets)) {
 uasort($allPetOptions, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 
 // Defaults for existing dossier or blank new pet
+$blankPetPlaceholder = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect width='400' height='300' fill='%23F4EFEA'/%3E%3Ccircle cx='200' cy='125' r='34' fill='%23E05A4F' opacity='0.18'/%3E%3Ctext x='200' y='133' font-family='sans-serif' font-size='26' text-anchor='middle' fill='%23E05A4F'%3E%F0%9F%90%BE%3C/text%3E%3Ctext x='200' y='188' font-family='sans-serif' font-size='14' font-weight='600' text-anchor='middle' fill='%23666666'%3EUpload Pet Hero Photo%3C/text%3E%3C/svg%3E";
 if ($isNewPet) {
+    $curPetId = 0;
+    $curOriginalName = '';
     $curName = '';
     $curType = 'Cat';
     $curBreed = '';
-    $curAge = 'Adult';
+    $curAge = 'Adult (3-8 yrs)';
     $curAgeDetails = '';
     $curGender = 'Female';
     $curFee = db_format_peso(1500);
@@ -370,7 +423,9 @@ if ($isNewPet) {
     $curStatus = 'available';
     $curLocation = 'Quezon City, Metro Manila - Central Shelter Branch PH-8812';
     $curCoat = 'Short Coat';
+    $curColor = 'mixed';
     $curSize = 'Medium (4 kg)';
+    $curGoodWith = ['cat', 'dog', 'children'];
     $curHouseTrained = 'Yes';
     $curSpayed = 'Yes';
     $curMicrochipped = 'Yes';
@@ -380,10 +435,13 @@ if ($isNewPet) {
     $curTagline = '';
     $curBio = '';
     $curTraits = 'Playful, Affectionate, Curious, Gentle';
-    $curPhoto = 'photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+    $curMedicalNotes = '';
+    $curPhoto = '';
     $curGallery = [];
 } else {
+    $curPetId = (int)($dossier['id'] ?? 0);
     $curName = $dossier['name'] ?? ($targetPetName ?: 'Bella');
+    $curOriginalName = $curName;
     $curType = $dossier['type'] ?? 'Cat';
     $curBreed = $dossier['breed'] ?? 'Domestic Short Hair Mix';
     $curAge = $dossier['age'] ?? 'Kitten (<1 yr)';
@@ -394,18 +452,49 @@ if ($isNewPet) {
     $curStatus = $dossier['status'] ?? 'available';
     $curLocation = db_normalize_ph_location($dossier['location'] ?? 'Quezon City, Metro Manila - Central Shelter Branch PH-8812');
     $curCoat = $dossier['coat'] ?? 'Short Coat';
+    $catalogSeedMatch = null;
+    if (isset($morePets) && is_array($morePets)) {
+        foreach ($morePets as $mpItem) {
+            if (strcasecmp((string)($mpItem['name'] ?? ''), (string)$curName) === 0) {
+                $catalogSeedMatch = $mpItem;
+                break;
+            }
+        }
+    }
+    $curColor = strtolower(trim((string)($dossier['color'] ?? ($catalogSeedMatch['color'] ?? 'mixed')))) ?: 'mixed';
     $curSize = $dossier['size'] ?? 'Medium (4 kg)';
+    $rawGoodWithVal = $dossier['good_with'] ?? ($dossier['goodWith'] ?? ($catalogSeedMatch['goodWith'] ?? ['cat', 'dog']));
+    if (is_array($rawGoodWithVal)) {
+        $curGoodWith = array_values(array_unique(array_filter(array_map(static fn($x) => strtolower(trim((string)$x)), $rawGoodWithVal))));
+    } else {
+        $curGoodWith = array_values(array_unique(array_filter(array_map(static fn($x) => strtolower(trim((string)$x)), preg_split('/[,|]/', (string)$rawGoodWithVal) ?: []))));
+    }
     $curHouseTrained = $dossier['house_trained'] ?? 'Yes (Litterbox certified)';
     $curSpayed = $dossier['spayed'] ?? 'Yes (Surgical record verified)';
     $curMicrochipped = $dossier['microchipped'] ?? 'Yes (RFID scan confirmed)';
     $curMicrochipId = $dossier['microchip_id'] ?? '#MC-985141002384192';
     $curVaccinated = $dossier['vaccinated'] ?? 'Up to date (Fully Core)';
     $curHealthStatus = $dossier['health_status'] ?? 'Excellent - Cleared for immediate rehoming';
-    $curTagline = $dossier['tagline'] ?? 'Friendly, curious, and always ready for a cuddle. Bella is a gentle soul searching for a sunbeam to nap in.';
-    $curBio = $dossier['bio'] ?? "Bella is a ray of sunshine in cat form. She arrived at our rescue a few months ago after her previous owner had to move abroad, and she hasn't stopped stealing hearts since. She is a true social butterfly who loves to be in the same room as her humans, supervising daily chores or snoozing quietly on a sunny rug nearby.";
+    $curTagline = $dossier['tagline'] ?? '';
+    $curBio = $dossier['bio'] ?? '';
     $curTraits = $dossier['traits'] ?? 'Playful, Affectionate, Curious, Gentle, Calm, Social';
+    $curMedicalNotes = (string)($dossier['medical_notes'] ?? '');
     $curPhoto = !empty($dossier['photo']) ? (string)$dossier['photo'] : db_resolve_pet_photo($curName, false);
     $curGallery = db_get_pet_gallery_photos($curName, $dossier);
+}
+
+// Compute mutually exclusive age option key so "Young Adult" never matches both Young and Adult
+$curAgeLow = strtolower($curAge);
+if (str_contains($curAgeLow, 'puppy')) {
+    $selectedAgeKey = 'Puppy (<1 yr)';
+} elseif (str_contains($curAgeLow, 'kitten') || str_contains($curAgeLow, '<1') || str_contains($curAgeLow, '< 1')) {
+    $selectedAgeKey = 'Kitten (<1 yr)';
+} elseif (str_contains($curAgeLow, 'young')) {
+    $selectedAgeKey = 'Young (1-3 yrs)';
+} elseif (str_contains($curAgeLow, 'senior') || str_contains($curAgeLow, 'old') || str_contains($curAgeLow, '7+') || str_contains($curAgeLow, '8+')) {
+    $selectedAgeKey = 'Senior (8+ yrs)';
+} else {
+    $selectedAgeKey = 'Adult (3-8 yrs)';
 }
 
 // Helper to format admin relative image paths
@@ -419,12 +508,14 @@ if (!function_exists('resolve_admin_img_src')) {
     }
 }
 
+$heroPreviewSrc = $curPhoto !== '' ? resolve_admin_img_src($curPhoto) : $blankPetPlaceholder;
+
 // Compute hero photo file info
-$heroFsPath = dirname(__DIR__) . '/' . ltrim(preg_replace('/^(?:\.\.\/)+/', '', $curPhoto), '/');
-$heroBasename = basename($curPhoto) ?: 'hero-portrait.jpg';
-$heroSizeFormatted = '2.4 MB';
-$heroDimFormatted = '1920 × 1280px';
-if (is_file($heroFsPath)) {
+$heroFsPath = $curPhoto !== '' ? (dirname(__DIR__) . '/' . ltrim(preg_replace('/^(?:\.\.\/)+/', '', $curPhoto), '/')) : '';
+$heroBasename = $curPhoto !== '' ? (basename($curPhoto) ?: 'hero-portrait.jpg') : 'No photo uploaded yet';
+$heroSizeFormatted = $curPhoto !== '' ? '2.4 MB' : '—';
+$heroDimFormatted = $curPhoto !== '' ? '1920 × 1280px' : 'Upload JPG/PNG';
+if ($heroFsPath !== '' && is_file($heroFsPath)) {
     $sz = filesize($heroFsPath);
     $heroSizeFormatted = ($sz >= 1048576) ? number_format($sz / 1048576, 1) . ' MB' : number_format($sz / 1024, 0) . ' KB';
     $dims = @getimagesize($heroFsPath);
@@ -444,6 +535,10 @@ if (!empty($rawTrustBadges)) {
 $badgeVaccinated = !empty($trustBadges['vaccinated']);
 $badgeFivFelv = !empty($trustBadges['fiv_felv']);
 $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
+$curSuitabilityNotes = $isNewPet ? '' : trim((string)($trustBadges['suitability_notes'] ?? ''));
+$addPetAlertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
+$addPetCanOpenStaff = admin_can_access_page('STAFF_ACCESS_AND_ROLE_PERMISSION.php');
+$addPetProfileHref = $addPetCanOpenStaff ? 'STAFF_ACCESS_AND_ROLE_PERMISSION.php' : 'v1_dashboard.php#my-access';
 ?>
 <!DOCTYPE html>
 
@@ -451,11 +546,9 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Adoptly Admin Portal - Add New Pet</title>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"/>
+<script src="../assets/vendor/tailwindcss.js"></script>
 <script id="tailwind-config">
     tailwind.config = {
       darkMode: "class",
@@ -568,6 +661,28 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
       opacity: 1 !important;
       visibility: visible !important;
     }
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      background-color: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(2px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+    #bioFormatToolbar button {
+      min-inline-size: 26px;
+      min-block-size: 26px;
+    }
+    #bioFormatToolbar button[aria-pressed="true"] {
+      background-color: #FFE1DD;
+      color: #E05A4F;
+      box-shadow: inset 0 0 0 1px #E05A4F;
+    }
+    #bioFormatToolbar button:focus-visible {
+      outline: 2px solid #E05A4F;
+      outline-offset: 2px;
+    }
     .material-symbols-outlined {
       font-family: 'Material Symbols Outlined' !important;
       font-weight: normal;
@@ -598,7 +713,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <div class="flex items-center gap-space-sm">
 <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span>
 <span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span>
-<span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span>
+<span class="font-label-sm text-label-sm text-on-surface font-bold">Add / Edit Pet Listing</span>
 </div>
 <div class="flex items-center gap-space-lg">
 <form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center">
@@ -609,14 +724,16 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <div class="flex items-center gap-space-xs">
 <button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Notifications" type="button">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
-<span class="absolute top-1 right-1 w-4 h-4 bg-error text-on-error font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span>
+<?php if ($addPetAlertBadgeCount > 0): ?>
+<span class="absolute top-1 right-1 w-4 h-4 bg-error text-on-error font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$addPetAlertBadgeCount ?></span>
+<?php endif; ?>
 </button>
 <button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-low text-secondary transition-colors" title="Help &amp; Support" type="button">
 <span class="material-symbols-outlined text-[20px]">help</span>
 </button>
 </div>
 <div class="h-6 w-px bg-outline-variant"></div>
-<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings">
+<div onclick="window.location.href='<?= htmlspecialchars($addPetProfileHref, ENT_QUOTES, 'UTF-8') ?>'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="<?= $addPetCanOpenStaff ? 'Staff Access Settings' : 'Active Staff Profile' ?>">
 <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
 <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
 </div>
@@ -673,7 +790,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <span class="material-symbols-outlined text-[18px]">save</span>
 <span>Save as Draft</span>
 </button>
-<a href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" title="Preview Live Public Profile">
+<a id="top_preview_profile_link" href="../Pet_details.php?pet=<?= rawurlencode($curName) ?>" target="_blank" class="h-[34px] px-3.5 rounded bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container-low font-label-md text-label-md flex items-center gap-1.5 transition-colors shadow-xs" title="Preview Live Public Profile">
 <span class="material-symbols-outlined text-[18px]">open_in_new</span>
 <span>Preview Public Profile</span>
 </a>
@@ -738,6 +855,8 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 </div>
 <!-- Main 12-Column Responsive Form & Workspace Layout -->
 <form id="petListingForm" method="POST" action="ADD_PET_LISTING.php?edit_pet=<?= rawurlencode($isNewPet ? 'new' : $curName) ?>">
+<input type="hidden" name="original_name" id="field_original_name" value="<?= htmlspecialchars($curOriginalName, ENT_QUOTES, 'UTF-8') ?>"/>
+<input type="hidden" name="pet_id" id="field_pet_id" value="<?= (int)$curPetId ?>"/>
 <div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter-desktop items-start">
 <!-- Left 8-Column Form Dossier Modules Stack -->
 <div class="xl:col-span-8 flex flex-col gap-space-lg">
@@ -831,11 +950,11 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <label class="font-label-md text-label-md text-on-surface font-medium">Age Stage &amp; Details <span class="text-primary">*</span></label>
 <div class="grid grid-cols-2 gap-1.5">
 <select name="age" id="field_age" class="h-[34px] px-2 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
-<option value="Kitten (<1 yr)" <?= (str_contains($curAge, 'Kitten') || str_contains($curAge, '<1')) ? 'selected' : '' ?>>Kitten (&lt;1 yr)</option>
-<option value="Puppy (<1 yr)" <?= str_contains($curAge, 'Puppy') ? 'selected' : '' ?>>Puppy (&lt;1 yr)</option>
-<option value="Young (1-3 yrs)" <?= str_contains($curAge, 'Young') ? 'selected' : '' ?>>Young (1-3 yrs)</option>
-<option value="Adult (3-8 yrs)" <?= str_contains($curAge, 'Adult') ? 'selected' : '' ?>>Adult (3-8 yrs)</option>
-<option value="Senior (8+ yrs)" <?= str_contains($curAge, 'Senior') ? 'selected' : '' ?>>Senior (8+ yrs)</option>
+<option value="Kitten (<1 yr)" <?= $selectedAgeKey === 'Kitten (<1 yr)' ? 'selected' : '' ?>>Kitten (&lt;1 yr)</option>
+<option value="Puppy (<1 yr)" <?= $selectedAgeKey === 'Puppy (<1 yr)' ? 'selected' : '' ?>>Puppy (&lt;1 yr)</option>
+<option value="Young (1-3 yrs)" <?= $selectedAgeKey === 'Young (1-3 yrs)' ? 'selected' : '' ?>>Young (1-3 yrs)</option>
+<option value="Adult (3-8 yrs)" <?= $selectedAgeKey === 'Adult (3-8 yrs)' ? 'selected' : '' ?>>Adult (3-8 yrs)</option>
+<option value="Senior (8+ yrs)" <?= $selectedAgeKey === 'Senior (8+ yrs)' ? 'selected' : '' ?>>Senior (8+ yrs)</option>
 </select>
 <input name="age_details" id="field_age_details" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none" type="text" value="<?= htmlspecialchars($curAgeDetails) ?>"/>
 </div>
@@ -873,12 +992,55 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 </div>
 <!-- Vaccination Status -->
 <div class="flex flex-col gap-1.5">
-<label class="font-label-md text-label-md text-on-surface font-medium">Vaccination Status</label>
+<label class="font-label-md text-label-md text-on-surface font-medium" for="field_vaccinated">Vaccination Status</label>
 <select name="vaccinated" id="field_vaccinated" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
 <option value="Up to date (Fully Core)" <?= (str_contains(strtolower($curVaccinated), 'core') || str_contains(strtolower($curVaccinated), 'up to date')) ? 'selected' : '' ?>>Up to date (Fully Core)</option>
 <option value="Partial / Booster Required" <?= (str_contains(strtolower($curVaccinated), 'partial') || str_contains(strtolower($curVaccinated), 'booster')) ? 'selected' : '' ?>>Partial / Booster Required</option>
 <option value="Pending Intake Check" <?= str_contains(strtolower($curVaccinated), 'pending') ? 'selected' : '' ?>>Pending Intake Check</option>
 </select>
+</div>
+<!-- Primary Color (DB Column: pet_listings.color) -->
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface font-medium" for="field_color">Coat / Primary Color</label>
+<select name="color" id="field_color" class="h-[34px] px-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none">
+<?php
+$colorChoices = [
+    'mixed' => 'Mixed / Multi-color',
+    'black' => 'Black',
+    'white' => 'White',
+    'brown' => 'Brown / Chocolate',
+    'orange' => 'Orange / Ginger',
+    'gray' => 'Gray / Silver',
+    'cream' => 'Cream / Tan / Gold',
+];
+foreach ($colorChoices as $cVal => $cLabel):
+?>
+<option value="<?= htmlspecialchars($cVal) ?>" <?= $curColor === $cVal ? 'selected' : '' ?>><?= htmlspecialchars($cLabel) ?></option>
+<?php endforeach; ?>
+</select>
+</div>
+<!-- Good With Compatibility (DB Column: pet_listings.good_with) -->
+<div class="md:col-span-2 flex flex-col gap-1.5">
+<span class="font-label-md text-label-md text-on-surface font-medium">Good With (Public Browse Filter)</span>
+<div class="flex flex-wrap gap-2 pt-0.5">
+<?php
+$goodWithOptions = [
+    'children' => 'Children',
+    'dog' => 'Other Dogs',
+    'cat' => 'Other Cats',
+    'rabbit' => 'Rabbits',
+    'bird' => 'Birds',
+    'small_pets' => 'Small Pets',
+];
+foreach ($goodWithOptions as $gwKey => $gwLabel):
+    $gwChecked = in_array($gwKey, $curGoodWith, true);
+?>
+<label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-outline-variant bg-surface-container-low hover:border-primary/60 text-xs font-medium text-on-surface cursor-pointer select-none">
+  <input type="checkbox" name="good_with[]" value="<?= htmlspecialchars($gwKey) ?>" <?= $gwChecked ? 'checked' : '' ?> class="w-3.5 h-3.5 rounded accent-primary cursor-pointer"/>
+  <span><?= htmlspecialchars($gwLabel) ?></span>
+</label>
+<?php endforeach; ?>
+</div>
 </div>
 </div>
 <!-- Care Toggles Grid -->
@@ -969,8 +1131,8 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 </div>
 <!-- Medical Notes -->
 <div class="flex flex-col gap-1.5">
-<label class="font-label-md text-label-md text-on-surface font-medium">Internal Clinical &amp; Intake Notes</label>
-<textarea class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" rows="3">Clean dental check, deworming administered 2 weeks ago. Ear canals clean, no earmites present. Mild initial timidity resolved within 48 hours of foster transition.</textarea>
+<label class="font-label-md text-label-md text-on-surface font-medium" for="field_medical_notes">Internal Clinical &amp; Intake Notes</label>
+<textarea name="medical_notes" id="field_medical_notes" placeholder="Document dental checks, deworming dates, medications, or special veterinary observations..." class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" rows="3"><?= htmlspecialchars($curMedicalNotes, ENT_QUOTES, 'UTF-8') ?></textarea>
 </div>
 </section>
 <!-- MODULE 4: Personality Traits & Narrative Bio -->
@@ -1029,30 +1191,45 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
     </button>
   </div>
 </div>
-<!-- Rich Text Bio Editor Simulator -->
+<!-- Rich Text Bio Editor -->
 <div class="flex flex-col gap-1.5">
-<label class="font-label-md text-label-md text-on-surface font-medium">Meet <span id="label_bio_name"><?= htmlspecialchars($curName) ?></span> (Detailed Dossier Story)</label>
+<div class="flex items-center justify-between gap-2">
+  <label class="font-label-md text-label-md text-on-surface font-medium" for="field_bio">Meet <span id="label_bio_name"><?= htmlspecialchars($curName) ?></span> (Detailed Dossier Story)</label>
+  <span id="bioToolbarStatus" role="status" class="font-label-sm text-[11px] text-emerald-700 font-semibold"></span>
+</div>
 <div class="rounded border border-outline-variant bg-surface-container-low overflow-hidden">
-<!-- Toolbar -->
-<div class="h-9 px-3 bg-surface-container-lowest border-b border-outline-variant flex items-center gap-space-xs text-secondary">
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_bold</span></button>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_italic</span></button>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_underlined</span></button>
-<div class="h-4 w-px bg-outline-variant mx-1"></div>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_list_bulleted</span></button>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_list_numbered</span></button>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">format_quote</span></button>
-<div class="h-4 w-px bg-outline-variant mx-1"></div>
-<button class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button"><span class="material-symbols-outlined text-[16px]">link</span></button>
+<!-- Accessible Formatting Toolbar -->
+<div id="bioFormatToolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Bio formatting" aria-controls="field_bio" class="min-h-9 px-3 py-1 bg-surface-container-lowest border-b border-outline-variant flex flex-wrap items-center justify-between gap-2 text-secondary">
+<div class="flex flex-wrap items-center gap-1">
+  <div role="group" aria-label="Text style" class="flex items-center gap-0.5">
+    <button data-bio-cmd="bold" aria-label="Bold" title="Bold (**text**)" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_bold</span></button>
+    <button data-bio-cmd="italic" aria-label="Italic" title="Italic (*text*)" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_italic</span></button>
+    <button data-bio-cmd="underline" aria-label="Underline" title="Underline (__text__)" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_underlined</span></button>
+  </div>
+  <span role="separator" aria-orientation="vertical" class="h-4 border-l border-outline-variant mx-1"></span>
+  <div role="group" aria-label="Lists and quote" class="flex items-center gap-0.5">
+    <button data-bio-cmd="ul" aria-label="Bulleted list" title="Bulleted list" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_list_bulleted</span></button>
+    <button data-bio-cmd="ol" aria-label="Numbered list" title="Numbered list" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_list_numbered</span></button>
+    <button data-bio-cmd="quote" aria-label="Blockquote" title="Blockquote (> text)" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">format_quote</span></button>
+  </div>
+  <span role="separator" aria-orientation="vertical" class="h-4 border-l border-outline-variant mx-1"></span>
+  <div role="group" aria-label="Insert link" class="flex items-center gap-0.5">
+    <button data-bio-cmd="link" aria-label="Insert link" title="Insert link ([label](url))" class="p-1 rounded hover:bg-surface-container-low hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" type="button"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">link</span></button>
+  </div>
+</div>
+<button id="toggleBioPreviewBtn" type="button" aria-pressed="false" class="px-2 py-1 rounded text-[11px] font-semibold border border-outline-variant hover:border-primary text-secondary hover:text-primary transition-colors cursor-pointer">
+  Preview Formatting
+</button>
 </div>
 <!-- Text area content -->
-<textarea name="bio" id="field_bio" class="w-full p-3 bg-surface-container-low font-body-sm text-body-sm text-on-surface focus:outline-none focus:bg-surface-container-lowest transition-colors leading-relaxed" rows="4"><?= htmlspecialchars($curBio) ?></textarea>
+<textarea name="bio" id="field_bio" class="w-full p-3 bg-surface-container-low font-body-sm text-body-sm text-on-surface focus:outline-none focus:bg-surface-container-lowest transition-colors leading-relaxed" rows="5"><?= htmlspecialchars($curBio) ?></textarea>
+<div id="bioFormattedPreview" class="hidden p-3.5 bg-white border-t border-outline-variant text-sm text-on-surface leading-relaxed space-y-2"></div>
 </div>
 </div>
 <!-- Suitability & Lifestyle Matching -->
 <div class="flex flex-col gap-1.5">
-<label class="font-label-md text-label-md text-on-surface font-medium">Ideal Home &amp; Adopter Suitability</label>
-<textarea class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" rows="2">Great for indoor homes, work-from-home owners, first-time pet parents, and gentle children. Fully compatible with other cat-friendly felines and calm dogs.</textarea>
+<label class="font-label-md text-label-md text-on-surface font-medium" for="field_suitability_notes">Ideal Home &amp; Adopter Suitability</label>
+<textarea name="suitability_notes" id="field_suitability_notes" placeholder="Describe ideal household setup, compatibility with children or other pets, and daily care needs..." class="p-2.5 rounded bg-surface-container-low border border-outline-variant font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" rows="2"><?= htmlspecialchars($curSuitabilityNotes, ENT_QUOTES, 'UTF-8') ?></textarea>
 </div>
 </section>
 <!-- MODULE 5: Media Assets & Gallery Management -->
@@ -1079,7 +1256,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
   </div>
   <div class="bg-surface-container-low border border-outline-variant p-space-md rounded-lg flex flex-col md:flex-row items-center gap-space-md">
     <div class="w-32 h-32 rounded-lg overflow-hidden shrink-0 shadow-xs relative group bg-[#EAEAEA] border border-outline-variant">
-      <img id="hero_image_display" src="<?= htmlspecialchars(resolve_admin_img_src($curPhoto)) ?>" alt="<?= htmlspecialchars($curName) ?> Hero" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+      <img id="hero_image_display" src="<?= htmlspecialchars($heroPreviewSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($curName ?: 'New Pet') ?> Hero" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src=<?= htmlspecialchars(json_encode($blankPetPlaceholder), ENT_QUOTES, 'UTF-8') ?>"/>
       <div class="absolute inset-0 bg-[#1F1F1F]/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
         <button type="button" onclick="document.getElementById('heroPhotoInput').click()" class="text-white hover:text-primary transition-colors flex items-center gap-1 text-xs font-semibold">
           <span class="material-symbols-outlined text-[22px]">edit</span>
@@ -1100,8 +1277,8 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
           <span class="material-symbols-outlined text-[16px] text-primary">autorenew</span>
           <span>Replace Photo</span>
         </button>
-        <button onclick="const lbl = this.querySelector('span:last-child'); if (lbl) { lbl.textContent = 'Ratio Locked (HD)'; setTimeout(() => { lbl.textContent = 'Crop &amp; Frame'; }, 1800); }" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
-          <span class="material-symbols-outlined text-[16px]">crop</span>
+        <button id="openCropFrameBtn" onclick="openCropFrameDialog()" class="h-8 px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container-low hover:border-primary text-on-surface font-label-sm text-label-sm flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer" type="button">
+          <span class="material-symbols-outlined text-[16px] text-primary">crop</span>
           <span>Crop &amp; Frame</span>
         </button>
       </div>
@@ -1139,7 +1316,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <div class="rounded-xl overflow-hidden bg-surface-container-lowest border border-outline-variant shadow-xs flex flex-col">
 <!-- Card Image Preview -->
 <div class="relative aspect-4/3 w-full bg-[#EAEAEA] overflow-hidden">
-<img id="card_preview_img" src="<?= htmlspecialchars(resolve_admin_img_src($curPhoto)) ?>" alt="<?= htmlspecialchars($curName ?: 'New Pet') ?> Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+<img id="card_preview_img" src="<?= htmlspecialchars($heroPreviewSrc, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($curName ?: 'New Pet') ?> Preview" class="w-full h-full object-cover" loading="lazy" decoding="async" onerror="this.src=<?= htmlspecialchars(json_encode($blankPetPlaceholder), ENT_QUOTES, 'UTF-8') ?>"/>
 <div class="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1F1F1F]/80 text-on-primary backdrop-blur-xs font-label-sm text-label-sm font-semibold">
 <div class="w-2 h-2 rounded-full bg-[#4CAF50]"></div>
 <span id="card_preview_status"><?= ucfirst($curStatus) ?></span>
@@ -1215,7 +1392,7 @@ $badgeVerifiedShelter = !empty($trustBadges['verified_shelter']);
 <span class="material-symbols-outlined text-[16px] text-[#4CAF50]">radio_button_partial</span>
 <span>Media Assets Gallery</span>
 </div>
-<span class="font-code-num text-[11px]">3 / 4 Photos</span>
+<span id="dossier_gallery_count" class="font-code-num text-[11px]"><?= count($curGallery) ?> / 4 Photos</span>
 </div>
 </div>
 </div>
@@ -1345,6 +1522,19 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+const INITIAL_PET_NAME = <?= json_encode($curName, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const INITIAL_ORIGINAL_NAME = <?= json_encode($curOriginalName, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const BLANK_PET_PLACEHOLDER = <?= json_encode($blankPetPlaceholder, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+function getCurrentAjaxPetName() {
+  const val = document.getElementById('field_pet_name')?.value?.trim() || '';
+  return val !== '' ? val : INITIAL_PET_NAME;
+}
+
+function getCurrentOriginalPetName() {
+  return document.getElementById('field_original_name')?.value?.trim() || INITIAL_ORIGINAL_NAME;
+}
+
 function renderTraitChips() {
   const activeContainer = document.getElementById('active_traits_container');
   const availableContainer = document.getElementById('available_traits_container');
@@ -1369,11 +1559,10 @@ function renderTraitChips() {
   } else {
     activeContainer.innerHTML = currentTraits.map(trait => {
       const safeTrait = escapeHtml(trait);
-      const safeJs = trait.replace(/'/g, "\\'");
       return `
         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#FFE1DD] text-primary font-label-md text-label-md font-medium shadow-2xs group transition-all">
           <span>${safeTrait}</span>
-          <button type="button" class="material-symbols-outlined text-[14px] text-primary/70 hover:text-[#ba1a1a] cursor-pointer transition-colors" onclick="removeTraitChip('${safeJs}')" title="Remove ${safeTrait}">close</button>
+          <button type="button" data-remove-trait="${safeTrait}" class="material-symbols-outlined text-[14px] text-primary/70 hover:text-[#ba1a1a] cursor-pointer transition-colors" title="Remove ${safeTrait}">close</button>
         </span>
       `;
     }).join('');
@@ -1389,9 +1578,8 @@ function renderTraitChips() {
   } else {
     availableContainer.innerHTML = availablePool.map(trait => {
       const safeTrait = escapeHtml(trait);
-      const safeJs = trait.replace(/'/g, "\\'");
       return `
-        <button type="button" class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container font-label-md text-label-md transition-colors cursor-pointer" onclick="addTraitChip('${safeJs}')" title="Add ${safeTrait}">
+        <button type="button" data-add-trait="${safeTrait}" class="inline-flex items-center gap-1 px-3 py-1 rounded bg-surface-container-low border border-outline-variant text-secondary hover:text-on-surface hover:bg-surface-container font-label-md text-label-md transition-colors cursor-pointer" title="Add ${safeTrait}">
           <span class="material-symbols-outlined text-[14px]">add</span>
           <span>${safeTrait}</span>
         </button>
@@ -1456,7 +1644,7 @@ function syncPreviewTraits() {
 }
 
 function saveTraitsAsync() {
-  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const petName = getCurrentAjaxPetName();
   const traits = document.getElementById('field_traits')?.value || '';
   const badge = document.getElementById('trait_status_badge');
 
@@ -1469,6 +1657,9 @@ function saveTraitsAsync() {
   const formData = new FormData();
   formData.append('ajax_action', 'save_traits');
   formData.append('pet_name', petName);
+  formData.append('original_name', getCurrentOriginalPetName());
+  formData.append('type', document.getElementById('field_type')?.value || '');
+  formData.append('breed', document.getElementById('field_breed')?.value || '');
   formData.append('traits', traits);
 
   fetch('ADD_PET_LISTING.php', {
@@ -1479,7 +1670,7 @@ function saveTraitsAsync() {
   .then(data => {
     if (badge) {
       if (data.success) {
-        badge.textContent = '✓ Saved for ' + (data.pet || petName);
+        badge.textContent = data.deferred ? '✓ Ready to save on Publish' : ('✓ Saved for ' + (data.pet || petName));
         badge.className = 'font-label-sm text-[12px] text-emerald-600 font-bold';
         setTimeout(() => { badge.classList.add('hidden'); }, 3500);
       } else {
@@ -1496,12 +1687,13 @@ function saveTraitsAsync() {
   });
 }
 
-let currentGallery = <?= json_encode($curGallery) ?>;
+let currentGallery = <?= json_encode($curGallery, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 let targetUploadSlot = 0;
 
 function renderGallerySlots() {
   const container = document.getElementById('gallery_slots_container');
   const countLabel = document.getElementById('gallery_count_label');
+  const dossierCountLabel = document.getElementById('dossier_gallery_count');
   const hiddenInput = document.getElementById('field_gallery_photos');
 
   if (!container) return;
@@ -1512,6 +1704,9 @@ function renderGallerySlots() {
   if (countLabel) {
     countLabel.textContent = currentGallery.length;
   }
+  if (dossierCountLabel) {
+    dossierCountLabel.textContent = currentGallery.length + ' / 4 Photos';
+  }
 
   let html = '';
   for (let i = 0; i < 4; i++) {
@@ -1521,7 +1716,7 @@ function renderGallerySlots() {
       const imgSrc = (cleanPhoto.startsWith('../') || cleanPhoto.startsWith('http') || cleanPhoto.startsWith('data:')) ? cleanPhoto : '../' + cleanPhoto.replace(/^\/+/, '');
       html += `
         <div class="relative group rounded-lg overflow-hidden aspect-square bg-[#EAEAEA] border border-outline-variant shadow-xs">
-          <img src="${escapeHtml(imgSrc)}" alt="Photo ${i + 1}" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
+          <img src="${escapeHtml(imgSrc)}" alt="Photo ${i + 1}" class="w-full h-full object-cover transition-transform group-hover:scale-105" loading="lazy" decoding="async" onerror="this.src=BLANK_PET_PLACEHOLDER"/>
           <button type="button" onclick="removeGallerySlot(${i})" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#1F1F1F]/70 hover:bg-error text-on-primary flex items-center justify-center transition-colors cursor-pointer shadow-xs" title="Remove Photo ${i + 1}">
             <span class="material-symbols-outlined text-[14px]">close</span>
           </button>
@@ -1553,7 +1748,7 @@ function triggerSlotUpload(slotIndex) {
 function handleSlotUpload(input) {
   if (!input.files || !input.files[0]) return;
   const file = input.files[0];
-  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const petName = getCurrentAjaxPetName();
   const statusEl = document.getElementById('gallery_status_msg');
 
   if (statusEl) {
@@ -1567,6 +1762,9 @@ function handleSlotUpload(input) {
   fd.append('target', 'slot');
   fd.append('slot_index', targetUploadSlot);
   fd.append('pet_name', petName);
+  fd.append('original_name', getCurrentOriginalPetName());
+  fd.append('type', document.getElementById('field_type')?.value || '');
+  fd.append('breed', document.getElementById('field_breed')?.value || '');
   fd.append('file', file);
 
   fetch('ADD_PET_LISTING.php', {
@@ -1576,19 +1774,23 @@ function handleSlotUpload(input) {
   .then(r => r.json())
   .then(data => {
     if (data.success && (data.gallery || data.photo)) {
+      let placedIdx = targetUploadSlot;
       if (Array.isArray(data.gallery)) {
-        currentGallery = data.gallery;
+        currentGallery = data.gallery.slice(0, 4);
+        placedIdx = typeof data.slot_index === 'number' ? data.slot_index : Math.max(0, currentGallery.length - 1);
       } else if (data.photo) {
-        if (targetUploadSlot >= currentGallery.length) {
-          currentGallery.push(data.photo);
-        } else {
+        if (targetUploadSlot < currentGallery.length) {
           currentGallery[targetUploadSlot] = data.photo;
+          placedIdx = targetUploadSlot;
+        } else {
+          placedIdx = Math.min(3, currentGallery.length);
+          currentGallery[placedIdx] = data.photo;
         }
         currentGallery = currentGallery.slice(0, 4);
       }
       renderGallerySlots();
       if (statusEl) {
-        statusEl.textContent = '✓ Photo added to Slot ' + (targetUploadSlot + 1);
+        statusEl.textContent = '✓ Photo added to Slot ' + (placedIdx + 1);
         statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
         setTimeout(() => { statusEl.classList.add('hidden'); }, 3500);
       }
@@ -1604,12 +1806,15 @@ function handleSlotUpload(input) {
       statusEl.textContent = 'Upload error';
       statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
     }
+  })
+  .finally(() => {
+    input.value = '';
   });
 }
 
 function removeGallerySlot(slotIndex) {
   if (slotIndex < 0 || slotIndex >= currentGallery.length) return;
-  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const petName = getCurrentAjaxPetName();
   const statusEl = document.getElementById('gallery_status_msg');
 
   currentGallery.splice(slotIndex, 1);
@@ -1618,6 +1823,9 @@ function removeGallerySlot(slotIndex) {
   const fd = new FormData();
   fd.append('ajax_action', 'save_gallery');
   fd.append('pet_name', petName);
+  fd.append('original_name', getCurrentOriginalPetName());
+  fd.append('type', document.getElementById('field_type')?.value || '');
+  fd.append('breed', document.getElementById('field_breed')?.value || '');
   fd.append('gallery_photos', JSON.stringify(currentGallery));
 
   fetch('ADD_PET_LISTING.php', {
@@ -1629,6 +1837,7 @@ function removeGallerySlot(slotIndex) {
     if (statusEl) {
       statusEl.textContent = '✓ Photo removed from gallery';
       statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
+      statusEl.classList.remove('hidden');
       setTimeout(() => { statusEl.classList.add('hidden'); }, 3000);
     }
   })
@@ -1638,7 +1847,7 @@ function removeGallerySlot(slotIndex) {
 function handleHeroUpload(input) {
   if (!input.files || !input.files[0]) return;
   const file = input.files[0];
-  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
+  const petName = getCurrentAjaxPetName();
   const statusEl = document.getElementById('hero_upload_status');
 
   if (statusEl) {
@@ -1651,6 +1860,9 @@ function handleHeroUpload(input) {
   fd.append('ajax_action', 'upload_media');
   fd.append('target', 'hero');
   fd.append('pet_name', petName);
+  fd.append('original_name', getCurrentOriginalPetName());
+  fd.append('type', document.getElementById('field_type')?.value || '');
+  fd.append('breed', document.getElementById('field_breed')?.value || '');
   fd.append('file', file);
 
   fetch('ADD_PET_LISTING.php', {
@@ -1677,8 +1889,19 @@ function handleHeroUpload(input) {
       const heroSz = document.getElementById('hero_filesize');
       if (heroSz) heroSz.textContent = (file.size > 1048576) ? (file.size / 1048576).toFixed(1) + ' MB' : (file.size / 1024).toFixed(0) + ' KB';
 
+      const heroDim = document.getElementById('hero_dimensions');
+      if (heroDim) {
+        const probeImg = new Image();
+        probeImg.onload = function() {
+          if (probeImg.naturalWidth && probeImg.naturalHeight) {
+            heroDim.textContent = probeImg.naturalWidth + ' × ' + probeImg.naturalHeight + 'px';
+          }
+        };
+        probeImg.src = adminPhotoSrc;
+      }
+
       if (statusEl) {
-        statusEl.textContent = '✓ Hero image replaced';
+        statusEl.textContent = data.deferred ? '✓ Hero image staged (click Publish to save)' : '✓ Hero image replaced';
         statusEl.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
         setTimeout(() => { statusEl.classList.add('hidden'); }, 3000);
       }
@@ -1694,6 +1917,9 @@ function handleHeroUpload(input) {
       statusEl.textContent = 'Upload error';
       statusEl.className = 'font-label-sm text-[12px] text-red-600 font-semibold';
     }
+  })
+  .finally(() => {
+    input.value = '';
   });
 }
 
@@ -1707,12 +1933,17 @@ function onBadgeToggle() {
   const pctEl = document.getElementById('preview_badges_pct');
   if (pctEl) pctEl.textContent = pct + '%';
 
-  const petName = document.getElementById('field_pet_name')?.value || '<?= htmlspecialchars($curName) ?>';
-  const badgesJson = JSON.stringify({
+  const petName = getCurrentAjaxPetName();
+  const suitNotes = document.getElementById('field_suitability_notes')?.value?.trim() || '';
+  const badgesPayload = {
     vaccinated: vac,
     fiv_felv: fiv,
     verified_shelter: she
-  });
+  };
+  if (suitNotes !== '') {
+    badgesPayload.suitability_notes = suitNotes;
+  }
+  const badgesJson = JSON.stringify(badgesPayload);
 
   const statusMsg = document.getElementById('badge_status_msg');
   if (statusMsg) {
@@ -1724,6 +1955,9 @@ function onBadgeToggle() {
   const fd = new FormData();
   fd.append('ajax_action', 'save_badges');
   fd.append('pet_name', petName);
+  fd.append('original_name', getCurrentOriginalPetName());
+  fd.append('type', document.getElementById('field_type')?.value || '');
+  fd.append('breed', document.getElementById('field_breed')?.value || '');
   fd.append('trust_badges', badgesJson);
 
   fetch('ADD_PET_LISTING.php', {
@@ -1734,7 +1968,7 @@ function onBadgeToggle() {
   .then(data => {
     if (statusMsg) {
       if (data.success) {
-        statusMsg.textContent = '✓ Trust badges updated';
+        statusMsg.textContent = data.deferred ? '✓ Badges ready to save on Publish' : '✓ Trust badges updated';
         statusMsg.className = 'font-label-sm text-[12px] text-emerald-600 font-semibold';
         setTimeout(() => { statusMsg.classList.add('hidden'); }, 3000);
       } else {
@@ -1752,10 +1986,14 @@ function onBadgeToggle() {
 }
 
 function syncPreview() {
-  const name = document.getElementById('field_pet_name')?.value || 'Pet';
+  const nameRaw = document.getElementById('field_pet_name')?.value?.trim() || '';
+  const name = nameRaw || 'Pet';
   const age = document.getElementById('field_age')?.value || '';
   const breed = document.getElementById('field_breed')?.value || '';
-  const fee = document.getElementById('field_fee')?.value || '150.00';
+  const feeRaw = document.getElementById('field_fee')?.value;
+  const feeNum = (feeRaw !== undefined && String(feeRaw).trim() !== '') ? parseFloat(feeRaw) : 1500;
+  const safeFeeNum = isNaN(feeNum) ? 1500 : feeNum;
+  const feeFormatted = safeFeeNum.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const loc = document.getElementById('field_location')?.value || '';
   const status = document.getElementById('field_status')?.value || 'available';
   const genderRadio = document.querySelector('input[name="gender"]:checked');
@@ -1774,7 +2012,7 @@ function syncPreview() {
   if (previewBreedGender) previewBreedGender.textContent = (breed ? breed : 'Mixed') + ' • ' + gender;
 
   const previewFee = document.getElementById('card_preview_fee');
-  if (previewFee) previewFee.textContent = '₱' + parseFloat(fee || 0).toFixed(2);
+  if (previewFee) previewFee.textContent = '₱' + feeFormatted;
 
   const previewLoc = document.getElementById('card_preview_loc');
   if (previewLoc) previewLoc.textContent = loc;
@@ -1782,13 +2020,37 @@ function syncPreview() {
   const previewStatus = document.getElementById('card_preview_status');
   if (previewStatus) previewStatus.textContent = status.charAt(0).toUpperCase() + status.slice(1);
 
+  const profileHref = '../Pet_details.php?pet=' + encodeURIComponent(nameRaw || name);
   const previewLink = document.getElementById('card_preview_link');
-  if (previewLink) previewLink.href = '../Pet_details.php?pet=' + encodeURIComponent(name);
+  if (previewLink) previewLink.href = profileHref;
+
+  const topPreviewLink = document.getElementById('top_preview_profile_link');
+  if (topPreviewLink) topPreviewLink.href = profileHref;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   initTraitChips();
   renderGallerySlots();
+
+  const activeTraitsEl = document.getElementById('active_traits_container');
+  if (activeTraitsEl) {
+    activeTraitsEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-remove-trait]');
+      if (btn) {
+        removeTraitChip(btn.getAttribute('data-remove-trait') || '');
+      }
+    });
+  }
+  const availTraitsEl = document.getElementById('available_traits_container');
+  if (availTraitsEl) {
+    availTraitsEl.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-add-trait]');
+      if (btn) {
+        addTraitChip(btn.getAttribute('data-add-trait') || '');
+      }
+    });
+  }
+
   const initVac = document.getElementById('badge_vaccinated')?.checked ? 1 : 0;
   const initFiv = document.getElementById('badge_fiv_felv')?.checked ? 1 : 0;
   const initShe = document.getElementById('badge_verified_shelter')?.checked ? 1 : 0;
@@ -1801,6 +2063,372 @@ document.addEventListener('DOMContentLoaded', () => {
       el.addEventListener('change', syncPreview);
     }
   });
+  syncPreview();
+  initBioFormattingToolbar();
+  initCropFrameDialog();
 });
+
+// ---- Rich-Text Bio Formatting Toolbar (with focusgroup fallback) ----
+function renderBioMarkdownHtml(raw) {
+  const esc = String(raw || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = esc.split(/\r?\n/);
+  const out = [];
+  let inUl = false, inOl = false;
+  const closeLists = () => {
+    if (inUl) { out.push('</ul>'); inUl = false; }
+    if (inOl) { out.push('</ol>'); inOl = false; }
+  };
+  const inlineFmt = (s) => s
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<u>$1</u>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" class="text-primary underline">$1</a>');
+
+  lines.forEach(line => {
+    const t = line.trim();
+    if (/^[-*]\s+/.test(t)) {
+      if (inOl) { out.push('</ol>'); inOl = false; }
+      if (!inUl) { out.push('<ul class="list-disc pl-5 space-y-1">'); inUl = true; }
+      out.push('<li>' + inlineFmt(t.replace(/^[-*]\s+/, '')) + '</li>');
+    } else if (/^\d+\.\s+/.test(t)) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      if (!inOl) { out.push('<ol class="list-decimal pl-5 space-y-1">'); inOl = true; }
+      out.push('<li>' + inlineFmt(t.replace(/^\d+\.\s+/, '')) + '</li>');
+    } else if (/^&gt;\s?/.test(t)) {
+      closeLists();
+      out.push('<blockquote class="border-l-2 border-primary pl-3 italic text-secondary">' + inlineFmt(t.replace(/^&gt;\s?/, '')) + '</blockquote>');
+    } else if (t === '') {
+      closeLists();
+    } else {
+      closeLists();
+      out.push('<p>' + inlineFmt(t) + '</p>');
+    }
+  });
+  closeLists();
+  return out.join('') || '<p class="text-secondary italic">Bio preview will appear here as you type...</p>';
+}
+
+function initBioFormattingToolbar() {
+  const bar = document.getElementById('bioFormatToolbar');
+  const ta = document.getElementById('field_bio');
+  const preview = document.getElementById('bioFormattedPreview');
+  const toggleBtn = document.getElementById('toggleBioPreviewBtn');
+  const statusEl = document.getElementById('bioToolbarStatus');
+  if (!bar || !ta) return;
+
+  const announce = (msg) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    clearTimeout(statusEl._t);
+    statusEl._t = setTimeout(() => { statusEl.textContent = ''; }, 2000);
+  };
+
+  const applyBioCommand = (cmd) => {
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    const sel = ta.value.slice(start, end);
+    let replacement = sel;
+    let cursorOffset = 0;
+
+    if (cmd === 'bold') {
+      replacement = '**' + (sel || 'bold text') + '**';
+      cursorOffset = sel ? replacement.length : 2;
+    } else if (cmd === 'italic') {
+      replacement = '*' + (sel || 'italic text') + '*';
+      cursorOffset = sel ? replacement.length : 1;
+    } else if (cmd === 'underline') {
+      replacement = '__' + (sel || 'underlined text') + '__';
+      cursorOffset = sel ? replacement.length : 2;
+    } else if (cmd === 'ul') {
+      const lines = (sel || 'Highlight point').split(/\r?\n/);
+      replacement = lines.map(l => '- ' + l.replace(/^[-*]\s+/, '')).join('\n');
+      cursorOffset = replacement.length;
+    } else if (cmd === 'ol') {
+      const lines = (sel || 'First step').split(/\r?\n/);
+      replacement = lines.map((l, idx) => (idx + 1) + '. ' + l.replace(/^\d+\.\s+/, '')).join('\n');
+      cursorOffset = replacement.length;
+    } else if (cmd === 'quote') {
+      const lines = (sel || 'Shelter counselor note').split(/\r?\n/);
+      replacement = lines.map(l => '> ' + l.replace(/^>\s?/, '')).join('\n');
+      cursorOffset = replacement.length;
+    } else if (cmd === 'link') {
+      const url = window.prompt('Enter destination URL (e.g. https://adoptly.ph):', 'https://');
+      if (!url || !url.trim()) return;
+      const cleanUrl = url.trim();
+      replacement = '[' + (sel || 'Learn more') + '](' + cleanUrl + ')';
+      cursorOffset = replacement.length;
+    }
+
+    ta.setRangeText(replacement, start, end, 'end');
+    ta.focus();
+    if (!sel && (cmd === 'bold' || cmd === 'italic' || cmd === 'underline')) {
+      ta.setSelectionRange(start + cursorOffset, start + replacement.length - cursorOffset);
+    }
+    if (preview && !preview.classList.contains('hidden')) {
+      preview.innerHTML = renderBioMarkdownHtml(ta.value);
+    }
+    announce('Applied ' + cmd + ' formatting');
+  };
+
+  bar.querySelectorAll('button[data-bio-cmd]').forEach(btn => {
+    btn.addEventListener('click', () => applyBioCommand(btn.getAttribute('data-bio-cmd')));
+  });
+
+  if (toggleBtn && preview) {
+    toggleBtn.addEventListener('click', () => {
+      const next = toggleBtn.getAttribute('aria-pressed') !== 'true';
+      toggleBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+      preview.classList.toggle('hidden', !next);
+      if (next) preview.innerHTML = renderBioMarkdownHtml(ta.value);
+    });
+    ta.addEventListener('input', () => {
+      if (!preview.classList.contains('hidden')) {
+        preview.innerHTML = renderBioMarkdownHtml(ta.value);
+      }
+    });
+  }
+
+  // Fallback roving tabindex for browsers without native focusgroup support
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    const items = Array.from(bar.querySelectorAll('button'));
+    items.forEach((b, i) => { b.tabIndex = i === 0 ? 0 : -1; });
+    bar.addEventListener('focusin', (ev) => {
+      if (items.includes(ev.target)) {
+        items.forEach(b => { b.tabIndex = b === ev.target ? 0 : -1; });
+      }
+    });
+    bar.addEventListener('keydown', (ev) => {
+      const idx = items.indexOf(document.activeElement);
+      if (idx === -1) return;
+      const rtl = getComputedStyle(bar).direction === 'rtl';
+      let nextIdx = -1;
+      if (ev.key === 'ArrowRight') nextIdx = (idx + (rtl ? -1 : 1) + items.length) % items.length;
+      else if (ev.key === 'ArrowLeft') nextIdx = (idx + (rtl ? 1 : -1) + items.length) % items.length;
+      else if (ev.key === 'Home') nextIdx = 0;
+      else if (ev.key === 'End') nextIdx = items.length - 1;
+      if (nextIdx !== -1) {
+        ev.preventDefault();
+        items[nextIdx].focus();
+      }
+    });
+  }
+}
+
+// ---- Interactive Canvas Crop & Frame Hero Photo Modal ----
+let cropSourceImg = null;
+function openCropFrameDialog() {
+  const dlg = document.getElementById('cropFrameDialog');
+  const heroImg = document.getElementById('hero_image_display');
+  const statusEl = document.getElementById('cropFrameStatus');
+  if (!dlg || !heroImg) return;
+  if (statusEl) statusEl.textContent = '';
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    cropSourceImg = img;
+    drawCropCanvas();
+  };
+  img.onerror = () => {
+    cropSourceImg = null;
+    if (statusEl) statusEl.textContent = 'Upload a hero image first to crop and frame.';
+  };
+  img.src = heroImg.src;
+
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+
+function drawCropCanvas() {
+  const canvas = document.getElementById('cropPreviewCanvas');
+  if (!canvas || !cropSourceImg) return;
+  const aspectVal = document.getElementById('cropAspectSelect')?.value || '4:3';
+  const zoom = parseFloat(document.getElementById('cropZoomRange')?.value || '100') / 100;
+  const focusX = parseFloat(document.getElementById('cropFocusXRange')?.value || '50') / 100;
+  const focusY = parseFloat(document.getElementById('cropFocusYRange')?.value || '50') / 100;
+
+  const dims = aspectVal === '1:1' ? [600, 600] : (aspectVal === '16:9' ? [640, 360] : [640, 480]);
+  canvas.width = dims[0];
+  canvas.height = dims[1];
+
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#F4EFEA';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const iw = cropSourceImg.naturalWidth || cropSourceImg.width;
+  const ih = cropSourceImg.naturalHeight || cropSourceImg.height;
+  const baseScale = Math.max(canvas.width / iw, canvas.height / ih);
+  const drawW = iw * baseScale * zoom;
+  const drawH = ih * baseScale * zoom;
+  const dx = (canvas.width - drawW) * focusX;
+  const dy = (canvas.height - drawH) * focusY;
+
+  ctx.drawImage(cropSourceImg, dx, dy, drawW, drawH);
+
+  // Update readout badges
+  const zLbl = document.getElementById('cropZoomReadout');
+  const xLbl = document.getElementById('cropXReadout');
+  const yLbl = document.getElementById('cropYReadout');
+  if (zLbl) zLbl.textContent = Math.round(zoom * 100) + '%';
+  if (xLbl) xLbl.textContent = Math.round(focusX * 100) + '%';
+  if (yLbl) yLbl.textContent = Math.round(focusY * 100) + '%';
+}
+
+function initCropFrameDialog() {
+  const dlg = document.getElementById('cropFrameDialog');
+  if (!dlg) return;
+
+  ['cropAspectSelect', 'cropZoomRange', 'cropFocusXRange', 'cropFocusYRange'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', drawCropCanvas);
+      el.addEventListener('change', drawCropCanvas);
+    }
+  });
+
+  document.getElementById('cropPresetCenter')?.addEventListener('click', () => {
+    document.getElementById('cropZoomRange').value = 100;
+    document.getElementById('cropFocusXRange').value = 50;
+    document.getElementById('cropFocusYRange').value = 50;
+    drawCropCanvas();
+  });
+  document.getElementById('cropPresetFace')?.addEventListener('click', () => {
+    document.getElementById('cropZoomRange').value = 125;
+    document.getElementById('cropFocusXRange').value = 50;
+    document.getElementById('cropFocusYRange').value = 22;
+    drawCropCanvas();
+  });
+
+  const closeDlg = () => {
+    if (typeof dlg.close === 'function') dlg.close();
+    else dlg.removeAttribute('open');
+  };
+  document.getElementById('closeCropFrameBtn')?.addEventListener('click', closeDlg);
+  document.getElementById('cancelCropFrameBtn')?.addEventListener('click', closeDlg);
+
+  // Light-dismiss fallback when <dialog closedby="any"> is unsupported
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOut = (e) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let downOut = false;
+    dlg.addEventListener('pointerdown', e => { downOut = isOut(e); });
+    dlg.addEventListener('pointerup', e => { if (downOut && isOut(e)) closeDlg(); downOut = false; });
+  }
+
+  document.getElementById('applyCropFrameBtn')?.addEventListener('click', () => {
+    const canvas = document.getElementById('cropPreviewCanvas');
+    const statusEl = document.getElementById('cropFrameStatus');
+    const applyBtn = document.getElementById('applyCropFrameBtn');
+    if (!canvas || !cropSourceImg) {
+      if (statusEl) statusEl.textContent = 'No image loaded to crop.';
+      return;
+    }
+    if (applyBtn) applyBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Saving cropped hero image...';
+
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        if (applyBtn) applyBtn.disabled = false;
+        if (statusEl) statusEl.textContent = 'Could not generate cropped image.';
+        return;
+      }
+      const fd = new FormData();
+      fd.append('ajax_action', 'upload_media');
+      fd.append('target', 'hero');
+      fd.append('pet_name', document.getElementById('field_pet_name')?.value?.trim() || 'new');
+      fd.append('original_name', getCurrentOriginalPetName());
+      fd.append('file', blob, 'hero_cropped.jpg');
+
+      fetch('ADD_PET_LISTING.php', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(data => {
+          if (data.success && data.photo) {
+            const rel = data.photo;
+            const srcUrl = '../' + rel.replace(/^(\.\.\/)+/, '') + '?t=' + Date.now();
+            const fieldPhoto = document.getElementById('field_photo');
+            if (fieldPhoto) fieldPhoto.value = rel;
+            const heroDisp = document.getElementById('hero_image_display');
+            if (heroDisp) heroDisp.src = srcUrl;
+            const cardPrev = document.getElementById('card_preview_img');
+            if (cardPrev) cardPrev.src = srcUrl;
+            const dimEl = document.getElementById('hero_dimensions');
+            if (dimEl) dimEl.textContent = canvas.width + ' × ' + canvas.height + 'px';
+            const heroStatus = document.getElementById('hero_upload_status');
+            if (heroStatus) {
+              heroStatus.textContent = data.deferred ? '✓ Cropped image ready (Publish to save)' : '✓ Cropped hero image saved';
+              heroStatus.classList.remove('hidden');
+            }
+            closeDlg();
+          } else {
+            if (statusEl) statusEl.textContent = data.error || 'Failed to upload cropped photo.';
+          }
+        })
+        .catch(() => {
+          if (statusEl) statusEl.textContent = 'Network error while saving crop.';
+        })
+        .finally(() => {
+          if (applyBtn) applyBtn.disabled = false;
+        });
+    }, 'image/jpeg', 0.92);
+  });
+}
 </script>
+
+<!-- Crop & Frame Hero Photo Modal -->
+<dialog id="cropFrameDialog" closedby="any" aria-labelledby="cropFrameTitle" class="p-0 rounded-2xl border border-outline-variant shadow-2xl w-[92vw] max-w-xl bg-white text-on-surface m-auto overflow-hidden">
+  <div class="bg-[#1F1F1F] text-white px-5 py-3.5 flex items-center justify-between gap-3">
+    <div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">HERO MEDIA FRAMING</span>
+      <h1 id="cropFrameTitle" class="text-sm font-bold text-white">Crop &amp; Frame Hero Cover Image</h1>
+    </div>
+    <button type="button" id="closeCropFrameBtn" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold cursor-pointer" aria-label="Close crop dialog">✕</button>
+  </div>
+  <div class="p-5 space-y-4">
+    <div class="rounded-xl overflow-hidden border border-outline-variant bg-[#F4EFEA] flex items-center justify-center max-h-[300px]">
+      <canvas id="cropPreviewCanvas" width="640" height="480" class="max-w-full max-h-[296px] h-auto w-auto block"></canvas>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <div class="flex flex-col gap-1">
+        <label for="cropAspectSelect" class="font-semibold text-secondary">Frame Aspect Ratio</label>
+        <select id="cropAspectSelect" class="h-8 px-2.5 rounded border border-outline-variant bg-surface-container-low text-xs font-semibold">
+          <option value="4:3" selected>4:3 Catalog Card (Recommended)</option>
+          <option value="1:1">1:1 Square Thumbnail</option>
+          <option value="16:9">16:9 Wide Banner</option>
+        </select>
+      </div>
+      <div class="flex flex-col gap-1">
+        <label class="font-semibold text-secondary">Quick Framing Presets</label>
+        <div class="flex items-center gap-2">
+          <button type="button" id="cropPresetCenter" class="flex-1 h-8 px-2.5 rounded border border-outline-variant bg-white hover:bg-surface-container-low text-[11px] font-semibold cursor-pointer">Center / Reset</button>
+          <button type="button" id="cropPresetFace" class="flex-1 h-8 px-2.5 rounded border border-outline-variant bg-white hover:bg-surface-container-low text-[11px] font-semibold cursor-pointer">Focus Face (Top)</button>
+        </div>
+      </div>
+    </div>
+    <div class="space-y-2.5 text-xs bg-surface-container-low p-3 rounded-lg border border-outline-variant">
+      <div class="flex items-center gap-3">
+        <label for="cropZoomRange" class="w-24 font-semibold text-secondary">Zoom</label>
+        <input id="cropZoomRange" type="range" min="100" max="220" value="100" class="flex-1 accent-primary cursor-pointer"/>
+        <span id="cropZoomReadout" class="w-10 text-right font-mono font-bold">100%</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <label for="cropFocusXRange" class="w-24 font-semibold text-secondary">Pan Horizontal</label>
+        <input id="cropFocusXRange" type="range" min="0" max="100" value="50" class="flex-1 accent-primary cursor-pointer"/>
+        <span id="cropXReadout" class="w-10 text-right font-mono font-bold">50%</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <label for="cropFocusYRange" class="w-24 font-semibold text-secondary">Pan Vertical</label>
+        <input id="cropFocusYRange" type="range" min="0" max="100" value="50" class="flex-1 accent-primary cursor-pointer"/>
+        <span id="cropYReadout" class="w-10 text-right font-mono font-bold">50%</span>
+      </div>
+    </div>
+    <p id="cropFrameStatus" role="status" class="text-xs font-semibold text-primary min-h-[16px]"></p>
+    <div class="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant">
+      <button type="button" id="cancelCropFrameBtn" class="px-4 py-2 rounded-lg border border-outline-variant bg-white hover:bg-surface-container-low text-xs font-semibold text-secondary cursor-pointer">Cancel</button>
+      <button type="button" id="applyCropFrameBtn" autofocus class="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-xs cursor-pointer">Apply &amp; Save Cropped Photo</button>
+    </div>
+  </div>
+</dialog>
 </body></html>

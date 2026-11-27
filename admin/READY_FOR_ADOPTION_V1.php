@@ -11,6 +11,27 @@ if (isset($_GET['approved_ready'])) {
         'type' => 'success',
         'text' => 'Application approved for Ready for Adoption. User dashboard Stage 03 is now unlocked for contract & fee handover.'
     ];
+} elseif (isset($_GET['rescheduled'])) {
+    $flashMessage = [
+        'type' => 'success',
+        'text' => 'Pickup schedule updated and saved to the handover dossier.'
+    ];
+} elseif (isset($_GET['no_show_logged'])) {
+    $flashMessage = [
+        'type' => 'warning',
+        'text' => 'No-show flag and timestamped follow-up note recorded in the handover dossier.'
+    ];
+} elseif (!empty($_GET['err'])) {
+    $errCode = (string)$_GET['err'];
+    $errAppId = (int)($_GET['app_id'] ?? 0);
+    $flashMessage = match ($errCode) {
+        'invalid_date' => ['type' => 'error', 'text' => 'Invalid pickup date provided. Please pick a valid calendar date before saving.'],
+        'pet_already_approved' => ['type' => 'error', 'text' => 'Approval blocked: Another applicant is already approved or finalized for this pet.'],
+        'not_approved' => ['type' => 'error', 'text' => 'Handover blocked: Application must be in "Approved / Ready for Adoption" status before completing physical custody transfer.'],
+        'already_finalized' => ['type' => 'warning', 'text' => 'Custody handover for this application has already been finalized.'],
+        'unsigned_contract' => ['type' => 'warning', 'text' => 'Handover paused: Adopter has not signed the legal adoption contract yet. Complete signature in Adoption Contracts before finalizing custody.', 'link_href' => 'Adoption_Contracts.php?app_id=' . $errAppId, 'link_label' => 'Open Adoption Contracts →'],
+        default => ['type' => 'error', 'text' => 'Could not complete the requested handover action. Please verify application state and retry.'],
+    };
 }
 
 // Handle POST actions (Approve Ready for Adoption, Complete handover, reschedule, report no-show)
@@ -22,71 +43,114 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $targetApp = db_get_application($targetAppId);
         if ($targetApp && !empty($targetApp['reference_id'])) {
             $curSt = strtolower(trim((string)($targetApp['status'] ?? '')));
-            if (!in_array($curSt, ['finalized', 'adopted', 'rejected'], true)) {
-                db_update_application_stage(
-                    (string)$targetApp['reference_id'],
-                    'record_adoptions',
-                    4,
-                    'approved',
-                    'Ready for Adoption',
-                    null,
-                    true
-                );
+            if (in_array($curSt, ['finalized', 'adopted', 'completed', 'rejected', 'withdrawn'], true)) {
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=already_finalized&open_drawer=1");
+                exit;
+            }
+            $approvedOk = db_update_application_stage(
+                (string)$targetApp['reference_id'],
+                'record_adoptions',
+                4,
+                'approved',
+                'Ready for Adoption',
+                null,
+                false
+            );
+            if (!$approvedOk) {
+                $conflict = function_exists('db_pet_has_other_approved_application')
+                    ? db_pet_has_other_approved_application((string)($targetApp['pet_name'] ?? ''), (int)$targetApp['id'])
+                    : null;
+                $errKey = $conflict ? 'pet_already_approved' : 'handover_failed';
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=" . $errKey . "&open_drawer=1");
+                exit;
             }
             header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&pet=" . urlencode((string)($targetApp['pet_name'] ?? '')) . "&approved_ready=1");
             exit;
         }
     } elseif ($action === 'complete_handover' && $targetAppId > 0) {
         $targetApp = db_get_application($targetAppId);
-        if ($targetApp) {
-            $now = date('Y-m-d H:i:s');
-            $targetApp['status'] = 'finalized';
-            $targetApp['status_label'] = 'Adopted / Finalized';
-            $targetApp['stage'] = 4;
-            $targetApp['tab_category'] = 'record_adoptions';
-            $targetApp['finalized_at'] = $now;
-            db_save_or_update_application($targetApp);
-
-            // Update pet listing status in database
-            if (function_exists('db_update_pet_status')) {
-                db_update_pet_status($targetApp['pet_name'], 'adopted');
-            } else {
-                try {
-                    $pdo = db_get_connection();
-                    $stmt = $pdo->prepare("UPDATE pet_listings SET status = 'adopted', updated_at = :now WHERE LOWER(TRIM(name)) = LOWER(TRIM(:pname))");
-                    $stmt->execute([':now' => $now, ':pname' => $targetApp['pet_name']]);
-                } catch (Throwable $e) {}
+        if ($targetApp && !empty($targetApp['reference_id'])) {
+            $curSt = strtolower(trim((string)($targetApp['status'] ?? '')));
+            if (in_array($curSt, ['finalized', 'adopted', 'completed'], true)) {
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=already_finalized&open_drawer=1");
+                exit;
+            }
+            if ($curSt !== 'approved') {
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=not_approved&open_drawer=1");
+                exit;
+            }
+            if (!db_is_contract_signed($targetApp)) {
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=unsigned_contract&open_drawer=1");
+                exit;
             }
 
-            // Redirect to the next page: PET_LISTING_V1.php with celebration notification
-            header("Location: PET_LISTING_V1.php?handover_success=1&adopted_pet=" . urlencode($targetApp['pet_name']) . "&adopter=" . urlencode($targetApp['applicant_name']));
+            $now = date('Y-m-d H:i:s');
+            $finalOk = db_update_application_stage(
+                (string)$targetApp['reference_id'],
+                'record_adoptions',
+                4,
+                'finalized',
+                'Adopted / Finalized',
+                $now,
+                false
+            );
+            if (!$finalOk) {
+                header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=pet_already_approved&open_drawer=1");
+                exit;
+            }
+
+            // Redirect to PET_LISTING_V1.php with celebration notification
+            header("Location: PET_LISTING_V1.php?handover_success=1&adopted_pet=" . urlencode((string)$targetApp['pet_name']) . "&adopter=" . urlencode((string)$targetApp['applicant_name']));
             exit;
         }
     } elseif ($action === 'reschedule_handover' && $targetAppId > 0) {
         $newDate = trim((string)($_POST['reschedule_date'] ?? ''));
         $newSlot = trim((string)($_POST['reschedule_slot'] ?? ''));
         $targetApp = db_get_application($targetAppId);
-        if ($targetApp && $newDate !== '') {
-            $formatted = date('l, M d, Y', strtotime($newDate)) . ' @ ' . ($newSlot ?: '2:00 PM');
-            $targetApp['interview_slot'] = $formatted;
-            db_save_or_update_application($targetApp);
-
-            $flashMessage = [
-                'type' => 'success',
-                'text' => "Handover appointment for " . htmlspecialchars($targetApp['pet_name']) . " rescheduled to " . htmlspecialchars($formatted) . ". Notification sent to " . htmlspecialchars($targetApp['applicant_name']) . "."
-            ];
+        $parsedTs = (preg_match('/^\d{4}-\d{2}-\d{2}$/', $newDate) === 1) ? strtotime($newDate) : false;
+        if (!$targetApp || $parsedTs === false || $parsedTs <= 0) {
+            header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=invalid_date&open_drawer=1");
+            exit;
         }
+        $formatted = date('l, M d, Y', $parsedTs) . ' @ ' . ($newSlot !== '' ? $newSlot : '2:00 PM');
+        $fd = [];
+        if (!empty($targetApp['form_data'])) {
+            $dec = is_array($targetApp['form_data']) ? $targetApp['form_data'] : json_decode((string)$targetApp['form_data'], true);
+            if (is_array($dec)) {
+                $fd = $dec;
+            }
+        }
+        $fd['pickup_slot'] = $formatted;
+        $fd['pickup_slot_updated_at'] = date('Y-m-d H:i:s');
+        $targetApp['interview_slot'] = $formatted;
+        $targetApp['form_data'] = json_encode($fd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        db_save_or_update_application($targetApp);
+
+        header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&rescheduled=1&open_drawer=1");
+        exit;
     } elseif ($action === 'report_no_show' && $targetAppId > 0) {
         $reason = urldecode(trim((string)($_POST['reason'] ?? 'Adopter failed to appear at designated handover window.')));
+        if ($reason === '') {
+            $reason = 'Adopter failed to appear at designated handover window.';
+        }
         $targetApp = db_get_application($targetAppId);
         if ($targetApp) {
-            $targetApp['notes'] = trim(($targetApp['notes'] ?? '') . "\n[" . date('Y-m-d H:i') . " Handover Flag: " . $reason . "]");
+            $fd = [];
+            if (!empty($targetApp['form_data'])) {
+                $dec = is_array($targetApp['form_data']) ? $targetApp['form_data'] : json_decode((string)$targetApp['form_data'], true);
+                if (is_array($dec)) {
+                    $fd = $dec;
+                }
+            }
+            $fd['no_show_flagged'] = true;
+            $fd['no_show_flagged_at'] = date('Y-m-d H:i:s');
+            $fd['no_show_reason'] = $reason;
+            $targetApp['form_data'] = json_encode($fd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $targetApp['notes'] = trim(($targetApp['notes'] ?? '') . "\n[" . date('Y-m-d H:i') . " Handover No-Show Flag (" . get_current_admin_name() . "): " . $reason . "]");
             db_save_or_update_application($targetApp);
 
-            $flashMessage = [
-                'type' => 'warning',
-                'text' => "No-show / follow-up ticket logged for " . htmlspecialchars($targetApp['applicant_name']) . " (" . htmlspecialchars($targetApp['pet_name']) . ")."
-            ];
+            header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&no_show_logged=1&open_drawer=1");
+            exit;
         }
     }
 }
@@ -157,7 +221,7 @@ function get_ready_app_payload(array $app): array {
         $contractSubtext = 'Pending adopter digital signature & legal execution';
     }
 
-    // 2) Fee settlement proof uploaded by adopter (ignore pre-patch fake sample)
+    // 2) Fee settlement proof uploaded by adopter (require actual uploaded proof path; ignore pre-patch fake sample)
     $payment = is_array($formDataDecoded['payment_settlement'] ?? null) ? $formDataDecoded['payment_settlement'] : null;
     $proofName = is_array($payment) ? trim((string)($payment['proof_name'] ?? '')) : '';
     $proofPath = is_array($payment) ? trim((string)($payment['proof_path'] ?? '')) : '';
@@ -167,7 +231,7 @@ function get_ready_app_payload(array $app): array {
         && $paymentRef !== ''
         && $proofName !== ''
         && $proofName !== 'gcash_payment_receipt_1500php_sample.png'
-        && ($proofPath !== '' || !empty($payment['submitted_at']));
+        && $proofPath !== '';
     $feeProofUrl = ($isFeeSettled && $proofPath !== '') ? ('../' . ltrim($proofPath, '/')) : '';
     if ($isFeeSettled) {
         $channelLabel = trim((string)($payment['channel'] ?? 'GCash'));
@@ -226,15 +290,25 @@ function get_ready_app_payload(array $app): array {
         $drawerBadge = $isContractPending ? 'Pending Ready Approval' : 'Under Review';
     }
 
-    if (!empty($app['finalized_at'])) {
-        $pickupSlot = date('l, M d, Y @ g:i A', strtotime($app['finalized_at']));
-    } elseif (!empty($app['interview_slot']) && $app['interview_slot'] !== 'Not Scheduled') {
-        $pickupSlot = $app['interview_slot'];
-    } elseif (!empty($app['created_at'])) {
-        $pickupSlot = date('l, M d, Y @ 2:00 PM', strtotime($app['created_at'] . ' + 3 days'));
+    $savedPickupSlot = trim((string)($formDataDecoded['pickup_slot'] ?? ''));
+    $interviewSlotRaw = trim((string)($app['interview_slot'] ?? ''));
+    $finTs = !empty($app['finalized_at']) ? strtotime((string)$app['finalized_at']) : false;
+    $createdTs = !empty($app['created_at']) ? strtotime((string)$app['created_at'] . ' + 3 days') : false;
+
+    if ($savedPickupSlot !== '') {
+        $pickupSlot = $savedPickupSlot;
+    } elseif ($interviewSlotRaw !== '' && strcasecmp($interviewSlotRaw, 'Not Scheduled') !== 0) {
+        $pickupSlot = $interviewSlotRaw;
+    } elseif ($finTs !== false && $finTs > 0) {
+        $pickupSlot = date('l, M d, Y @ g:i A', $finTs);
+    } elseif ($createdTs !== false && $createdTs > 0) {
+        $pickupSlot = date('l, M d, Y @ 2:00 PM', $createdTs);
     } else {
-        $pickupSlot = 'Friday, Oct 16, 2026 @ 2:00 PM';
+        $pickupSlot = 'Pending Pickup Schedule';
     }
+
+    $noShowFlagged = !empty($formDataDecoded['no_show_flagged']);
+    $noShowReason = trim((string)($formDataDecoded['no_show_reason'] ?? ''));
 
     if (is_array($listing) && !empty($listing['medical_notes'])) {
         $clinicalNotes = trim((string)$listing['medical_notes']) . (!empty($listing['health_status']) ? ' (Status: ' . $listing['health_status'] . ')' : '');
@@ -260,7 +334,9 @@ function get_ready_app_payload(array $app): array {
         'location' => $location,
         'fee' => $fee,
         'microchip' => $microchip,
-        'notes' => $notes,
+        'notes' => trim((string)$notes),
+        'noShowFlagged' => $noShowFlagged,
+        'noShowReason' => $noShowReason,
         'phaseLabel' => $phaseLabel,
         'drawerBadge' => $drawerBadge,
         'phaseBadgeBg' => $phaseBadgeBg,
@@ -287,26 +363,37 @@ function get_ready_app_payload(array $app): array {
 }
 }
 
-// Compute KPI counts across eligible ready-for-adoption applications
+// Compute live KPI counts across eligible ready-for-adoption applications
 $scheduledTodayCount = 0;
 $awaitingHandoverCount = 0;
 $pendingSignoffsCount = 0;
 $completedTransfersCount = 0;
+$medicalReadyCount = 0;
+$todayDateDisplay = date('M d, Y');
+$todayIso = date('Y-m-d');
 
+$queueClientData = [];
 foreach ($allApplications as $app) {
-    $st = strtolower(trim((string)($app['status'] ?? '')));
-    $isFinalized = in_array($st, ['finalized', 'adopted'], true) || (!empty($app['finalized_at']) && $st !== 'approved' && $st !== 'contract_pending');
-    $isApproved = ($st === 'approved');
+    $payloadItem = get_ready_app_payload($app);
+    $queueClientData[(int)$app['id']] = $payloadItem;
 
-    if ($isFinalized) {
+    if (!empty($payloadItem['isMedicalPrepared'])) {
+        $medicalReadyCount++;
+    }
+    if (!empty($payloadItem['isFinalized'])) {
         $completedTransfersCount++;
-    } elseif ($isApproved) {
+    } elseif (!empty($payloadItem['isApproved'])) {
         $awaitingHandoverCount++;
-        $scheduledTodayCount++;
+        $slotStr = (string)($payloadItem['pickupSlot'] ?? '');
+        if (stripos($slotStr, $todayDateDisplay) !== false || stripos($slotStr, $todayIso) !== false || stripos($slotStr, 'Today') !== false) {
+            $scheduledTodayCount++;
+        }
     } else {
         $pendingSignoffsCount++;
     }
 }
+$totalReadyTracked = count($allApplications);
+$medicalReadyPct = $totalReadyTracked > 0 ? (int)round(($medicalReadyCount / $totalReadyTracked) * 100) : 0;
 
 // Filter the queue based on search & filters
 $queue = [];
@@ -405,17 +492,11 @@ if (!$selectedApp && !empty($queue)) {
     }
 }
 
-// Build pre-rendered payload for the selected application
-$selectedPayload = $selectedApp ? get_ready_app_payload($selectedApp) : null;
-
-// Map all applications for instant client-side inspection
-$queueClientData = [];
-foreach ($allApplications as $app) {
-    $queueClientData[(int)$app['id']] = get_ready_app_payload($app);
-}
+// Build pre-rendered payload for the selected application (reuse precomputed client map)
+$selectedPayload = $selectedApp ? ($queueClientData[(int)$selectedApp['id']] ?? get_ready_app_payload($selectedApp)) : null;
 ?>
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons|Material+Icons+Outlined"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"><link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet">
+<link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"><link rel="stylesheet" href="../assets/vendor/fonts/material-symbols.css"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="../assets/vendor/tailwindcss.js"></script><script id="tailwind-config">tailwind.config = {
     darkMode: "class",
     theme: {
       extend: {
@@ -513,7 +594,7 @@ foreach ($allApplications as $app) {
         }
       },
     },
-  }</script><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"><style>body, * { font-family: 'Poppins', sans-serif !important; } body, main { background-color: #F2F2F2 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-low, .bg-surface-container-high, .bg-surface-container-highest, .bg-surface-container, .bg-surface { background-color: #FFFFFF !important; } .bg-surface-container-lowest { background-color: #FFFFFF !important; } #handover-drawer, aside { background-color: #FFFFFF !important; } .text-on-surface, h1, span.font-bold, .font-headline-xl, .font-headline-lg, .font-headline-sm { color: #1F1F1F !important; } .text-primary, .material-symbols-outlined.text-primary { color: #E05A4F !important; } .bg-primary { background-color: #E05A4F !important; } .hover\:bg-primary-container:hover { background-color: #c94940 !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .bg-primary-fixed\/20 { background-color: #FFE1DD !important; } .bg-primary\/5 { background-color: #FFE1DD !important; } .text-\[\#065f46\], .text-\[\#059669\] { color: #4CAF50 !important; } .bg-\[\#10b981\], .bg-\[\#059669\] { background-color: #4CAF50 !important; } .bg-\[\#d1fae5\] { background-color: #E8F5E9 !important; } .text-error, .text-\[\#991b1b\] { color: #E53935 !important; } .bg-error-container, .bg-\[\#fee2e2\] { background-color: #FFEBEE !important; } .bg-\[\#dc2626\] { background-color: #E53935 !important; } .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40 { border-color: #E6E6E6 !important; }</style><style id="icon-fix">
+  }</script><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"><style>body, input, button, select, textarea, h1, h2, h3, h4, p, label, table, td, th { font-family: 'Poppins', sans-serif; } .font-code-num, .font-mono { font-family: 'JetBrains Mono', monospace !important; } body, main { background-color: #F2F2F2 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface { background-color: #FFFFFF !important; } .bg-surface-container-low { background-color: #FAF8F7 !important; } .bg-surface-container, .bg-surface-container-high, .bg-surface-container-highest { background-color: #F3EFEF !important; } #handover-drawer, aside { background-color: #FFFFFF !important; } .text-on-surface, h1, .font-headline-xl, .font-headline-lg { color: #1F1F1F !important; } .text-primary, .material-symbols-outlined.text-primary { color: #E05A4F !important; } .bg-primary { background-color: #E05A4F !important; } .hover\:bg-primary-container:hover { background-color: #c94940 !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .bg-primary-fixed\/20 { background-color: #FFF5F4 !important; } .bg-primary\/5 { background-color: #FFF5F4 !important; } .text-\[\#065f46\], .text-\[\#059669\] { color: #2E7D32 !important; } .bg-\[\#10b981\], .bg-\[\#059669\] { background-color: #4CAF50 !important; } .bg-\[\#d1fae5\] { background-color: #E8F5E9 !important; } .text-error, .text-\[\#991b1b\] { color: #E53935 !important; } .bg-error-container, .bg-\[\#fee2e2\] { background-color: #FFEBEE !important; } .bg-\[\#dc2626\] { background-color: #E53935 !important; } .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40 { border-color: #E6E6E6 !important; }</style><style id="icon-fix">
   .material-symbols-outlined,
   .material-icons,
   .material-icons-outlined,
@@ -535,15 +616,32 @@ foreach ($allApplications as $app) {
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'liga';
   }
-</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased" style="background-color: rgb(242, 242, 242); color: rgb(31, 31, 31);"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between" style="background-color: rgb(255, 255, 255); border-bottom: 1px solid rgb(230, 230, 230);"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Ready for Adoption</span></div><div class="flex items-center gap-space-lg"><form action="READY_FOR_ADOPTION_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" value="<?= htmlspecialchars($search) ?>" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased" style="background-color: rgb(242, 242, 242); color: rgb(31, 31, 31);"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between" style="background-color: rgb(255, 255, 255); border-bottom: 1px solid rgb(230, 230, 230);"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Ready for Adoption</span></div><div class="flex items-center gap-space-lg"><form action="READY_FOR_ADOPTION_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" value="<?= htmlspecialchars($search) ?>" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= get_admin_alert_badge_count() ?></span></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 
-<?php if ($flashMessage): ?>
-  <div class="mb-4 p-4 rounded-xl flex items-center justify-between shadow-sm <?= $flashMessage['type'] === 'success' ? 'bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]' : 'bg-[#FFF3E0] text-[#E65100] border border-[#FFE0B2]' ?>">
+<?php if ($flashMessage):
+  $fmType = $flashMessage['type'] ?? 'success';
+  $fmClasses = match ($fmType) {
+      'success' => 'bg-[#E8F5E9] text-[#2E7D32] border border-[#C8E6C9]',
+      'error' => 'bg-[#FFEBEE] text-[#B71C1C] border border-[#EF9A9A]',
+      default => 'bg-[#FFF3E0] text-[#E65100] border border-[#FFE0B2]',
+  };
+  $fmIcon = match ($fmType) {
+      'success' => 'check_circle',
+      'error' => 'error',
+      default => 'warning',
+  };
+?>
+  <div class="mb-4 mt-4 p-4 rounded-xl flex items-center justify-between shadow-sm <?= $fmClasses ?>">
     <div class="flex items-center gap-3">
-      <span class="material-symbols-outlined text-[22px]"><?= $flashMessage['type'] === 'success' ? 'check_circle' : 'warning' ?></span>
-      <span class="text-sm font-semibold"><?= $flashMessage['text'] ?></span>
+      <span class="material-symbols-outlined text-[22px]"><?= $fmIcon ?></span>
+      <span class="text-sm font-semibold">
+        <?= htmlspecialchars($flashMessage['text']) ?>
+        <?php if (!empty($flashMessage['link_href'])): ?>
+          <a href="<?= htmlspecialchars($flashMessage['link_href']) ?>" class="underline font-bold ml-2"><?= htmlspecialchars($flashMessage['link_label'] ?? 'View →') ?></a>
+        <?php endif; ?>
+      </span>
     </div>
-    <button onclick="this.parentElement.remove()" class="text-secondary hover:text-on-surface transition-colors">
+    <button onclick="this.parentElement.remove()" class="text-secondary hover:text-on-surface transition-colors" type="button">
       <span class="material-symbols-outlined text-[18px]">close</span>
     </button>
   </div>
@@ -561,7 +659,7 @@ foreach ($allApplications as $app) {
 <p class="font-body-md text-body-md text-secondary mt-0.5">Coordinate confirmed pickup schedules, verify physical checklist prerequisites, and finalize custody transfers.</p>
 </div>
 <div class="flex items-center gap-space-sm">
-<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="h-9 px-space-md rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="h-9 px-space-md rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm flex items-center gap-space-xs transition-colors shadow-sm" type="button">
 <span class="material-symbols-outlined text-[18px]">tune</span>
 <span class="">View Preferences</span>
 </button>
@@ -580,12 +678,12 @@ foreach ($allApplications as $app) {
 </span>
 </div>
 <div class="my-2 flex items-baseline gap-space-xs">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= $scheduledTodayCount ?></span>
-<span class="font-label-sm text-label-sm text-secondary">appointments</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= (int)$scheduledTodayCount ?></span>
+<span class="font-label-sm text-label-sm text-secondary">appointment<?= $scheduledTodayCount === 1 ? '' : 's' ?></span>
 </div>
 <div class="flex items-center gap-1 font-label-sm text-label-sm text-[#065f46]">
 <span class="material-symbols-outlined text-[14px]">check_circle</span>
-<span class="font-medium">On-track capacity: 100%</span>
+<span class="font-medium"><?= (int)$awaitingHandoverCount ?> total awaiting pickup</span>
 </div>
 </div>
 <div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col justify-between">
@@ -596,12 +694,12 @@ foreach ($allApplications as $app) {
 </span>
 </div>
 <div class="my-2 flex items-baseline gap-space-xs">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= $awaitingHandoverCount ?></span>
-<span class="font-label-sm text-label-sm text-secondary">active dossiers</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= (int)$awaitingHandoverCount ?></span>
+<span class="font-label-sm text-label-sm text-secondary">active dossier<?= $awaitingHandoverCount === 1 ? '' : 's' ?></span>
 </div>
 <div class="flex items-center gap-1 font-label-sm text-label-sm text-primary font-medium">
 <span class="material-symbols-outlined text-[14px]">priority_high</span>
-<span class=""><?= $pendingSignoffsCount ?> pending guardian sign-offs</span>
+<span class=""><?= (int)$pendingSignoffsCount ?> pending ready approval</span>
 </div>
 </div>
 <div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col justify-between">
@@ -612,28 +710,28 @@ foreach ($allApplications as $app) {
 </span>
 </div>
 <div class="my-2 flex items-baseline gap-space-xs">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-none">100%</span>
-<span class="font-label-sm text-label-sm text-secondary">verified</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= (int)$medicalReadyPct ?>%</span>
+<span class="font-label-sm text-label-sm text-secondary"><?= (int)$medicalReadyCount ?>/<?= (int)$totalReadyTracked ?> cleared</span>
 </div>
 <div class="flex items-center gap-1 font-label-sm text-label-sm text-[#065f46]">
 <span class="material-symbols-outlined text-[14px]">verified</span>
-<span class="font-medium">DVM Marco Reyes certified</span>
+<span class="font-medium">Dr. Elena Santos, DVM</span>
 </div>
 </div>
 <div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col justify-between">
 <div class="flex items-center justify-between">
-<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-semibold">Avg. Handover Time</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-semibold">Completed Transfers</span>
 <span class="p-1 rounded bg-surface-container text-secondary">
-<span class="material-symbols-outlined text-[18px]">timer</span>
+<span class="material-symbols-outlined text-[18px]">verified</span>
 </span>
 </div>
 <div class="my-2 flex items-baseline gap-space-xs">
-<span class="font-code-num text-[28px] font-bold text-on-surface leading-none">12</span>
-<span class="font-headline-sm text-headline-sm text-secondary">min</span>
+<span class="font-code-num text-[28px] font-bold text-on-surface leading-none"><?= (int)$completedTransfersCount ?></span>
+<span class="font-headline-sm text-headline-sm text-secondary">finalized</span>
 </div>
 <div class="flex items-center gap-1 font-label-sm text-label-sm text-secondary">
-<span class="material-symbols-outlined text-[14px]">trending_down</span>
-<span class="">-3 min against weekly baseline</span>
+<span class="material-symbols-outlined text-[14px]">pets</span>
+<span class="">Custody transferred to adopters</span>
 </div>
 </div>
 </div>
@@ -768,6 +866,23 @@ foreach ($allApplications as $app) {
 <!-- Handover Drawer Backdrop & Aside Panel -->
 <div class="fixed inset-0 bg-on-surface/40 z-50 backdrop-blur-[2px] transition-opacity duration-200" id="drawer-backdrop" onclick="toggleDrawer(false)" style="opacity: 0; pointer-events: none;"></div>
 <aside class="fixed top-0 right-0 h-screen w-full max-w-[560px] bg-surface-container-lowest z-50 shadow-2xl flex flex-col justify-between overflow-hidden transition-transform duration-200" id="handover-drawer" style="background-color: #FFFFFF; transform: translateX(100%);">
+<?php if (!$selectedPayload): ?>
+<div class="p-space-lg bg-surface-container-low flex items-center justify-between border-b border-outline-variant/20">
+  <div class="flex items-center gap-2">
+    <span class="p-1 rounded bg-primary-fixed text-primary"><span class="material-symbols-outlined text-[20px]">transfer_within_a_station</span></span>
+    <span class="font-headline-lg text-headline-lg text-on-surface font-bold">Adoption Handover</span>
+  </div>
+  <button class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary hover:text-on-surface transition-colors" onclick="toggleDrawer(false)" title="Close drawer" type="button">
+    <span class="material-symbols-outlined text-[20px]">close</span>
+  </button>
+</div>
+<div class="flex-1 flex flex-col items-center justify-center p-10 text-center gap-3">
+  <span class="material-symbols-outlined text-5xl text-slate-300">inventory_2</span>
+  <h3 class="font-headline-md text-on-surface font-bold">No Handover Dossier Selected</h3>
+  <p class="font-body-sm text-secondary max-w-xs">Once an application reaches Contract Review or Ready for Adoption, select it from the queue to manage pickup scheduling, pre-flight checklists, and custody transfer.</p>
+  <a href="Adoption_Contracts.php" class="mt-2 px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors">Go to Adoption Contracts</a>
+</div>
+<?php else: ?>
 <div class="p-space-lg bg-surface-container-low flex flex-col gap-space-sm shrink-0">
 <div class="flex items-center justify-between">
 <div class="flex items-center gap-2">
@@ -776,7 +891,7 @@ foreach ($allApplications as $app) {
 </span>
 <div class="flex flex-col">
 <span class="font-headline-lg text-headline-lg text-on-surface font-bold">Adoption Handover</span>
-<span class="font-code-num text-[11px] text-secondary">Case <span id="drawer-case-id"><?= htmlspecialchars($selectedPayload['refId'] ?? '#HO-2026-9942') ?></span> • <span id="drawer-shelter-top"><?= htmlspecialchars($selectedPayload['shelter'] ?? 'Quezon City Animal Shelter') ?></span></span>
+<span class="font-code-num text-[11px] text-secondary">Case <span id="drawer-case-id"><?= htmlspecialchars($selectedPayload['refId']) ?></span> • <span id="drawer-shelter-top"><?= htmlspecialchars($selectedPayload['shelter']) ?></span></span>
 </div>
 </div>
 <button class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-secondary hover:text-on-surface transition-colors" onclick="toggleDrawer(false)" title="Close drawer" type="button">
@@ -787,20 +902,20 @@ foreach ($allApplications as $app) {
 <div class="flex items-center gap-space-sm">
 <div class="relative flex items-center">
 <div class="w-12 h-12 rounded-lg bg-surface-container overflow-hidden border border-slate-200">
-<img id="drawer-pet-image" class="w-full h-full object-cover" loading="lazy" decoding="async" alt="<?= htmlspecialchars($selectedPayload['petName'] ?? 'Bella') ?>" src="<?= htmlspecialchars($selectedPayload['petPhoto'] ?? get_admin_pet_image('Bella')) ?>" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
+<img id="drawer-pet-image" class="w-full h-full object-cover" loading="lazy" decoding="async" alt="<?= htmlspecialchars($selectedPayload['petName']) ?>" src="<?= htmlspecialchars($selectedPayload['petPhoto']) ?>" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
 </div>
 <div class="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center -ml-3 shadow-md">
 <span class="material-symbols-outlined text-primary text-[15px]">favorite</span>
 </div>
 </div>
 <div class="flex flex-col">
-<span id="drawer-pet-applicant-title" class="font-headline-sm text-headline-sm text-on-surface font-bold"><?= htmlspecialchars($selectedPayload['petName'] ?? 'Bella') ?>'s Adoption by <?= htmlspecialchars($selectedPayload['applicantName'] ?? 'Verified Adopter') ?></span>
-<span id="drawer-subtitle" class="font-label-sm text-label-sm text-secondary">Contract ID <?= htmlspecialchars($selectedPayload['refId'] ?? '#AC-9942') ?> • Pet Catalog <?= htmlspecialchars($selectedPayload['petId'] ?? '#P-8812') ?></span>
+<span id="drawer-pet-applicant-title" class="font-headline-sm text-headline-sm text-on-surface font-bold"><?= htmlspecialchars($selectedPayload['petName']) ?>'s Adoption by <?= htmlspecialchars($selectedPayload['applicantName']) ?></span>
+<span id="drawer-subtitle" class="font-label-sm text-label-sm text-secondary">Contract ID <?= htmlspecialchars($selectedPayload['refId']) ?> • Pet Catalog <?= htmlspecialchars($selectedPayload['petId']) ?></span>
 </div>
 </div>
-<span id="drawer-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full <?= $selectedPayload['phaseBadgeBg'] ?? 'bg-[#d1fae5]' ?> <?= $selectedPayload['phaseBadgeText'] ?? 'text-[#065f46]' ?> font-label-sm text-label-sm font-bold shadow-xs">
+<span id="drawer-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full <?= $selectedPayload['phaseBadgeBg'] ?> <?= $selectedPayload['phaseBadgeText'] ?> font-label-sm text-label-sm font-bold shadow-xs">
 <span class="material-symbols-outlined text-[14px]">check_circle</span>
-<span id="drawer-status-badge-text"><?= htmlspecialchars($selectedPayload['drawerBadge'] ?? 'Approved & Ready') ?></span>
+<span id="drawer-status-badge-text"><?= htmlspecialchars($selectedPayload['drawerBadge']) ?></span>
 </span>
 </div>
 </div>
@@ -962,7 +1077,7 @@ Save Slot
 <span id="drawer-check-contract-sub" class="font-code-num text-[11px] <?= $selContractOk ? 'text-secondary' : 'text-[#92400e]' ?>"><?= htmlspecialchars($selectedPayload['contractSubtext'] ?? 'Pending adopter digital signature & legal execution') ?></span>
 </div>
 </div>
-<a id="drawer-contract-link" href="Adoption_Contracts_.php?pet=<?= urlencode($selectedPayload['petName'] ?? 'Bella') ?>" class="text-tertiary hover:text-primary transition-colors p-1" title="View Agreement Transcript">
+<a id="drawer-contract-link" href="Adoption_Contracts.php?app_id=<?= (int)($selectedPayload['id'] ?? 0) ?>&amp;pet=<?= urlencode($selectedPayload['petName'] ?? '') ?>" class="text-tertiary hover:text-primary transition-colors p-1" title="View Agreement Transcript">
 <span class="material-symbols-outlined text-[18px]">visibility</span>
 </a>
 </div>
@@ -990,11 +1105,25 @@ Save Slot
 <span id="drawer-check-medical-sub" class="font-code-num text-[11px] <?= $selMedOk ? 'text-secondary' : 'text-[#92400e]' ?>"><?= htmlspecialchars($selectedPayload['medicalSubtext'] ?? 'Awaiting full veterinary clearance in Intake & Health Management') ?></span>
 </div>
 </div>
-<a id="drawer-medical-link" href="INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=<?= urlencode($selectedPayload['petName'] ?? 'Bella') ?>" class="text-tertiary hover:text-primary transition-colors p-1" title="Inspect Certifications">
+<a id="drawer-medical-link" href="INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=<?= urlencode($selectedPayload['petName'] ?? '') ?>" class="text-tertiary hover:text-primary transition-colors p-1" title="Inspect Certifications">
 <span class="material-symbols-outlined text-[18px]">open_in_new</span>
 </a>
 </div>
 </div>
+</div>
+<!-- Handover & No-Show Notes Log -->
+<div id="drawer-notes-section" class="<?= (!empty($selectedPayload['noShowFlagged']) || !empty($selectedPayload['notes'])) ? 'flex' : 'hidden' ?> flex-col gap-1.5 p-space-sm rounded-xl bg-[#FFF8F6] border border-[#F5D6D0]">
+  <div class="flex items-center justify-between gap-2">
+    <span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold flex items-center gap-1">
+      <span class="material-symbols-outlined text-[14px] text-primary">history_edu</span>
+      <span>Recent Handover &amp; Follow-Up Notes</span>
+    </span>
+    <span id="drawer-noshow-badge" class="<?= !empty($selectedPayload['noShowFlagged']) ? 'inline-flex' : 'hidden' ?> items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFEBEE] text-[#B71C1C] font-label-sm text-[10px] font-bold uppercase">
+      <span class="material-symbols-outlined text-[12px]">warning</span>
+      No-Show Flagged
+    </span>
+  </div>
+  <pre id="drawer-notes-content" class="font-body-sm text-[12px] text-on-surface whitespace-pre-wrap break-words m-0 leading-relaxed"><?= htmlspecialchars($selectedPayload['notes'] ?? '') ?></pre>
 </div>
 </div>
 <div class="p-space-lg bg-surface-container-low flex flex-col gap-space-sm shrink-0 shadow-lg">
@@ -1038,12 +1167,13 @@ Transfers pet to archive and releases shelter physical custody responsibility.
 </button>
 </div>
 </div>
+<?php endif; ?>
 </aside>
 
 <script>
     const applicationsMap = <?= json_encode($queueClientData, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-    let currentDrawerPetName = <?= json_encode($selectedPayload['petName'] ?? 'Bella') ?>;
-    let currentDrawerApplicantName = <?= json_encode($selectedPayload['applicantName'] ?? 'Verified Adopter') ?>;
+    let currentDrawerPetName = <?= json_encode($selectedPayload['petName'] ?? '') ?>;
+    let currentDrawerApplicantName = <?= json_encode($selectedPayload['applicantName'] ?? '') ?>;
     let currentChecklistCount = <?= (int)($selectedPayload['checklistCompletedCount'] ?? 0) ?>;
     let currentFeeProofUrl = <?= json_encode($selectedPayload['feeProofUrl'] ?? '') ?>;
 
@@ -1197,9 +1327,26 @@ Transfers pet to archive and releases shelter physical custody responsibility.
       }
 
       const contractLink = document.getElementById('drawer-contract-link');
-      if (contractLink) contractLink.href = 'Adoption_Contracts_.php?pet=' + encodeURIComponent(data.petName);
+      if (contractLink) contractLink.href = 'Adoption_Contracts.php?app_id=' + encodeURIComponent(data.id) + '&pet=' + encodeURIComponent(data.petName);
       const medicalLink = document.getElementById('drawer-medical-link');
       if (medicalLink) medicalLink.href = 'INTAKE_AND_HEALTH_MANAGEMENT_V1.php?pet=' + encodeURIComponent(data.petName);
+
+      // Recent Handover Notes & No-Show Flag
+      const notesSection = document.getElementById('drawer-notes-section');
+      const notesContent = document.getElementById('drawer-notes-content');
+      const noShowBadge = document.getElementById('drawer-noshow-badge');
+      const hasNotes = Boolean((data.notes || '').trim());
+      if (notesSection) {
+        notesSection.classList.toggle('hidden', !hasNotes && !data.noShowFlagged);
+        notesSection.classList.toggle('flex', hasNotes || !!data.noShowFlagged);
+      }
+      if (notesContent) {
+        notesContent.textContent = data.notes || (data.noShowReason ? ('No-Show Flagged: ' + data.noShowReason) : '');
+      }
+      if (noShowBadge) {
+        noShowBadge.classList.toggle('hidden', !data.noShowFlagged);
+        noShowBadge.classList.toggle('inline-flex', !!data.noShowFlagged);
+      }
 
       // Hidden form inputs & footer button visibility
       const handoverAppId = document.getElementById('handover-form-app-id');

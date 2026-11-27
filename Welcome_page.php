@@ -4,8 +4,25 @@ if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
 require_once __DIR__ . '/adoption_flow.php';
-define('ADOPTLY_PET_DATA_ONLY', true);
+require_once __DIR__ . '/database/db.php';
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+  define('ADOPTLY_PET_DATA_ONLY', true);
+}
 require_once __DIR__ . '/php/Browse_page.php';
+
+if (empty($_SESSION['loggedInUser']) && function_exists('db_try_auto_login_remembered_user')) {
+  db_try_auto_login_remembered_user();
+}
+$loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($loggedInUser !== '') {
+  $susp = db_is_user_suspended($loggedInUser);
+  if (!empty($susp['blocked'])) {
+    db_clear_user_session_keys();
+    $loggedInUser = '';
+  } else {
+    db_restore_user_session($loggedInUser);
+  }
+}
 
 $profileStrength = adoption_flow_overall_percent();
 $completedProfileStages = count(array_filter(
@@ -13,7 +30,7 @@ $completedProfileStages = count(array_filter(
   static fn(string $step): bool => adoption_flow_percent($step) === 100
 ));
 $fullName = trim((string)($_SESSION['full_name'] ?? ''));
-$isLoggedIn = trim((string)($_SESSION['loggedInUser'] ?? '')) !== '';
+$isLoggedIn = $loggedInUser !== '';
 $displayName = $fullName !== '' ? $fullName : 'New Adopter';
 $savedProfile = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
 $firstName = trim((string)($savedProfile['first_name'] ?? ''));
@@ -56,9 +73,10 @@ function welcome_format_pet_card(array $pet, string $speciesLabel): array
     'Minnie' => 'Small', 'Yenyen' => 'Large', 'Orange' => 'Large', 'Jen' => 'Large', 'Willow' => 'Large',
   ];
 
+  $fromDb = !empty($pet['from_db']);
   $name = trim((string)($pet['name'] ?? 'Adoptly Pet'));
-  $rawAge = (string)($pet['age'] ?? '');
-  $months = $ageMonthsMap[$name] ?? null;
+  $rawAge = trim((string)($pet['age'] ?? ''));
+  $months = ($fromDb && $rawAge !== '') ? null : ($ageMonthsMap[$name] ?? null);
   if ($months === null && $rawAge !== '' && !preg_match('/<|under\b|\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+/i', $rawAge)) {
     if (preg_match('/(\d+(?:\.\d+)?)\s*(?:years?|\byrs?\b)/i', $rawAge, $ym) || preg_match('/(\d+(?:\.\d+)?)\s*(?:months?|\bmos?\b)/i', $rawAge, $mm)) {
       $yVal = isset($ym[1]) ? (float)$ym[1] : 0.0;
@@ -85,11 +103,14 @@ function welcome_format_pet_card(array $pet, string $speciesLabel): array
   }
 
   $rawColor = trim((string)($pet['color'] ?? ''));
-  $colorLabel = ($rawColor !== '' && !preg_match('/^(mixed|brown|black|white)$/i', $rawColor))
+  $colorLabel = ($fromDb && $rawColor !== '' && strcasecmp($rawColor, 'mixed') !== 0)
     ? str_replace('|', '/', $rawColor)
-    : ($colorMap[$name] ?? ($rawColor !== '' ? ucfirst($rawColor) : 'Mixed'));
+    : (($rawColor !== '' && !preg_match('/^(mixed|brown|black|white)$/i', $rawColor))
+      ? str_replace('|', '/', $rawColor)
+      : ($colorMap[$name] ?? ($rawColor !== '' ? ucfirst($rawColor) : 'Mixed')));
 
-  $rawSize = (string)($sizeMap[$name] ?? ($pet['size'] ?? 'medium'));
+  $dbSize = trim((string)($pet['size'] ?? ''));
+  $rawSize = ($fromDb && $dbSize !== '') ? $dbSize : (string)($sizeMap[$name] ?? ($dbSize !== '' ? $dbSize : 'medium'));
   $sizeLabel = preg_match('/^(small|medium|large)\b/i', trim($rawSize), $sm) ? ucfirst(strtolower($sm[1])) : ucfirst($rawSize);
 
   return [
@@ -175,11 +196,9 @@ $featuredPets = welcome_select_featured_species_pets($catalogPets);
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title><?= htmlspecialchars($pageTitle) ?></title>
 <!-- Google Fonts: Poppins & Plus Jakarta Sans -->
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet"/>
+<link href="assets/vendor/fonts/fonts.css" rel="stylesheet"/>
 <!-- Tailwind CSS v3 -->
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script src="assets/vendor/tailwindcss.js"></script>
 <script>
   tailwind.config = {
     theme: {
@@ -303,7 +322,7 @@ We're so excited to help you find your new best friend. Your personalized dashbo
 </div>
 <h3 class="text-lg font-bold text-gray-900 mb-1">Explore Adoption Process</h3>
 <p class="text-xs text-gray-500 mb-4 leading-relaxed">Learn the step-by-step roadmap from application screening to bringing your pet home.</p>
-<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-[11px] font-medium text-blue-600 mb-6"><span>📑 4 Simple Steps</span></div>
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-[11px] font-medium text-blue-600 mb-6"><span>📑 7 Simple Steps</span></div>
 </div>
 <a class="w-full py-2.5 px-4 bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-center font-medium rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5" href="Html/Adoption_process.html"><span>Explore Adoption Process</span><span>→</span></a>
 </article>
@@ -350,6 +369,11 @@ We're so excited to help you find your new best friend. Your personalized dashbo
           data-pet-type="<?= htmlspecialchars($pet['type'], ENT_QUOTES, 'UTF-8') ?>"
           data-pet-breed="<?= htmlspecialchars($pet['breed'], ENT_QUOTES, 'UTF-8') ?>"
           data-pet-img="<?= htmlspecialchars($pet['img'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-location="<?= htmlspecialchars($pet['location'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-age="<?= htmlspecialchars($pet['age'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-gender="<?= htmlspecialchars($pet['gender'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-size="<?= htmlspecialchars($pet['size'], ENT_QUOTES, 'UTF-8') ?>"
+          data-pet-color="<?= htmlspecialchars($pet['color'], ENT_QUOTES, 'UTF-8') ?>"
           data-pet-status="<?= htmlspecialchars($pet['status'], ENT_QUOTES, 'UTF-8') ?>"
           class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-gray-400 hover:text-brand-coral transition-colors z-10"
           type="button">
@@ -445,7 +469,12 @@ document.addEventListener('DOMContentLoaded', function () {
         name: name,
         type: btn.dataset.petType || '',
         img: btn.dataset.petImg || (img ? img.getAttribute('src') : ''),
+        location: btn.dataset.petLocation || '',
         breed: btn.dataset.petBreed || (breedP ? breedP.textContent.trim() : ''),
+        age: btn.dataset.petAge || '',
+        gender: btn.dataset.petGender || '',
+        size: btn.dataset.petSize || '',
+        color: btn.dataset.petColor || '',
         status: btn.dataset.petStatus || 'available'
       });
       refreshWishlistUI();

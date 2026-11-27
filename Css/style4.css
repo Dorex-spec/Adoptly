@@ -50,12 +50,12 @@ ul{padding:0;list-style:none}
 .main-nav__link.is-active{background:var(--coral-l);color:var(--coral)}
 .header-actions{display:flex;align-items:center;gap:12px;justify-self:end}
 
-.user-pill{display:flex;align-items:center;gap:10px;padding:4px 14px 4px 4px;border:1px solid var(--border);border-radius:99px;background:#fff;cursor:pointer;text-align:left}
-.user-pill:hover{border-color:var(--coral)}
-.user-pill__text{display:flex;flex-direction:column;line-height:1.2}
-.user-pill__text strong{font-size:13px;font-weight:600}
-.user-pill__text small{font-size:11px;color:var(--muted)}
-.avatar{
+.header .user-pill{display:flex;align-items:center;gap:10px;padding:4px 14px 4px 4px;border:1px solid var(--border);border-radius:99px;background:#fff;cursor:pointer;text-align:left}
+.header .user-pill:hover{border-color:var(--coral)}
+.header .user-pill__text{display:flex;flex-direction:column;line-height:1.2}
+.header .user-pill__text strong{font-size:13px;font-weight:600}
+.header .user-pill__text small{font-size:11px;color:var(--muted)}
+.header .avatar{
   width:34px;height:34px;border-radius:50%;
   background:var(--coral);color:#fff;
   display:inline-flex;align-items:center;justify-content:center;
@@ -233,8 +233,8 @@ ul{padding:0;list-style:none}
   .grid--2,.grid--3{grid-template-columns:1fr}
   .form-head{flex-direction:column}
   .form-card,.banner{padding:20px}
-  .user-pill__text{display:none}
-  .user-pill{padding:4px}
+  .header .user-pill__text{display:none}
+  .header .user-pill{padding:4px}
   .footer-grid{grid-template-columns:1fr}
   .meter{min-width:140px}
 }

@@ -4,8 +4,226 @@ require_once __DIR__ . '/adoption_flow.php';
 adoption_flow_guard('security');
 require_once __DIR__ . '/profile_data.php';
 
+$loggedEmail = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
+
+// Load existing security_settings from DB/session so sub-actions preserve all fields
+$existingSecuritySettings = is_array($_SESSION['security_settings'] ?? null) ? $_SESSION['security_settings'] : [];
+if ($loggedEmail !== '' && function_exists('db_get_user_profile_data')) {
+    $dbProfSec = db_get_user_profile_data($loggedEmail);
+    if (!empty($dbProfSec['security_settings']) && is_array($dbProfSec['security_settings'])) {
+        $existingSecuritySettings = array_merge($existingSecuritySettings, $dbProfSec['security_settings']);
+    }
+}
+
+$verifyCurrentUserPassword = static function (string $plainPassword) use ($loggedEmail): bool {
+    if ($plainPassword === '') {
+        return false;
+    }
+    $hash = '';
+    if ($loggedEmail !== '' && function_exists('db_get_user')) {
+        $freshUser = db_get_user($loggedEmail);
+        if (is_array($freshUser) && !empty($freshUser['password_hash'])) {
+            $hash = (string)$freshUser['password_hash'];
+        }
+    }
+    if ($hash === '') {
+        $hash = (string)($_SESSION['account_password_hash'] ?? '');
+    }
+    return $hash !== '' && password_verify($plainPassword, $hash);
+};
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_action'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $secAction = trim((string)($_POST['security_action'] ?? ''));
+
+    if ($secAction === 'send_backup_code') {
+        $backupEmail = strtolower(trim((string)($_POST['backup_email'] ?? '')));
+        if ($backupEmail === '' || !filter_var($backupEmail, FILTER_VALIDATE_EMAIL)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Please enter a valid backup email address.']);
+            exit;
+        }
+        $code = sprintf('%06d', random_int(0, 999999));
+        $_SESSION['backup_email_pending'] = [
+            'email' => $backupEmail,
+            'code' => $code,
+            'expires' => time() + 900,
+        ];
+        $updatedSec = $existingSecuritySettings;
+        $updatedSec['backup_email'] = $backupEmail;
+        $updatedSec['backup_email_verified'] = false;
+        $updatedSec['backup_email_verified_at'] = '';
+        $updatedSec['updated_at'] = date('c');
+        $_SESSION['security_settings'] = $updatedSec;
+        if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedEmail, 'security_settings', $updatedSec);
+        }
+        echo json_encode([
+            'ok' => true,
+            'email' => $backupEmail,
+            'demo_code' => $code,
+            'message' => '6-digit verification code generated (valid for 15 minutes).',
+        ]);
+        exit;
+    }
+
+    if ($secAction === 'verify_backup_code') {
+        $submittedCode = preg_replace('/\D+/', '', trim((string)($_POST['code'] ?? ''))) ?? '';
+        $submittedEmail = strtolower(trim((string)($_POST['backup_email'] ?? '')));
+        $pending = is_array($_SESSION['backup_email_pending'] ?? null) ? $_SESSION['backup_email_pending'] : null;
+
+        if (!$pending || empty($pending['code']) || time() > (int)($pending['expires'] ?? 0)) {
+            unset($_SESSION['backup_email_pending']);
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Verification code expired. Please request a new code.']);
+            exit;
+        }
+        if ($submittedEmail !== '' && $submittedEmail !== (string)($pending['email'] ?? '')) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Backup email changed since the code was sent. Please request a new code.']);
+            exit;
+        }
+        if ($submittedCode === '' || !hash_equals((string)$pending['code'], $submittedCode)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Incorrect 6-digit verification code. Please check and try again.']);
+            exit;
+        }
+
+        $verifiedAt = date('M d, Y g:i A') . ' PHT';
+        $updatedSec = $existingSecuritySettings;
+        $updatedSec['backup_email'] = (string)$pending['email'];
+        $updatedSec['backup_email_verified'] = true;
+        $updatedSec['backup_email_verified_at'] = $verifiedAt;
+        $updatedSec['updated_at'] = date('c');
+        $_SESSION['security_settings'] = $updatedSec;
+        unset($_SESSION['backup_email_pending']);
+        if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedEmail, 'security_settings', $updatedSec);
+        }
+        echo json_encode([
+            'ok' => true,
+            'verified' => true,
+            'email' => $updatedSec['backup_email'],
+            'verified_at' => $verifiedAt,
+        ]);
+        exit;
+    }
+
+    if ($secAction === 'enable_2fa') {
+        $method = trim((string)($_POST['method'] ?? 'code'));
+        if (!in_array($method, ['code', 'app'], true)) {
+            $method = 'code';
+        }
+        $gen = db_generate_2fa_backup_codes(8);
+        $enabledAt = date('M d, Y g:i A') . ' PHT';
+        $updatedSec = $existingSecuritySettings;
+        $updatedSec['two_factor'] = [
+            'enabled' => true,
+            'method' => $method,
+            'enabled_at' => $enabledAt,
+            'backup_codes' => $gen['stored'],
+        ];
+        $updatedSec['updated_at'] = date('c');
+        $_SESSION['security_settings'] = $updatedSec;
+        if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedEmail, 'security_settings', $updatedSec);
+        }
+        echo json_encode([
+            'ok' => true,
+            'enabled' => true,
+            'method' => $method,
+            'enabled_at' => $enabledAt,
+            'plain_codes' => $gen['plain'],
+            'remaining_codes' => count($gen['plain']),
+        ]);
+        exit;
+    }
+
+    if ($secAction === 'regenerate_2fa_codes') {
+        $cur2fa = is_array($existingSecuritySettings['two_factor'] ?? null) ? $existingSecuritySettings['two_factor'] : [];
+        if (empty($cur2fa['enabled'])) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Enable Two-Factor Authentication first before regenerating backup codes.']);
+            exit;
+        }
+        $gen = db_generate_2fa_backup_codes(8);
+        $updatedSec = $existingSecuritySettings;
+        $updatedSec['two_factor']['backup_codes'] = $gen['stored'];
+        $updatedSec['two_factor']['regenerated_at'] = date('M d, Y g:i A') . ' PHT';
+        $updatedSec['updated_at'] = date('c');
+        $_SESSION['security_settings'] = $updatedSec;
+        if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedEmail, 'security_settings', $updatedSec);
+        }
+        echo json_encode([
+            'ok' => true,
+            'plain_codes' => $gen['plain'],
+            'remaining_codes' => count($gen['plain']),
+        ]);
+        exit;
+    }
+
+    if ($secAction === 'disable_2fa') {
+        $pw = (string)($_POST['current_password'] ?? '');
+        if (!$verifyCurrentUserPassword($pw)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Incorrect current password. Please verify your password to disable 2FA.']);
+            exit;
+        }
+        $updatedSec = $existingSecuritySettings;
+        $updatedSec['two_factor'] = [
+            'enabled' => false,
+            'method' => 'code',
+            'enabled_at' => '',
+            'backup_codes' => [],
+        ];
+        $updatedSec['updated_at'] = date('c');
+        $_SESSION['security_settings'] = $updatedSec;
+        if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+            db_save_user_profile_section($loggedEmail, 'security_settings', $updatedSec);
+        }
+        echo json_encode(['ok' => true, 'enabled' => false]);
+        exit;
+    }
+
+    if ($secAction === 'delete_account') {
+        $pw = (string)($_POST['current_password'] ?? '');
+        $confirmText = strtoupper(trim((string)($_POST['confirm_text'] ?? '')));
+        if ($confirmText !== 'DELETE') {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Please type DELETE in capital letters to confirm account deletion.']);
+            exit;
+        }
+        if (!$verifyCurrentUserPassword($pw)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => 'Incorrect current password. Account deletion cancelled.']);
+            exit;
+        }
+        $del = function_exists('db_delete_user_account')
+            ? db_delete_user_account($loggedEmail)
+            : ['ok' => false, 'error' => 'Account deletion service unavailable.'];
+        if (empty($del['ok'])) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => (string)($del['error'] ?? 'Unable to delete your account at this time.')]);
+            exit;
+        }
+        if (function_exists('db_clear_remember_user_cookie')) {
+            db_clear_remember_user_cookie($loggedEmail);
+        }
+        if (function_exists('db_clear_user_session_keys')) {
+            db_clear_user_session_keys();
+        }
+        echo json_encode(['ok' => true, 'redirect' => 'php/log_in.php?account_deleted=1']);
+        exit;
+    }
+
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => 'Unsupported security action.']);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete'])) {
-    $backupEmail = trim((string)($_POST['backup_email'] ?? ''));
+    $backupEmail = strtolower(trim((string)($_POST['backup_email'] ?? '')));
     if ($backupEmail !== '' && !filter_var($backupEmail, FILTER_VALIDATE_EMAIL)) {
         http_response_code(422);
         header('Content-Type: application/json; charset=utf-8');
@@ -18,18 +236,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
     $confirmPassword = (string)($_POST['confirm_password'] ?? '');
     $passwordChangeRequested = $currentPassword !== '' || $newPassword !== '' || $confirmPassword !== '';
 
+    $currentStrength = isset($_SESSION['account_password_strength'])
+        ? max(0, min(100, (int)$_SESSION['account_password_strength']))
+        : max(0, min(100, (int)($existingSecuritySettings['password_strength'] ?? 0)));
+
     if ($passwordChangeRequested) {
-        $passwordHash = (string)($_SESSION['account_password_hash'] ?? '');
         if ($currentPassword === '' || $newPassword === '' || $confirmPassword === '') {
             http_response_code(422);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['error' => 'To change your password, enter your current password, a new password, and confirm the new password.']);
             exit;
         }
+
+        // Verify current password against fresh database hash first, falling back to session only if DB is empty
+        $passwordHash = '';
+        if ($loggedEmail !== '' && function_exists('db_get_user')) {
+            $freshUser = db_get_user($loggedEmail);
+            if (is_array($freshUser) && !empty($freshUser['password_hash'])) {
+                $passwordHash = (string)$freshUser['password_hash'];
+            }
+        }
+        if ($passwordHash === '') {
+            $passwordHash = (string)($_SESSION['account_password_hash'] ?? '');
+        }
+
         if ($passwordHash === '' || !password_verify($currentPassword, $passwordHash)) {
             http_response_code(422);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'The current password could not be verified. Sign in again before changing it.']);
+            echo json_encode(['error' => 'The current password could not be verified. Check your current password or sign in again before changing it.']);
             exit;
         }
         if ($newPassword !== $confirmPassword) {
@@ -53,39 +287,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['security_complete']))
             exit;
         }
 
-        $loggedEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
-        if ($loggedEmail !== '' && function_exists('db_update_user_password')) {
-            db_update_user_password($loggedEmail, $newPassword);
+        if ($loggedEmail === '' || !function_exists('db_update_user_password') || !db_update_user_password($loggedEmail, $newPassword)) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Could not update your password in the database. Please try again.']);
+            exit;
         }
-        $_SESSION['account_password_hash'] = password_hash($newPassword, PASSWORD_DEFAULT);
+        $updatedUser = function_exists('db_get_user') ? db_get_user($loggedEmail) : null;
+        $_SESSION['account_password_hash'] = (is_array($updatedUser) && !empty($updatedUser['password_hash']))
+            ? (string)$updatedUser['password_hash']
+            : password_hash($newPassword, PASSWORD_DEFAULT);
         $_SESSION['account_password_strength'] = $passwordStrength;
+        $currentStrength = $passwordStrength;
     }
 
-    $_SESSION['security_settings'] = [
+    $prevBackupEmail = strtolower(trim((string)($existingSecuritySettings['backup_email'] ?? '')));
+    $keepVerified = ($backupEmail !== '' && $backupEmail === $prevBackupEmail && !empty($existingSecuritySettings['backup_email_verified']));
+
+    $_SESSION['security_settings'] = array_merge($existingSecuritySettings, [
         'complete' => true,
         'backup_email' => $backupEmail,
+        'backup_email_verified' => $keepVerified,
+        'backup_email_verified_at' => $keepVerified ? (string)($existingSecuritySettings['backup_email_verified_at'] ?? '') : '',
+        'password_strength' => $currentStrength,
         'updated_at' => date('c'),
-    ];
-    header('Content-Type: application/json; charset=utf-8');
-    $loggedEmailSec = trim((string)($_SESSION['loggedInUser'] ?? ''));
-    if ($loggedEmailSec !== '' && function_exists('db_save_user_profile_section')) {
-        db_save_user_profile_section($loggedEmailSec, 'security_settings', $_SESSION['security_settings']);
+    ]);
+    if ($loggedEmail !== '' && function_exists('db_save_user_profile_section')) {
+        db_save_user_profile_section($loggedEmail, 'security_settings', $_SESSION['security_settings']);
     }
-    echo json_encode(['saved' => true]);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['saved' => true, 'password_strength' => $currentStrength]);
     exit;
 }
 
-$securityPercent = adoption_flow_percent('security');
-$securityPasswordKnown = isset($_SESSION['account_password_strength']);
-$securitySettings = is_array($_SESSION['security_settings'] ?? null) ? $_SESSION['security_settings'] : [];
-$loggedEmailInit = trim((string)($_SESSION['loggedInUser'] ?? ''));
-if ($securitySettings === [] && $loggedEmailInit !== '' && function_exists('db_get_user_profile_data')) {
-    $dbProfileInit = db_get_user_profile_data($loggedEmailInit);
-    if (!empty($dbProfileInit['security_settings']) && is_array($dbProfileInit['security_settings'])) {
-        $securitySettings = $dbProfileInit['security_settings'];
-        $_SESSION['security_settings'] = $securitySettings;
-    }
+$securitySettings = $existingSecuritySettings;
+if ($securitySettings !== []) {
+    $_SESSION['security_settings'] = $securitySettings;
 }
+if (!isset($_SESSION['account_password_strength']) && isset($securitySettings['password_strength'])) {
+    $_SESSION['account_password_strength'] = max(0, min(100, (int)$securitySettings['password_strength']));
+}
+$backupEmailVal = trim((string)($securitySettings['backup_email'] ?? ''));
+$backupEmailVerified = ($backupEmailVal !== '' && !empty($securitySettings['backup_email_verified']));
+$backupEmailVerifiedAt = (string)($securitySettings['backup_email_verified_at'] ?? '');
+$twoFactorState = function_exists('db_get_user_2fa_settings')
+    ? db_get_user_2fa_settings($loggedEmail)
+    : ['enabled' => false, 'method' => 'code', 'enabled_at' => '', 'backup_codes' => [], 'remaining_codes' => 0];
+$twoFactorEnabled = !empty($twoFactorState['enabled']);
+$twoFactorRemaining = (int)($twoFactorState['remaining_codes'] ?? 0);
+$twoFactorEnabledAt = (string)($twoFactorState['enabled_at'] ?? '');
+$twoFactorCodesList = is_array($twoFactorState['backup_codes'] ?? null) ? $twoFactorState['backup_codes'] : [];
+$securityPercent = adoption_flow_percent('security');
+$securityPasswordKnown = isset($_SESSION['account_password_strength']) || isset($securitySettings['password_strength']);
+$stepProfileDone = adoption_flow_is_complete('profile');
+$stepAdoptionDone = adoption_flow_is_complete('adoption');
+$stepHouseholdDone = adoption_flow_is_complete('household');
+$stepSecurityDone = adoption_flow_is_complete('security');
+$stepRequirementsDone = adoption_flow_is_complete('requirements');
 $fullName = trim($user['first'] . ' ' . $user['last']);
 ?>
 <!DOCTYPE html>
@@ -98,14 +356,12 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
     <title>Adoptly - Security Settings</title>
 
     <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com" rel="preconnect">
-    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
 
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+    <link href="assets/vendor/fonts/fonts.css"
         rel="stylesheet">
 
     <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script src="assets/vendor/tailwindcss.js"></script>
 
     <script>
         tailwind.config = {
@@ -219,8 +475,10 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
     <main class="flex-grow max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
 
-        <?php if (isset($_GET['blocked'])): ?>
+        <?php if (($_GET['blocked'] ?? '') === '1'): ?>
             <div role="alert" class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Complete your household information before continuing to security settings.</div>
+        <?php elseif (($_GET['unlocked'] ?? '') === '1'): ?>
+            <div role="status" class="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">Household Information is complete. Security Settings are now unlocked.</div>
         <?php endif; ?>
 
         <!-- BEGIN: BreadcrumbNavigation -->
@@ -381,10 +639,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </div>
 
 
+                                <?php if ($stepProfileDone): ?>
                                 <span
                                     class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
                                     ✓
                                 </span>
+                                <?php else: ?>
+                                <span class="text-gray-400 text-sm font-semibold">›</span>
+                                <?php endif; ?>
 
                             </a>
 
@@ -416,10 +678,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </div>
 
 
+                                <?php if ($stepAdoptionDone): ?>
                                 <span
                                     class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
                                     ✓
                                 </span>
+                                <?php else: ?>
+                                <span class="text-gray-400 text-sm font-semibold">›</span>
+                                <?php endif; ?>
 
                             </a>
 
@@ -451,10 +717,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </div>
 
 
+                                <?php if ($stepHouseholdDone): ?>
                                 <span
                                     class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
                                     ✓
                                 </span>
+                                <?php else: ?>
+                                <span class="text-gray-400 text-sm font-semibold">›</span>
+                                <?php endif; ?>
 
                             </a>
 
@@ -486,7 +756,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </div>
 
 
+                                <?php if ($stepSecurityDone): ?>
+                                <span
+                                    class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
+                                    ✓
+                                </span>
+                                <?php else: ?>
                                 <span class="w-2.5 h-2.5 rounded-full bg-coral-500"></span>
+                                <?php endif; ?>
 
                             </div>
 
@@ -518,9 +795,16 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                                 </div>
 
 
+                                <?php if ($stepRequirementsDone): ?>
+                                <span
+                                    class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">
+                                    ✓
+                                </span>
+                                <?php else: ?>
                                 <span class="text-gray-400 text-sm font-semibold">
                                     ›
                                 </span>
+                                <?php endif; ?>
 
                             </a>
 
@@ -623,6 +907,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                 <form id="securityForm" method="post" action="Security.php"
                     class="bg-white rounded-2xl border border-warmBorder p-6 sm:p-8 shadow-sm space-y-8">
+                    <input type="hidden" name="security_complete" value="1">
 
 
                     <!-- FORM HEADER -->
@@ -702,7 +987,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                                 <input
                                     class="w-full rounded-xl border border-warmBorder bg-white text-sm py-2.5 px-3.5 pr-10 text-gray-800 input-focus-coral font-medium"
-                                    id="current-password" type="password" autocomplete="current-password" placeholder="Enter current password (only if changing it)">
+                                    id="current-password" name="current_password" type="password" autocomplete="current-password" placeholder="Enter current password (only if changing it)">
 
 
                                 <button aria-label="Toggle Current Password Visibility"
@@ -727,8 +1012,8 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                             <p class="text-xs text-gray-500">
                                 Forgot your password?
-                                <a class="font-semibold text-coral-600 hover:underline" href="mailto:support@adoptly.org?subject=Password%20recovery">Contact support</a>.
-                                Secure self-service password recovery is not available yet.
+                                <a class="font-semibold text-coral-600 hover:underline" href="mailto:support@adoptly.ph?subject=Password%20recovery">Contact support</a>.
+                                Self-service password reset is currently postponed.
                             </p>
 
                         </div>
@@ -747,7 +1032,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                                 <input
                                     class="w-full rounded-xl border border-warmBorder bg-white text-sm py-2.5 px-3.5 pr-10 text-gray-800 input-focus-coral font-medium"
-                                    id="new-password" type="password" autocomplete="new-password" placeholder="Enter new password">
+                                    id="new-password" name="new_password" type="password" autocomplete="new-password" placeholder="Enter new password">
 
 
                                 <button aria-label="Toggle New Password Visibility"
@@ -858,7 +1143,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
                                 <input
                                     class="w-full rounded-xl border border-warmBorder bg-white text-sm py-2.5 px-3.5 pr-10 text-gray-800 input-focus-coral font-medium"
-                                    id="confirm-password" type="password" autocomplete="new-password" placeholder="Confirm new password">
+                                    id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" placeholder="Confirm new password">
 
 
                                 <button aria-label="Toggle Confirm Password Visibility"
@@ -893,62 +1178,63 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                     <div class="rounded-xl border border-warmBorder p-5 sm:p-6 bg-white space-y-4">
 
                         <div>
-
                             <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">
                                 Account Recovery
                             </h3>
-
                             <p class="text-xs text-gray-500 mt-0.5">
-                                Provide a verified backup email to recover
-                                your adoption applications if you lose
-                                primary access. This is optional and verification is not configured yet.
+                                Add and verify a backup email address using a 6-digit confirmation code to keep your account recoverable.
                             </p>
-
                         </div>
 
-
-                        <div class="space-y-2">
-
+                        <div class="space-y-3">
                             <label class="block text-xs font-semibold text-gray-700" for="backup-email">
                                 Backup Email Address <span class="font-normal text-gray-400">(optional)</span>
                             </label>
 
-
                             <div class="flex flex-col sm:flex-row gap-3">
-
                                 <div class="relative flex-1">
-
                                     <input
                                         class="w-full rounded-xl border border-warmBorder bg-surface text-sm py-2.5 px-3.5 text-gray-800 input-focus-coral font-medium"
-                                        id="backup-email" type="email" placeholder="Enter backup email" value="<?= e((string)($securitySettings['backup_email'] ?? '')) ?>">
-
+                                        id="backup-email" name="backup_email" type="email" placeholder="Enter backup email" value="<?= e($backupEmailVal) ?>">
                                 </div>
 
-
                                 <div class="flex items-center gap-2">
-
                                     <span id="verificationStatus"
-                                        class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                        Unverified
+                                        class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold <?= $backupEmailVerified ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200' ?>">
+                                        <?= $backupEmailVerified ? 'Verified ✓' : 'Unverified' ?>
                                     </span>
-
 
                                     <button id="sendVerificationBtn"
                                         class="px-3 py-2 text-xs font-semibold text-coral-600 hover:text-coral-700 bg-coral-50 hover:bg-coral-100 rounded-xl transition-colors whitespace-nowrap"
                                         type="button">
-                                        Send verification link
+                                        <?= $backupEmailVerified ? 'Re-verify email' : 'Send verification code' ?>
                                     </button>
-
                                 </div>
-
                             </div>
 
+                            <!-- Inline Offline Verification Code Panel -->
+                            <div id="backupVerifyPanel" class="hidden rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                                    <span class="font-semibold">Local XAMPP Verification Code (valid 15 min):</span>
+                                    <code id="backupDemoCode" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 font-mono text-sm font-bold tracking-widest text-emerald-700"></code>
+                                </div>
+                                <div class="flex flex-col sm:flex-row gap-2.5">
+                                    <input id="backupCodeInput" type="text" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit code"
+                                        class="flex-1 rounded-xl border border-emerald-300 bg-white text-sm py-2 px-3.5 text-gray-800 font-mono font-semibold tracking-widest focus:outline-none focus:border-emerald-500">
+                                    <button id="confirmBackupCodeBtn" type="button"
+                                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors whitespace-nowrap">
+                                        Verify Email ✓
+                                    </button>
+                                </div>
+                            </div>
 
-                            <p id="verificationMessage" class="text-[11px] text-gray-400">
-                                Verification link will remain valid for
-                                24 hours.
+                            <p id="verificationMessage" class="text-[11px] <?= $backupEmailVerified ? 'text-emerald-700 font-medium' : 'text-gray-400' ?>">
+                                <?php if ($backupEmailVerified): ?>
+                                    Backup email <?= e($backupEmailVal) ?> verified<?= $backupEmailVerifiedAt !== '' ? ' on ' . e($backupEmailVerifiedAt) : '' ?>.
+                                <?php else: ?>
+                                    Click "Send verification code" to generate a 6-digit verification code and confirm your recovery email.
+                                <?php endif; ?>
                             </p>
-
                         </div>
 
                     </div>
@@ -958,60 +1244,127 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                      TWO FACTOR AUTHENTICATION
                      ================================================= -->
 
-                    <div
-                        class="rounded-xl border border-warmBorder p-5 sm:p-6 bg-surface flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div class="rounded-xl border border-warmBorder p-5 sm:p-6 bg-surface space-y-4">
 
-                        <div class="flex items-start gap-3">
-
-                            <div class="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 flex-shrink-0 mt-0.5">
-
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
-                                    viewBox="0 0 24 24">
-
-                                    <path
-                                        d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
-                                        stroke-linecap="round" stroke-linejoin="round"></path>
-
-                                </svg>
-
-                            </div>
-
-
-                            <div>
-
-                                <div class="flex items-center gap-2">
-
-                                    <h3 class="text-sm font-bold text-gray-900">
-                                        Two-Factor Authentication (2FA)
-                                    </h3>
-
-
-                                    <span
-                                        class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                        Active
-                                    </span>
-
+                        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                            <div class="flex items-start gap-3">
+                                <div id="twoFactorIconWrap" class="p-2.5 rounded-xl flex-shrink-0 mt-0.5 <?= $twoFactorEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-600' ?>">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
+                                    </svg>
                                 </div>
 
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <h3 class="text-sm font-bold text-gray-900">
+                                            Two-Factor Authentication (2FA)
+                                        </h3>
+                                        <span id="twoFactorStatusBadge"
+                                            class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold <?= $twoFactorEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-700' ?>">
+                                            <?= $twoFactorEnabled ? 'Active' : 'Not Enabled' ?>
+                                        </span>
+                                    </div>
 
-                                <p class="text-xs text-gray-600 mt-0.5">
-                                    SMS & Authenticator App verification
-                                    active for
-                                    <span class="font-semibold text-gray-800">
-                                        <?= htmlspecialchars($user['phone'] !== '' ? $user['phone'] : '+63 917 555 0199', ENT_QUOTES, 'UTF-8') ?>
-                                    </span>
-                                </p>
-
+                                    <p id="twoFactorStatusSummary" class="text-xs text-gray-600 mt-0.5">
+                                        <?php if ($twoFactorEnabled): ?>
+                                            6-digit login verification active<?= $twoFactorEnabledAt !== '' ? ' since ' . e($twoFactorEnabledAt) : '' ?> • <strong id="twoFactorRemainingText"><?= $twoFactorRemaining ?></strong> of 8 backup codes remaining.
+                                        <?php else: ?>
+                                            Add an extra 6-digit verification code step + 8 single-use backup codes whenever you log in.
+                                        <?php endif; ?>
+                                    </p>
+                                </div>
                             </div>
 
+                            <button id="toggle2faManagerBtn" type="button"
+                                class="text-xs font-semibold text-coral-600 hover:text-coral-700 hover:underline whitespace-nowrap">
+                                Manage 2FA &amp; Backup Codes →
+                            </button>
                         </div>
 
+                        <!-- Collapsible 2FA Management Panel -->
+                        <div id="twoFactorManagerPanel" class="hidden pt-4 border-t border-warmBorder space-y-4">
+                            <!-- Disabled State View -->
+                            <div id="twoFactorDisabledView" class="<?= $twoFactorEnabled ? 'hidden' : '' ?> space-y-3">
+                                <p class="text-xs text-gray-600 leading-relaxed">
+                                    When enabled, every login will require a 6-digit verification code (displayed in-app on local XAMPP) or one of your 8 downloadable single-use backup codes.
+                                </p>
+                                <button id="enable2faBtn" type="button"
+                                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+                                    <span>Enable 2FA &amp; Generate 8 Backup Codes</span>
+                                </button>
+                            </div>
 
-                        <a class="text-xs font-semibold text-coral-600 hover:text-coral-700 hover:underline whitespace-nowrap"
-                            href="Security.php#securityForm">
-                            Manage 2FA & Backup Codes →
-                        </a>
+                            <!-- Enabled State View -->
+                            <div id="twoFactorEnabledView" class="<?= $twoFactorEnabled ? '' : 'hidden' ?> space-y-4">
+                                <!-- Newly Generated Plaintext Codes Box -->
+                                <div id="freshBackupCodesBox" class="hidden rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h4 class="text-xs font-bold text-emerald-800 uppercase tracking-wider">Save Your Single-Use Backup Codes</h4>
+                                            <p class="text-[11px] text-gray-500">Store these codes somewhere safe. Each code can be used once to log in.</p>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <button id="copyBackupCodesBtn" type="button" class="px-3 py-1.5 rounded-lg border border-warmBorder text-xs font-semibold text-gray-700 hover:bg-surface">Copy All</button>
+                                            <button id="downloadBackupCodesBtn" type="button" class="px-3 py-1.5 rounded-lg bg-charcoal text-white text-xs font-semibold hover:bg-black">Download .txt</button>
+                                        </div>
+                                    </div>
+                                    <div id="freshBackupCodesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs font-bold text-gray-800"></div>
+                                </div>
 
+                                <!-- Existing Backup Code Status Summary -->
+                                <div id="storedBackupCodesSummary" class="rounded-xl border border-warmBorder bg-white p-4 space-y-2">
+                                    <div class="flex items-center justify-between text-xs">
+                                        <span class="font-semibold text-gray-700">Backup Codes Status</span>
+                                        <span id="storedCodesCountBadge" class="font-bold text-emerald-700"><?= $twoFactorRemaining ?> / <?= max(8, count($twoFactorCodesList)) ?> available</span>
+                                    </div>
+                                    <div id="storedBackupCodesHints" class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                                        <?php foreach ($twoFactorCodesList as $bc): ?>
+                                            <?php $isUsed = !empty($bc['used']); ?>
+                                            <div class="px-2.5 py-1.5 rounded-lg border <?= $isUsed ? 'bg-gray-100 border-gray-200 text-gray-400 line-through' : 'bg-surface border-warmBorder text-gray-700' ?>">
+                                                <?= e((string)($bc['hint'] ?? 'ADPT-••••-••••')) ?>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                    <button id="regenerate2faBtn" type="button"
+                                        class="px-3.5 py-2 rounded-xl border border-warmBorder bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 transition-colors">
+                                        Regenerate Backup Codes
+                                    </button>
+
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <input id="disable2faPassword" type="password" placeholder="Current password to disable"
+                                            class="rounded-xl border border-warmBorder bg-white text-xs py-2 px-3 text-gray-800 focus:outline-none focus:border-red-400">
+                                        <button id="disable2faBtn" type="button"
+                                            class="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold transition-colors">
+                                            Disable 2FA
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+
+
+                    <!-- =================================================
+                     DANGER ZONE: DELETE ACCOUNT
+                     ================================================= -->
+
+                    <div class="rounded-xl border border-red-200 p-5 sm:p-6 bg-red-50/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div class="space-y-1">
+                            <h3 class="text-sm font-bold text-red-800 uppercase tracking-wider">
+                                Delete My Account
+                            </h3>
+                            <p class="text-xs text-red-700/80 max-w-xl">
+                                Permanently remove your Adoptly profile and any non-finalized adoption applications. Accounts with approved or finalized adoption contracts are protected to preserve custody records.
+                            </p>
+                        </div>
+                        <button id="openDeleteAccountModalBtn" type="button"
+                            class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap">
+                            Delete My Account
+                        </button>
                     </div>
 
 
@@ -1036,7 +1389,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
                             <span>
-                                Passwords are never kept in plain text; a hash is held only in your current session.
+                                Passwords are stored using secure one-way hashing in your local Adoptly database.
                             </span>
 
                         </div>
@@ -1076,6 +1429,36 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
         </div>
 
     </main>
+
+    <!-- Delete Account Confirmation Modal -->
+    <div id="deleteAccountModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl border border-warmBorder shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-red-700">Delete Your Adoptly Account?</h3>
+                    <p class="text-xs text-gray-500 mt-1">This action cannot be undone. Enter your password and type <strong>DELETE</strong> below to confirm.</p>
+                </div>
+                <button id="closeDeleteModalBtn" type="button" class="text-gray-400 hover:text-gray-700 text-lg leading-none">&times;</button>
+            </div>
+            <p id="deleteAccountError" class="hidden text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 mb-1" for="deleteAccountPassword">Current Password</label>
+                    <input id="deleteAccountPassword" type="password" autocomplete="current-password" placeholder="Enter your current password"
+                        class="w-full rounded-xl border border-warmBorder bg-surface text-sm py-2.5 px-3.5 text-gray-800 focus:outline-none focus:border-red-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 mb-1" for="deleteAccountConfirmText">Type DELETE to confirm</label>
+                    <input id="deleteAccountConfirmText" type="text" placeholder="DELETE"
+                        class="w-full rounded-xl border border-warmBorder bg-surface text-sm py-2.5 px-3.5 text-gray-800 font-mono uppercase focus:outline-none focus:border-red-400">
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-3 pt-2">
+                <button id="cancelDeleteModalBtn" type="button" class="px-4 py-2 rounded-xl border border-warmBorder text-xs font-semibold text-gray-600 hover:bg-gray-50">Cancel</button>
+                <button id="confirmDeleteAccountBtn" type="button" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">Permanently Delete Account</button>
+            </div>
+        </div>
+    </div>
 
     <div id="footer-placeholder"></div>
     <script src="Js/Components.js"></script>
@@ -1292,99 +1675,367 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 
 
         /* =========================================================
-           ACCOUNT RECOVERY – restore previous state
-           ========================================================= */
-
-        let verificationTimer = null;
-
-        const savedEmail = backupEmail ? backupEmail.value : '';
-
-        // Restore verification status if previously sent
-        if (localStorage.getItem('adoptlyVerificationSent') === 'true') {
-            verificationStatus.textContent = 'Verification sent';
-            verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
-            if (savedEmail) {
-                verificationMessage.textContent = 'Verification link sent to ' + savedEmail + '. It will remain valid for 24 hours.';
-                verificationMessage.className = 'text-[11px] text-emerald-600';
-            }
-        }
-
-
-
-        /* =========================================================
-           EMAIL VALIDATION
+           EMAIL VALIDATION & BACKEND SECURITY ACTIONS HELPER
            ========================================================= */
 
         function isValidEmail(email) {
             return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
         }
 
-
+        async function postSecurityAction(params) {
+            const response = await fetch('Security.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': 'application/json'
+                },
+                body: new URLSearchParams(params)
+            });
+            if (response.redirected && response.url) {
+                window.location.href = response.url;
+                return null;
+            }
+            const ct = response.headers.get('content-type') || '';
+            if (!ct.includes('application/json')) {
+                throw new Error('Your session may have expired. Please refresh and sign in again.');
+            }
+            const data = await response.json();
+            if (!response.ok || data.ok === false) {
+                throw new Error(data.error || 'Action failed. Please try again.');
+            }
+            return data;
+        }
 
         /* =========================================================
-           SEND VERIFICATION
+           ACCOUNT RECOVERY – DB-BACKED 6-DIGIT VERIFICATION
            ========================================================= */
 
-        if (sendVerificationBtn) {
-            sendVerificationBtn.addEventListener('click', function () {
-                if (!backupEmail) return;
+        let verifiedBackupEmail = <?= json_encode($backupEmailVerified ? strtolower($backupEmailVal) : '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const backupVerifyPanel = document.getElementById('backupVerifyPanel');
+        const backupDemoCode = document.getElementById('backupDemoCode');
+        const backupCodeInput = document.getElementById('backupCodeInput');
+        const confirmBackupCodeBtn = document.getElementById('confirmBackupCodeBtn');
 
-                const email = backupEmail.value.trim();
-
-                if (!email) {
-                    alert('Please enter your backup email address.');
-                    backupEmail.focus();
-                    return;
+        if (backupEmail) {
+            backupEmail.addEventListener('input', function () {
+                const cur = backupEmail.value.trim().toLowerCase();
+                if (verifiedBackupEmail && cur === verifiedBackupEmail) {
+                    verificationStatus.textContent = 'Verified ✓';
+                    verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                    sendVerificationBtn.textContent = 'Re-verify email';
+                } else {
+                    verificationStatus.textContent = 'Unverified';
+                    verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200';
+                    sendVerificationBtn.textContent = 'Send verification code';
                 }
-
-                if (!isValidEmail(email)) {
-                    alert('Please enter a valid email address.');
-                    backupEmail.focus();
-                    return;
-                }
-
-                // Persist
-                localStorage.setItem('adoptlyBackupEmail', email);
-                localStorage.setItem('adoptlyVerificationSent', 'true');
-                localStorage.setItem('adoptlyVerificationTime', Date.now());
-
-                // UI feedback
-                verificationStatus.textContent = 'Verification sent';
-                verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
-                verificationMessage.textContent = 'Verification link sent to ' + email + '. It will remain valid for 24 hours.';
-                verificationMessage.className = 'text-[11px] text-emerald-600';
-
-                sendVerificationBtn.disabled = true;
-                sendVerificationBtn.classList.add('opacity-60', 'cursor-not-allowed');
-                sendVerificationBtn.textContent = 'Verification sent ✓';
-
-                alert('Verification link sent to ' + email + '.');
-                startVerificationCountdown();
             });
         }
 
+        if (sendVerificationBtn) {
+            sendVerificationBtn.addEventListener('click', async function () {
+                if (!backupEmail) return;
+                const email = backupEmail.value.trim();
+                if (!email || !isValidEmail(email)) {
+                    alert('Please enter a valid backup email address.');
+                    backupEmail.focus();
+                    return;
+                }
+                sendVerificationBtn.disabled = true;
+                sendVerificationBtn.textContent = 'Generating...';
+                try {
+                    const data = await postSecurityAction({
+                        security_action: 'send_backup_code',
+                        backup_email: email
+                    });
+                    if (!data) return;
+                    verifiedBackupEmail = '';
+                    verificationStatus.textContent = 'Code Sent';
+                    verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200';
+                    verificationMessage.textContent = 'Enter the 6-digit code shown above to confirm ' + data.email + '.';
+                    verificationMessage.className = 'text-[11px] text-blue-700 font-medium';
+                    if (backupDemoCode) backupDemoCode.textContent = data.demo_code || '';
+                    if (backupVerifyPanel) backupVerifyPanel.classList.remove('hidden');
+                    if (backupCodeInput) {
+                        backupCodeInput.value = '';
+                        backupCodeInput.focus();
+                    }
+                    sendVerificationBtn.textContent = 'Resend code';
+                } catch (err) {
+                    alert(err.message);
+                    sendVerificationBtn.textContent = 'Send verification code';
+                } finally {
+                    sendVerificationBtn.disabled = false;
+                }
+            });
+        }
 
+        if (confirmBackupCodeBtn) {
+            confirmBackupCodeBtn.addEventListener('click', async function () {
+                const email = backupEmail ? backupEmail.value.trim() : '';
+                const code = backupCodeInput ? backupCodeInput.value.trim() : '';
+                if (!code) {
+                    alert('Please enter the 6-digit verification code.');
+                    if (backupCodeInput) backupCodeInput.focus();
+                    return;
+                }
+                confirmBackupCodeBtn.disabled = true;
+                confirmBackupCodeBtn.textContent = 'Verifying...';
+                try {
+                    const data = await postSecurityAction({
+                        security_action: 'verify_backup_code',
+                        backup_email: email,
+                        code: code
+                    });
+                    if (!data) return;
+                    verifiedBackupEmail = (data.email || email).toLowerCase();
+                    verificationStatus.textContent = 'Verified ✓';
+                    verificationStatus.className = 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                    verificationMessage.textContent = 'Backup email ' + data.email + ' verified on ' + (data.verified_at || 'just now') + '.';
+                    verificationMessage.className = 'text-[11px] text-emerald-700 font-medium';
+                    if (backupVerifyPanel) backupVerifyPanel.classList.add('hidden');
+                    if (sendVerificationBtn) sendVerificationBtn.textContent = 'Re-verify email';
+                } catch (err) {
+                    alert(err.message);
+                } finally {
+                    confirmBackupCodeBtn.disabled = false;
+                    confirmBackupCodeBtn.textContent = 'Verify Email ✓';
+                }
+            });
+        }
 
         /* =========================================================
-           VERIFICATION COUNTDOWN
+           TWO-FACTOR AUTHENTICATION (2FA) & BACKUP CODES
            ========================================================= */
 
-        function startVerificationCountdown() {
-            let seconds = 30;
-            clearInterval(verificationTimer);
+        let latestPlainBackupCodes = [];
+        const toggle2faManagerBtn = document.getElementById('toggle2faManagerBtn');
+        const twoFactorManagerPanel = document.getElementById('twoFactorManagerPanel');
+        const twoFactorDisabledView = document.getElementById('twoFactorDisabledView');
+        const twoFactorEnabledView = document.getElementById('twoFactorEnabledView');
+        const twoFactorStatusBadge = document.getElementById('twoFactorStatusBadge');
+        const twoFactorIconWrap = document.getElementById('twoFactorIconWrap');
+        const twoFactorStatusSummary = document.getElementById('twoFactorStatusSummary');
+        const enable2faBtn = document.getElementById('enable2faBtn');
+        const regenerate2faBtn = document.getElementById('regenerate2faBtn');
+        const disable2faBtn = document.getElementById('disable2faBtn');
+        const disable2faPassword = document.getElementById('disable2faPassword');
+        const freshBackupCodesBox = document.getElementById('freshBackupCodesBox');
+        const freshBackupCodesGrid = document.getElementById('freshBackupCodesGrid');
+        const storedCodesCountBadge = document.getElementById('storedCodesCountBadge');
+        const storedBackupCodesHints = document.getElementById('storedBackupCodesHints');
+        const copyBackupCodesBtn = document.getElementById('copyBackupCodesBtn');
+        const downloadBackupCodesBtn = document.getElementById('downloadBackupCodesBtn');
 
-            verificationTimer = setInterval(function () {
-                seconds--;
-                if (seconds > 0) {
-                    sendVerificationBtn.textContent = 'Resend in ' + seconds + 's';
+        function renderFreshBackupCodes(codes) {
+            latestPlainBackupCodes = Array.isArray(codes) ? codes : [];
+            if (!freshBackupCodesBox || !freshBackupCodesGrid) return;
+            freshBackupCodesGrid.innerHTML = '';
+            latestPlainBackupCodes.forEach(function (c) {
+                const cell = document.createElement('div');
+                cell.className = 'px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-center text-emerald-900 select-all';
+                cell.textContent = c;
+                freshBackupCodesGrid.appendChild(cell);
+            });
+            freshBackupCodesBox.classList.toggle('hidden', latestPlainBackupCodes.length === 0);
+            if (storedBackupCodesHints && latestPlainBackupCodes.length > 0) {
+                storedBackupCodesHints.innerHTML = '';
+                latestPlainBackupCodes.forEach(function (c) {
+                    const parts = c.split('-');
+                    const hint = 'ADPT-••••-' + (parts[2] || '••••');
+                    const el = document.createElement('div');
+                    el.className = 'px-2.5 py-1.5 rounded-lg border bg-surface border-warmBorder text-gray-700';
+                    el.textContent = hint;
+                    storedBackupCodesHints.appendChild(el);
+                });
+            }
+            if (storedCodesCountBadge) {
+                storedCodesCountBadge.textContent = latestPlainBackupCodes.length + ' / ' + latestPlainBackupCodes.length + ' available';
+            }
+        }
+
+        function set2faUiEnabled(enabled, enabledAt, remainingCount) {
+            if (twoFactorDisabledView) twoFactorDisabledView.classList.toggle('hidden', enabled);
+            if (twoFactorEnabledView) twoFactorEnabledView.classList.toggle('hidden', !enabled);
+            if (twoFactorStatusBadge) {
+                twoFactorStatusBadge.textContent = enabled ? 'Active' : 'Not Enabled';
+                twoFactorStatusBadge.className = enabled
+                    ? 'inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800'
+                    : 'inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-gray-200 text-gray-700';
+            }
+            if (twoFactorIconWrap) {
+                twoFactorIconWrap.className = enabled
+                    ? 'p-2.5 rounded-xl flex-shrink-0 mt-0.5 bg-emerald-100 text-emerald-700'
+                    : 'p-2.5 rounded-xl flex-shrink-0 mt-0.5 bg-gray-200 text-gray-600';
+            }
+            if (twoFactorStatusSummary) {
+                twoFactorStatusSummary.textContent = enabled
+                    ? ('6-digit login verification active' + (enabledAt ? ' since ' + enabledAt : '') + ' • ' + remainingCount + ' of 8 backup codes remaining.')
+                    : 'Add an extra 6-digit verification code step + 8 single-use backup codes whenever you log in.';
+            }
+        }
+
+        if (toggle2faManagerBtn && twoFactorManagerPanel) {
+            toggle2faManagerBtn.addEventListener('click', function () {
+                twoFactorManagerPanel.classList.toggle('hidden');
+            });
+        }
+
+        if (enable2faBtn) {
+            enable2faBtn.addEventListener('click', async function () {
+                enable2faBtn.disabled = true;
+                try {
+                    const data = await postSecurityAction({ security_action: 'enable_2fa', method: 'code' });
+                    if (!data) return;
+                    set2faUiEnabled(true, data.enabled_at || '', data.remaining_codes || 8);
+                    renderFreshBackupCodes(data.plain_codes || []);
+                } catch (err) {
+                    alert(err.message);
+                } finally {
+                    enable2faBtn.disabled = false;
                 }
-                if (seconds <= 0) {
-                    clearInterval(verificationTimer);
-                    sendVerificationBtn.disabled = false;
-                    sendVerificationBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-                    sendVerificationBtn.textContent = 'Send verification link';
+            });
+        }
+
+        if (regenerate2faBtn) {
+            regenerate2faBtn.addEventListener('click', async function () {
+                if (!confirm('Generate 8 new backup codes? Your previous unused backup codes will stop working.')) return;
+                regenerate2faBtn.disabled = true;
+                try {
+                    const data = await postSecurityAction({ security_action: 'regenerate_2fa_codes' });
+                    if (!data) return;
+                    renderFreshBackupCodes(data.plain_codes || []);
+                    set2faUiEnabled(true, '', data.remaining_codes || 8);
+                } catch (err) {
+                    alert(err.message);
+                } finally {
+                    regenerate2faBtn.disabled = false;
                 }
-            }, 1000);
+            });
+        }
+
+        if (disable2faBtn) {
+            disable2faBtn.addEventListener('click', async function () {
+                const pw = disable2faPassword ? disable2faPassword.value : '';
+                if (!pw) {
+                    alert('Enter your current password to disable 2FA.');
+                    if (disable2faPassword) disable2faPassword.focus();
+                    return;
+                }
+                disable2faBtn.disabled = true;
+                try {
+                    const data = await postSecurityAction({ security_action: 'disable_2fa', current_password: pw });
+                    if (!data) return;
+                    if (disable2faPassword) disable2faPassword.value = '';
+                    renderFreshBackupCodes([]);
+                    set2faUiEnabled(false, '', 0);
+                } catch (err) {
+                    alert(err.message);
+                } finally {
+                    disable2faBtn.disabled = false;
+                }
+            });
+        }
+
+        if (copyBackupCodesBtn) {
+            copyBackupCodesBtn.addEventListener('click', async function () {
+                if (!latestPlainBackupCodes.length) return;
+                const text = latestPlainBackupCodes.join('\n');
+                try {
+                    await navigator.clipboard.writeText(text);
+                    copyBackupCodesBtn.textContent = 'Copied ✓';
+                    setTimeout(function () { copyBackupCodesBtn.textContent = 'Copy All'; }, 1800);
+                } catch (e) {
+                    prompt('Copy your Adoptly 2FA backup codes:', text);
+                }
+            });
+        }
+
+        if (downloadBackupCodesBtn) {
+            downloadBackupCodesBtn.addEventListener('click', function () {
+                if (!latestPlainBackupCodes.length) return;
+                const content = 'Adoptly Two-Factor Authentication Backup Codes\nAccount: '
+                    + <?= json_encode($loggedEmail, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+                    + '\nGenerated: ' + new Date().toLocaleString()
+                    + '\nEach code can be used once:\n\n'
+                    + latestPlainBackupCodes.join('\n') + '\n';
+                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'adoptly-2fa-backup-codes.txt';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+            });
+        }
+
+        /* =========================================================
+           DELETE MY ACCOUNT MODAL
+           ========================================================= */
+
+        const deleteAccountModal = document.getElementById('deleteAccountModal');
+        const openDeleteAccountModalBtn = document.getElementById('openDeleteAccountModalBtn');
+        const closeDeleteModalBtn = document.getElementById('closeDeleteModalBtn');
+        const cancelDeleteModalBtn = document.getElementById('cancelDeleteModalBtn');
+        const confirmDeleteAccountBtn = document.getElementById('confirmDeleteAccountBtn');
+        const deleteAccountPassword = document.getElementById('deleteAccountPassword');
+        const deleteAccountConfirmText = document.getElementById('deleteAccountConfirmText');
+        const deleteAccountError = document.getElementById('deleteAccountError');
+
+        function setDeleteModalOpen(open) {
+            if (!deleteAccountModal) return;
+            deleteAccountModal.classList.toggle('hidden', !open);
+            if (deleteAccountError) {
+                deleteAccountError.classList.add('hidden');
+                deleteAccountError.textContent = '';
+            }
+            if (open) {
+                if (deleteAccountPassword) deleteAccountPassword.value = '';
+                if (deleteAccountConfirmText) deleteAccountConfirmText.value = '';
+                if (deleteAccountPassword) deleteAccountPassword.focus();
+            }
+        }
+
+        if (openDeleteAccountModalBtn) openDeleteAccountModalBtn.addEventListener('click', function () { setDeleteModalOpen(true); });
+        if (closeDeleteModalBtn) closeDeleteModalBtn.addEventListener('click', function () { setDeleteModalOpen(false); });
+        if (cancelDeleteModalBtn) cancelDeleteModalBtn.addEventListener('click', function () { setDeleteModalOpen(false); });
+
+        if (confirmDeleteAccountBtn) {
+            confirmDeleteAccountBtn.addEventListener('click', async function () {
+                const pw = deleteAccountPassword ? deleteAccountPassword.value : '';
+                const txt = deleteAccountConfirmText ? deleteAccountConfirmText.value.trim().toUpperCase() : '';
+                if (deleteAccountError) deleteAccountError.classList.add('hidden');
+                if (!pw) {
+                    if (deleteAccountError) { deleteAccountError.textContent = 'Please enter your current password.'; deleteAccountError.classList.remove('hidden'); }
+                    return;
+                }
+                if (txt !== 'DELETE') {
+                    if (deleteAccountError) { deleteAccountError.textContent = 'Please type DELETE in capital letters to confirm.'; deleteAccountError.classList.remove('hidden'); }
+                    return;
+                }
+                confirmDeleteAccountBtn.disabled = true;
+                confirmDeleteAccountBtn.textContent = 'Deleting...';
+                try {
+                    const data = await postSecurityAction({
+                        security_action: 'delete_account',
+                        current_password: pw,
+                        confirm_text: txt
+                    });
+                    if (data && data.redirect) {
+                        window.location.href = data.redirect;
+                    }
+                } catch (err) {
+                    if (deleteAccountError) {
+                        deleteAccountError.textContent = err.message;
+                        deleteAccountError.classList.remove('hidden');
+                    }
+                } finally {
+                    confirmDeleteAccountBtn.disabled = false;
+                    confirmDeleteAccountBtn.textContent = 'Permanently Delete Account';
+                }
+            });
         }
 
 
@@ -1438,7 +2089,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                 try {
                     const response = await fetch('Security.php', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Accept': 'application/json'
+                        },
                         body: new URLSearchParams({
                             security_complete: '1',
                             backup_email: recoveryEmail,
@@ -1447,6 +2102,18 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                             confirm_password: confirmPass
                         })
                     });
+                    if (response.redirected && response.url) {
+                        window.location.href = response.url;
+                        return;
+                    }
+                    const contentType = response.headers.get('content-type') || '';
+                    if (!contentType.includes('application/json')) {
+                        if (response.status === 401 || response.status === 403) {
+                            window.location.href = 'php/log_in.php?msg=login_required';
+                            return;
+                        }
+                        throw new Error('Your session may have expired. Please refresh and sign in again.');
+                    }
                     const result = await response.json();
                     if (!response.ok) throw new Error(result.error || 'Could not save security settings.');
                 } catch (error) {
@@ -1461,27 +2128,6 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
                 updatePasswordStrength();
                 updatePasswordMatch();
                 window.location.href = 'php/requirements.php';
-            });
-        }
-
-
-
-        /* =========================================================
-           USER PROFILE BUTTON (Sarah Jenkins)
-           ========================================================= */
-
-        const userProfileBtn = document.getElementById('userProfileBtn');
-        const userChevron = document.getElementById('userChevron');
-
-        if (userProfileBtn) {
-            userProfileBtn.addEventListener('click', function () {
-                // Toggle chevron rotation for visual feedback
-                if (userChevron) {
-                    userChevron.classList.toggle('rotate-180');
-                }
-
-                // Simple demo action – replace with real navigation or dropdown later
-                alert('Profile menu opened for ' + <?= json_encode($fullName !== '' ? $fullName : 'Adopter', JSON_UNESCAPED_UNICODE) ?> + '.');
             });
         }
 

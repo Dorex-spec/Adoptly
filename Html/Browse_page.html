@@ -4,11 +4,9 @@
 <meta charset="utf-8">
 <meta content="width=device-width, initial-scale=1.0" name="viewport">
 <title>Adoptly - Browse Pets</title>
-<link href="https://fonts.googleapis.com" rel="preconnect">
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="../assets/vendor/fonts/fonts.css" rel="stylesheet">
+<link href="../assets/vendor/fontawesome/css/all.min.css" rel="stylesheet">
+<script src="../assets/vendor/tailwindcss.js"></script>
 
 <!-- Global CSS & Browse Page Specific CSS -->
 <link rel="stylesheet" href="../Css/index.css">
@@ -56,12 +54,12 @@ tailwind.config = {
                 <form id="filterForm" class="space-y-3" onsubmit="event.preventDefault();">
           <!-- Pet Type (Accordion Multi-Select Dropdown) -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="typeFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3 min-w-0">
-                <i class="fa-solid fa-paw text-brand text-sm w-4 shrink-0"></i>
+                <i class="fa-solid fa-paw text-brand text-sm w-4 shrink-0" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700 truncate" id="selectedPetTypeLabel">Pet Type</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron shrink-0"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron shrink-0" aria-hidden="true"></i>
             </div>
             <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600" id="typeFilterContainer">
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="All" checked> All Animals</label>
@@ -70,7 +68,7 @@ tailwind.config = {
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Rabbit"> Rabbits</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Bird"> Birds / Parrots</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Hamster"> Hamsters</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Other"> Other Pets (Birds, Rabbits &amp; Hamsters)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Other"> Other Pets</label>
             </div>
             <!-- Hidden native select for backwards compatibility / URL query handling -->
             <select id="filterType" class="hidden">
@@ -86,12 +84,12 @@ tailwind.config = {
 
           <!-- Breed (Accordion Dropdown) -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="breedRadioContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-dna text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-dna text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700" id="selectedBreedLabel">Breed</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
             <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600 max-h-52 overflow-y-auto" id="breedRadioContainer">
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="All" checked> Any Breed</label>
@@ -104,28 +102,28 @@ tailwind.config = {
 
           <!-- Location (Accordion Dropdown) -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="locationFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-location-dot text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-location-dot text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700">Location</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="locationFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <input id="filterLocation" class="w-full rounded-xl border border-gray-200 text-xs py-2.5 px-3 focus:ring-1 focus:ring-brand focus:border-brand placeholder-gray-400 bg-white shadow-sm" placeholder="Enter City (e.g. Quezon City, Manila)" type="text">
             </div>
           </div>
 
           <!-- Age -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="ageFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-cake-candles text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-cake-candles text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700">Age</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="ageFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="baby"> Baby</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="kitten"> Kitten</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="puppy"> Puppy</label>
@@ -137,14 +135,14 @@ tailwind.config = {
 
           <!-- Size -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="sizeFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-ruler-combined text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-ruler-combined text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700" id="selectedSizeLabel">Size</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="sizeFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="sizeFilter" class="size-filter rounded-full text-brand" value="small"> Small</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="sizeFilter" class="size-filter rounded-full text-brand" value="medium"> Medium</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="sizeFilter" class="size-filter rounded-full text-brand" value="large"> Large</label>
@@ -153,14 +151,14 @@ tailwind.config = {
 
           <!-- Gender -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="genderFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-venus text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-venus text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700">Gender</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="genderFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="genderFilter" class="gender-filter rounded-full text-brand" value="male"> Male</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="genderFilter" class="gender-filter rounded-full text-brand" value="female"> Female</label>
             </div>
@@ -168,14 +166,14 @@ tailwind.config = {
 
           <!-- Color -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="colorFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-palette text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-palette text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700">Color</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="colorFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="black"> Black</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="white"> White</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="brown"> Brown</label>
@@ -185,14 +183,14 @@ tailwind.config = {
 
           <!-- Good With -->
           <div class="filter-group">
-            <div class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand transition-colors bg-white">
+            <div role="button" tabindex="0" aria-expanded="false" aria-controls="goodWithFilterContainer" class="filter-header flex items-center justify-between border border-gray-200 rounded-2xl px-4 py-3 cursor-pointer hover:border-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand transition-colors bg-white">
               <div class="flex items-center gap-3">
-                <i class="fa-solid fa-tags text-brand text-sm w-4"></i>
+                <i class="fa-solid fa-tags text-brand text-sm w-4" aria-hidden="true"></i>
                 <span class="text-xs font-medium text-gray-700">Good With</span>
               </div>
-              <i class="fa-solid fa-chevron-down text-brand text-xs chevron"></i>
+              <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
+            <div id="goodWithFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
               <label class="flex items-center gap-2 cursor-pointer">
                 <input type="radio" name="goodWithFilter" class="goodwith-filter rounded-full text-brand" value="all" checked> All
               </label>
@@ -231,13 +229,12 @@ tailwind.config = {
 
         <!-- Sorted by -->
         <div class="relative self-end sm:self-center">
-          <div id="sortHeader" class="flex items-center gap-2 cursor-pointer text-xs font-medium text-gray-600 hover:text-brand transition-colors">
+          <div id="sortHeader" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-controls="sortDropdown" class="flex items-center gap-2 cursor-pointer text-xs font-medium text-gray-600 hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand rounded-md px-1.5 py-1 transition-colors">
             <span>Sorted by</span>
-            <i id="sortChevron" class="fa-solid fa-chevron-down text-brand text-[10px] transition-transform"></i>
+            <i id="sortChevron" class="fa-solid fa-chevron-down text-brand text-[10px] transition-transform" aria-hidden="true"></i>
           </div>
           <div id="sortDropdown" class="hidden absolute right-0 mt-2 w-44 bg-white border border-gray-200 rounded-xl shadow-lg py-2 z-20 text-xs">
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="default">Default</button>
-            <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="newest">Original order</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="oldest">Oldest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="youngest">Youngest (by age)</button>
             <button class="sort-option w-full text-left px-4 py-2 hover:bg-brand-light hover:text-brand transition-colors" data-sort="name-asc">Name A-Z</button>
@@ -576,6 +573,16 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${years} ${years === 1 ? 'yr' : 'yrs'} ${remainingMonths} months old`;
   }
 
+  function escapeHtml(val) {
+    return String(val ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[ch]));
+  }
+
   function normalizeSizeValue(rawSize) {
     const s = String(rawSize || '').toLowerCase().trim();
     const m = s.match(/^(small|medium|large)\b/);
@@ -584,7 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function buildPetCards(pets) {
     petsGrid.replaceChildren();
-    const publicPets = pets.filter(p => (p.status || '').toLowerCase() !== 'draft');
+    const publicPets = pets.filter(p => !['draft', 'archived'].includes((p.status || '').toLowerCase()));
     const availablePets = publicPets.filter(p => (p.status || '').toLowerCase() !== 'adopted');
     const adoptedPets = publicPets.filter(p => (p.status || '').toLowerCase() === 'adopted');
     const sortedPets = [...availablePets, ...adoptedPets];
@@ -592,22 +599,42 @@ document.addEventListener('DOMContentLoaded', () => {
     sortedPets.forEach(pet => {
       const isFavorite = Boolean(window.AdoptlyFavorites && window.AdoptlyFavorites.has(pet.name));
       const isAdopted = (pet.status || '').toLowerCase() === 'adopted';
-      const gIcon = pet.gender === 'Female' ? 'fa-venus' : 'fa-mars';
+      const gIcon = String(pet.gender || '').toLowerCase() === 'female' ? 'fa-venus' : 'fa-mars';
       const rawImg = pet.img || '';
       const resolvedImg = rawImg
         ? ((rawImg.startsWith('../') || rawImg.startsWith('http') || rawImg.startsWith('data:'))
           ? rawImg
           : ((rawImg.startsWith('photos/') || rawImg.startsWith('uploads/')) ? '../' + rawImg : '../photos/' + rawImg))
         : '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
-      const explicitAgeMonths = PET_AGE_MONTHS[pet.name] ?? getExplicitAgeMonths(pet.age);
+      const fromDb = Boolean(pet.from_db);
+      const dbAgeRaw = String(pet.age || '').trim();
+      const explicitAgeMonths = (fromDb && dbAgeRaw)
+        ? getExplicitAgeMonths(dbAgeRaw)
+        : (PET_AGE_MONTHS[pet.name] ?? getExplicitAgeMonths(pet.age));
       const ageMonths = explicitAgeMonths ?? getAgeMonths(pet.age);
       const ageLabel = ageMonths === null ? (pet.age || '') : formatAge(ageMonths);
-      const rawColor = (pet.color && !/^(mixed|brown|black|white)$/i.test(String(pet.color).trim()))
-        ? pet.color
-        : (PET_COLORS[pet.name] || pet.color || '');
+      const dbColorRaw = String(pet.color || '').trim();
+      const rawColor = (fromDb && dbColorRaw && dbColorRaw.toLowerCase() !== 'mixed')
+        ? dbColorRaw
+        : ((dbColorRaw && !/^(mixed|brown|black|white)$/i.test(dbColorRaw))
+          ? dbColorRaw
+          : (PET_COLORS[pet.name] || dbColorRaw || ''));
       const colorFormatted = String(rawColor).replace(/\|/g, '/');
-      const rawSize = PET_SIZES[pet.name] || pet.size || 'medium';
+      const dbSizeRaw = String(pet.size || '').trim();
+      const rawSize = (fromDb && dbSizeRaw)
+        ? dbSizeRaw
+        : (PET_SIZES[pet.name] || dbSizeRaw || 'medium');
       const normalizedSize = normalizeSizeValue(rawSize) || 'medium';
+
+      const safeName = escapeHtml(pet.name || '');
+      const safeImg = escapeHtml(resolvedImg);
+      const safeLocation = escapeHtml(pet.location || '');
+      const safeBreed = escapeHtml(pet.breed || '');
+      const safeSize = escapeHtml(normalizedSize);
+      const safeAge = escapeHtml(ageLabel);
+      const safeGender = escapeHtml(pet.gender || '');
+      const safeColor = escapeHtml(colorFormatted);
+      const encodedName = encodeURIComponent(pet.name || '');
 
       const article = document.createElement('article');
       article.className = 'pet-card bg-white rounded-3xl overflow-hidden shadow-sm border border-[#F3EBE7] flex flex-col';
@@ -626,12 +653,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       article.innerHTML = `
         <div class="relative h-56 w-full overflow-hidden">
-          ${resolvedImg ? `<img src="${resolvedImg}" alt="${pet.name}" class="w-full h-full object-cover" loading="lazy" decoding="async">` : ''}
+          ${resolvedImg ? `<img src="${safeImg}" alt="${safeName}" class="w-full h-full object-cover" loading="lazy" decoding="async">` : ''}
           <div class="w-full h-full bg-[#f3f4f6] flex items-center justify-center text-gray-300"><i class="fa-solid fa-paw text-5xl opacity-40"></i></div>
           <div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"></div>
-          <h3 class="absolute bottom-3 left-4 text-xl font-bold text-white tracking-wide">${pet.name}</h3>
+          <h3 class="absolute bottom-3 left-4 text-xl font-bold text-white tracking-wide">${safeName}</h3>
           ${isAdopted ? '<span class="absolute top-3 left-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-neutral-700 shadow-sm">Adopted</span>' : ''}
-          <button type="button" aria-label="Favorite ${pet.name}" aria-pressed="${isFavorite}" title="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/80 backdrop-blur-sm flex items-center justify-center text-brand hover:bg-white transition-all shadow-sm">
+          <button type="button" aria-label="Favorite ${safeName}" aria-pressed="${isFavorite}" title="${isFavorite ? 'Remove from favorites' : 'Add to favorites'}" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/80 backdrop-blur-sm flex items-center justify-center text-brand hover:bg-white transition-all shadow-sm">
             <i class="${isFavorite ? 'fa-solid' : 'fa-regular'} fa-heart text-sm"${isFavorite ? ' style="color:#D96552"' : ''}></i>
           </button>
         </div>
@@ -639,31 +666,31 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="space-y-2 border-b border-gray-100 pb-3">
             <div class="flex items-center gap-2">
               <i class="fa-solid fa-location-dot text-brand w-3.5"></i>
-              <span class="location-text">${pet.location}</span>
+              <span class="location-text">${safeLocation}</span>
             </div>
             <div class="flex items-center gap-2">
               <i class="fa-solid fa-paw text-brand w-3.5"></i>
-              <span class="breed-text">${pet.breed}</span>
-              <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#FAF5F3] text-gray-500 border border-[#EAE2DD] capitalize">${normalizedSize}</span>
+              <span class="breed-text">${safeBreed}</span>
+              <span class="ml-auto text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#FAF5F3] text-gray-500 border border-[#EAE2DD] capitalize">${safeSize}</span>
             </div>
             <div class="flex items-center justify-between text-[11px] text-gray-500 font-medium pt-1">
               <div class="flex items-center gap-1">
                 <i class="fa-solid fa-cake-candles text-brand w-3"></i>
-                <span>${ageLabel}</span>
+                <span>${safeAge}</span>
               </div>
               <div class="flex items-center gap-1">
                 <i class="fa-solid ${gIcon} text-brand w-3"></i>
-                <span>${pet.gender}</span>
+                <span>${safeGender}</span>
               </div>
               <div class="flex items-center gap-1 capitalize">
                 <i class="fa-solid fa-palette text-brand w-3"></i>
-                <span>${colorFormatted}</span>
+                <span>${safeColor}</span>
               </div>
             </div>
           </div>
           <div class="flex items-center gap-2 pt-1">
-            ${isAdopted ? '<span class="flex-1 bg-neutral-400 text-white font-medium py-2 px-3 rounded-full cursor-not-allowed shadow-sm text-center">Adopted</span>' : `<a href="../Adoption_process_form.php?pet=${encodeURIComponent(pet.name)}" class="flex-1 bg-brand text-white font-medium py-2 px-3 rounded-full hover:bg-brand-hover transition-colors shadow-sm text-center">Adopt Me</a>`}
-            <a href="../Pet_details.php?pet=${encodeURIComponent(pet.name)}" class="flex items-center justify-center gap-1.5 px-3 py-2 text-brand font-medium hover:bg-brand-light rounded-full transition-colors">
+            ${isAdopted ? '<span class="flex-1 bg-neutral-400 text-white font-medium py-2 px-3 rounded-full cursor-not-allowed shadow-sm text-center">Adopted</span>' : `<a href="../Adoption_process_form.php?pet=${encodedName}" class="flex-1 bg-brand text-white font-medium py-2 px-3 rounded-full hover:bg-brand-hover transition-colors shadow-sm text-center">Adopt Me</a>`}
+            <a href="../Pet_details.php?pet=${encodedName}" class="flex items-center justify-center gap-1.5 px-3 py-2 text-brand font-medium hover:bg-brand-light rounded-full transition-colors">
               <i class="fa-solid fa-info-circle text-xs"></i>
               <span>More About Me</span>
             </a>
@@ -693,7 +720,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (selectedTypes.includes(petType)) {
       return true;
     }
-    if (selectedTypes.includes('other') && petType !== 'dog' && petType !== 'cat') {
+    if (selectedTypes.includes('other') && !['dog', 'cat', 'rabbit', 'bird', 'hamster'].includes(petType)) {
       return true;
     }
     return false;
@@ -713,9 +740,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (allCheckbox) allCheckbox.checked = false;
-    const displayNames = specificChecked
-      .filter(el => el.value !== 'Other')
-      .map(el => el.value);
+    const displayNames = specificChecked.map(el => el.value);
     const labelParts = displayNames.length > 0 ? displayNames : ['Other'];
     if (typeLabel) typeLabel.textContent = `Pet Type: ${labelParts.join(', ')}`;
     if (filterType) filterType.value = labelParts.length === 1 ? labelParts[0] : 'All';
@@ -726,6 +751,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const chevron = header?.querySelector('.chevron');
       if (container) container.classList.remove('hidden');
       if (chevron) chevron.classList.add('rotate-180');
+      if (header) header.setAttribute('aria-expanded', 'true');
     }
   }
 
@@ -847,7 +873,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (appliedPrefTypes) {
       applyTypeSelection(appliedPrefTypes, true);
       if (normalizedPref === 'other') {
-        const speciesBuckets = { bird: [], rabbit: [], hamster: [] };
+        const speciesBuckets = { bird: [], rabbit: [], hamster: [], other: [] };
         const remainder = [];
         petCards.forEach(card => {
           const t = (card.dataset.type || '').toLowerCase().trim();
@@ -859,11 +885,12 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
         const interleaved = [];
-        const maxLen = Math.max(speciesBuckets.bird.length, speciesBuckets.rabbit.length, speciesBuckets.hamster.length);
+        const maxLen = Math.max(speciesBuckets.bird.length, speciesBuckets.rabbit.length, speciesBuckets.hamster.length, speciesBuckets.other.length);
         for (let i = 0; i < maxLen; i++) {
           if (speciesBuckets.bird[i]) interleaved.push(speciesBuckets.bird[i]);
           if (speciesBuckets.rabbit[i]) interleaved.push(speciesBuckets.rabbit[i]);
           if (speciesBuckets.hamster[i]) interleaved.push(speciesBuckets.hamster[i]);
+          if (speciesBuckets.other[i]) interleaved.push(speciesBuckets.other[i]);
         }
         petCards = [...interleaved, ...remainder];
       }
@@ -898,11 +925,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (sizeParam) {
       const lowerSize = normalizeSizeValue(sizeParam);
-      const sizeRadio = document.querySelector(`input[name="sizeFilter"][value="${lowerSize}"]`);
-      if (sizeRadio) {
-        sizeRadio.checked = true;
-        const sizeLabel = document.getElementById('selectedSizeLabel');
-        if (sizeLabel) sizeLabel.textContent = `Size: ${lowerSize.charAt(0).toUpperCase() + lowerSize.slice(1)}`;
+      if (['small', 'medium', 'large'].includes(lowerSize)) {
+        const sizeRadio = Array.from(document.querySelectorAll('input[name="sizeFilter"]'))
+          .find(r => r.value === lowerSize);
+        if (sizeRadio) {
+          sizeRadio.checked = true;
+          const sizeLabel = document.getElementById('selectedSizeLabel');
+          if (sizeLabel) sizeLabel.textContent = `Size: ${lowerSize.charAt(0).toUpperCase() + lowerSize.slice(1)}`;
+        }
       }
     }
 
@@ -967,7 +997,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const l = document.createElement('label');
         l.className = 'flex items-center gap-2 cursor-pointer';
         const isChecked = (newChecked && newChecked.toLowerCase() === b.toLowerCase()) ? 'checked' : '';
-        l.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="${b}" ${isChecked}> ${b}`;
+        const safeBreedOpt = escapeHtml(b);
+        l.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="${safeBreedOpt}" ${isChecked}> ${safeBreedOpt}`;
         container.appendChild(l);
       });
 
@@ -1172,6 +1203,11 @@ document.addEventListener('DOMContentLoaded', () => {
   function handleFilterUndo(radio) {
     const groupName = radio.name;
     if (groupName === 'breedFilter') {
+      const allBreedRadio = document.querySelector('input[name="breedFilter"][value="All"]');
+      if (allBreedRadio) {
+        allBreedRadio.checked = true;
+        activeFilterRadios.set('breedFilter', allBreedRadio);
+      }
       if (filterBreed) filterBreed.value = 'All';
       const breedLabel = document.getElementById('selectedBreedLabel');
       if (breedLabel) breedLabel.textContent = 'Breed';
@@ -1212,18 +1248,6 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         const allBox = boxByVal('All');
         if (allBox) allBox.checked = false;
-
-        if (cb.value === 'Other') {
-          ['Bird', 'Rabbit', 'Hamster'].forEach(v => {
-            const target = boxByVal(v);
-            if (target) target.checked = cb.checked;
-          });
-        } else if (['Bird', 'Rabbit', 'Hamster'].includes(cb.value)) {
-          const otherBox = boxByVal('Other');
-          if (otherBox) {
-            otherBox.checked = ['Bird', 'Rabbit', 'Hamster'].every(v => boxByVal(v)?.checked);
-          }
-        }
       }
 
       syncTypeFilterUI(false);
@@ -1284,14 +1308,28 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Accordion toggle handler for all filter groups
+  // Accordion toggle handler for all filter groups (pointer + keyboard accessible)
   document.querySelectorAll('.filter-header').forEach(header => {
-    header.addEventListener('click', () => {
+    const toggleFilterAccordion = () => {
       const content = header.nextElementSibling;
       const chevron = header.querySelector('.chevron');
       if (content && chevron) {
-        content.classList.toggle('hidden');
-        chevron.classList.toggle('rotate-180');
+        const isNowHidden = content.classList.toggle('hidden');
+        chevron.classList.toggle('rotate-180', !isNowHidden);
+        header.setAttribute('aria-expanded', String(!isNowHidden));
+      }
+    };
+    header.addEventListener('click', toggleFilterAccordion);
+    header.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        toggleFilterAccordion();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+      }
+    });
+    header.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        toggleFilterAccordion();
       }
     });
   });
@@ -1316,8 +1354,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function sortPets(type) {
     let sorted = [...shuffledOrder];
-    if (type === 'newest') sorted = [...catalogOrder];
-    else if (type === 'oldest') sorted.sort((a, b) => compareAges(a, b, true));
+    if (type === 'oldest') sorted.sort((a, b) => compareAges(a, b, true));
     else if (type === 'youngest') sorted.sort((a, b) => compareAges(a, b, false));
     else if (type === 'name-asc') sorted.sort(compareNames);
     else if (type === 'name-desc') sorted.sort((a, b) => compareNames(b, a));
@@ -1338,18 +1375,43 @@ document.addEventListener('DOMContentLoaded', () => {
     showPage(currentPage);
   }
 
+  function setSortMenuOpen(open) {
+    if (!sortDropdown || !sortChevron || !sortHeader) return;
+    sortDropdown.classList.toggle('hidden', !open);
+    sortChevron.classList.toggle('rotate-180', open);
+    sortHeader.setAttribute('aria-expanded', String(open));
+  }
+
   if (sortHeader) {
     sortHeader.addEventListener('click', (e) => {
       e.stopPropagation();
-      sortDropdown.classList.toggle('hidden');
-      sortChevron.classList.toggle('rotate-180');
+      setSortMenuOpen(sortDropdown.classList.contains('hidden'));
+    });
+    sortHeader.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.stopPropagation();
+        setSortMenuOpen(sortDropdown.classList.contains('hidden'));
+      } else if (e.key === ' ') {
+        e.preventDefault();
+      }
+    });
+    sortHeader.addEventListener('keyup', (e) => {
+      if (e.key === ' ') {
+        e.stopPropagation();
+        setSortMenuOpen(sortDropdown.classList.contains('hidden'));
+      }
     });
   }
 
   document.addEventListener('click', () => {
     if (sortDropdown && !sortDropdown.classList.contains('hidden')) {
-      sortDropdown.classList.add('hidden');
-      sortChevron.classList.remove('rotate-180');
+      setSortMenuOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sortDropdown && !sortDropdown.classList.contains('hidden')) {
+      setSortMenuOpen(false);
+      sortHeader?.focus();
     }
   });
 
@@ -1362,8 +1424,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sortHeader.querySelector('span').textContent = `Sorted by: ${option.textContent.trim()}`;
       }
       sortPets(sortType);
-      sortDropdown.classList.add('hidden');
-      sortChevron.classList.remove('rotate-180');
+      setSortMenuOpen(false);
     });
   });
 
@@ -1410,7 +1471,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const activeFilters = [];
       const selectedTypesDisplay = Array.from(document.querySelectorAll('input[name="typeFilter"]:checked'))
         .map(el => el.value)
-        .filter(v => v !== 'All' && v !== 'Other');
+        .filter(v => v !== 'All');
       const selectedBreed = document.querySelector('input[name="breedFilter"]:checked')?.value;
       const selectedAge = document.querySelector('input[name="ageFilter"]:checked');
       const selectedSize = document.querySelector('input[name="sizeFilter"]:checked');

@@ -10,8 +10,13 @@ require_once __DIR__ . '/../database/db.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
+if (empty($_SESSION['loggedInUser']) && function_exists('db_try_auto_login_remembered_user')) {
+    db_try_auto_login_remembered_user();
+}
+
 $email = trim((string)($_SESSION['loggedInUser'] ?? ''));
 if ($email !== '' && !empty(db_is_user_suspended($email)['blocked'])) {
+    db_clear_remember_user_cookie($email);
     db_clear_user_session_keys();
     $email = '';
 }
@@ -44,7 +49,7 @@ if ($profilePhoto === '' || !str_starts_with($profilePhoto, 'uploads/profile/') 
 // 3. Fallback to first 2 letters of single name
 $initials = compute_user_initials($firstName, $lastName, $fullName);
 
-$isLoggedIn = $email !== '' || $fullName !== '' || !empty($mergedProfile);
+$isLoggedIn = ($email !== '');
 $activeApp = ($email !== '') ? adoption_get_blocking_active_application($email) : null;
 $adoptionCategory = ($email !== '' && function_exists('adoption_get_preferred_category'))
     ? adoption_get_preferred_category()
@@ -52,6 +57,7 @@ $adoptionCategory = ($email !== '' && function_exists('adoption_get_preferred_ca
 
 echo json_encode([
     'loggedIn' => $isLoggedIn,
+    'userHash' => $email !== '' ? hash('sha256', strtolower($email)) : '',
     'name' => $fullName !== '' ? $fullName : ($email !== '' ? $email : 'New Adopter'),
     'initials' => $initials !== '' ? $initials : 'NA',
     'photo' => $profilePhoto,

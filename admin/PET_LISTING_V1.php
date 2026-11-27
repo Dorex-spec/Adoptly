@@ -11,16 +11,76 @@ require_once __DIR__ . '/../php/Browse_page.php';
 admin_require_login();
 admin_require_permission('medical_records', 'Pet Listings Directory');
 
-// Handle quick publish action for draft/foster pet listings
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['quick_publish_pet'])) {
-    $pubName = trim((string)$_POST['quick_publish_pet']);
-    if ($pubName !== '' && function_exists('db_update_pet_status')) {
-        db_update_pet_status($pubName, 'available');
-        if (!headers_sent()) {
-            header('Location: PET_LISTING_V1.php?published_pet=' . rawurlencode($pubName));
-            exit;
+// Handle quick publish, archive, and bulk status actions for pet listings
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $actorAdminName = function_exists('get_current_admin_name') ? get_current_admin_name() : 'Administrator';
+    if (isset($_POST['quick_publish_pet'])) {
+        $pubName = trim((string)$_POST['quick_publish_pet']);
+        if ($pubName !== '' && function_exists('db_update_pet_status')) {
+            db_update_pet_status($pubName, 'available');
+            if (!headers_sent()) {
+                header('Location: PET_LISTING_V1.php?published_pet=' . rawurlencode($pubName));
+                exit;
+            }
+        }
+    } elseif (isset($_POST['quick_archive_pet'])) {
+        $archName = trim((string)$_POST['quick_archive_pet']);
+        if ($archName !== '' && function_exists('db_update_pet_status')) {
+            db_update_pet_status($archName, 'archived');
+            if (!headers_sent()) {
+                header('Location: PET_LISTING_V1.php?archived_pet=' . rawurlencode($archName));
+                exit;
+            }
+        }
+    } elseif (isset($_POST['bulk_action']) && !empty($_POST['bulk_pets']) && is_array($_POST['bulk_pets'])) {
+        $bulkAction = strtolower(trim((string)$_POST['bulk_action']));
+        $statusMap = [
+            'publish' => 'available',
+            'available' => 'available',
+            'foster' => 'foster',
+            'draft' => 'draft',
+            'archive' => 'archived',
+        ];
+        if (isset($statusMap[$bulkAction]) && function_exists('db_update_pet_status')) {
+            $targetStatus = $statusMap[$bulkAction];
+            $adoptedNamesMap = array_fill_keys(array_map('strtolower', db_get_adopted_pet_names()), true);
+            $updatedCount = 0;
+            foreach ($_POST['bulk_pets'] as $rawPetName) {
+                $pName = trim((string)$rawPetName);
+                if ($pName === '') {
+                    continue;
+                }
+                if ($targetStatus !== 'available' && isset($adoptedNamesMap[strtolower($pName)])) {
+                    continue;
+                }
+                if (db_update_pet_status($pName, $targetStatus)) {
+                    $updatedCount++;
+                }
+            }
+            if (!headers_sent()) {
+                header('Location: PET_LISTING_V1.php?bulk_done=' . rawurlencode($bulkAction) . '&bulk_count=' . $updatedCount);
+                exit;
+            }
         }
     }
+}
+
+$petActionNotice = '';
+if (!empty($_GET['published_pet'])) {
+    $petActionNotice = 'Pet "' . trim((string)$_GET['published_pet']) . '" has been published / restored to the live public catalog.';
+} elseif (!empty($_GET['archived_pet'])) {
+    $petActionNotice = 'Pet "' . trim((string)$_GET['archived_pet']) . '" has been archived and hidden from the public catalog. Filter by Archived to restore anytime.';
+} elseif (!empty($_GET['bulk_done'])) {
+    $bAct = strtolower(trim((string)$_GET['bulk_done']));
+    $bCnt = (int)($_GET['bulk_count'] ?? 0);
+    $bLabels = [
+        'publish' => 'published / restored to Available',
+        'available' => 'set to Available',
+        'foster' => 'moved to Foster Care',
+        'draft' => 'moved to Internal Draft',
+        'archive' => 'archived (hidden from public catalog)',
+    ];
+    $petActionNotice = $bCnt . ' pet listing' . ($bCnt === 1 ? '' : 's') . ' ' . ($bLabels[$bAct] ?? 'updated') . '.';
 }
 
 // Retrieve database dossiers
@@ -47,6 +107,25 @@ try {
 
 $adoptedLookup = array_fill_keys(array_map('strtolower', db_get_adopted_pet_names()), true);
 
+// Fast local photo resolver avoiding N+1 get_admin_pet_image() DB queries inside loops
+$resolveListingPhoto = static function (?array $dbp, ?array $mp): string {
+    $raw = trim((string)($dbp['photo'] ?? ''));
+    if ($raw === '' && $mp !== null) {
+        $raw = trim((string)($mp['img'] ?? ''));
+    }
+    if ($raw === '') {
+        return '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg';
+    }
+    $clean = ltrim(preg_replace('/^(?:\.\.\/)+/', '', str_replace('\\', '/', $raw)), '/');
+    if (str_starts_with($clean, 'http://') || str_starts_with($clean, 'https://') || str_starts_with($clean, 'data:')) {
+        return $clean;
+    }
+    if (str_starts_with($clean, 'images/') || str_starts_with($clean, 'BROWSE PAGE/')) {
+        return '../photos/' . $clean;
+    }
+    return '../' . $clean;
+};
+
 // Status resolver closure for accurate live statuses
 $resolvePetStatusInfo = function(string $petName, ?array $dbp) use ($appsByPet, $adoptedLookup): array {
     $lower = strtolower(trim($petName));
@@ -57,19 +136,22 @@ $resolvePetStatusInfo = function(string $petName, ?array $dbp) use ($appsByPet, 
 
     if (!empty($appsByPet[$lower])) {
         foreach ($appsByPet[$lower] as $app) {
-            $st = strtolower((string)($app['status'] ?? ''));
-            $stage = (int)($app['stage'] ?? 1);
-            $isReject = ($st === 'rejected' || stripos($app['status_label'] ?? '', 'reject') !== false);
-            if ($isReject) {
+            $st = strtolower(trim((string)($app['status'] ?? '')));
+            $stLabel = strtolower(trim((string)($app['status_label'] ?? '')));
+            $isClosedNonAdoption = in_array($st, ['rejected', 'withdrawn'], true)
+                || str_contains($stLabel, 'reject')
+                || str_contains($stLabel, 'withdraw');
+            if ($isClosedNonAdoption) {
                 continue;
             }
             $activeApplicantCount++;
-            if (in_array($st, ['finalized', 'adopted', 'approved'], true) && ($stage >= 4 || !empty($app['finalized_at']) || ($app['tab_category'] ?? '') === 'record_adoptions')) {
+            if (in_array($st, ['finalized', 'adopted', 'completed'], true)) {
                 $isAdopted = true;
                 if (empty($adopterName) && !empty($app['applicant_name'])) {
                     $adopterName = $app['applicant_name'];
                 }
             } else {
+                // Pending review, doc verification, interview, contract_pending, or approved (pending handover)
                 $isPending = true;
                 if (empty($adopterName) && !empty($app['applicant_name'])) {
                     $adopterName = $app['applicant_name'];
@@ -81,11 +163,13 @@ $resolvePetStatusInfo = function(string $petName, ?array $dbp) use ($appsByPet, 
     $dbStatus = strtolower(trim($dbp['status'] ?? ''));
     if ($isAdopted || isset($adoptedLookup[$lower]) || $dbStatus === 'adopted') {
         $status = 'adopted';
+    } elseif ($dbStatus === 'archived') {
+        $status = 'archived';
     } elseif ($isPending || $dbStatus === 'pending') {
         $status = 'pending';
     } else {
         $status = ($dbStatus === 'available' || $dbStatus === '') ? 'available' : $dbStatus;
-        if (!in_array($status, ['available', 'pending', 'adopted', 'draft', 'foster'], true)) {
+        if (!in_array($status, ['available', 'pending', 'adopted', 'draft', 'foster', 'archived'], true)) {
             $status = 'available';
         }
     }
@@ -95,10 +179,12 @@ $resolvePetStatusInfo = function(string $petName, ?array $dbp) use ($appsByPet, 
 
 $allListings = [];
 $speciesCounts = ['all' => 0, 'dog' => 0, 'cat' => 0, 'other' => 0];
-$statusCounts = ['available' => 0, 'pending' => 0, 'adopted' => 0, 'draft' => 0, 'foster' => 0];
+$statusCounts = ['available' => 0, 'pending' => 0, 'adopted' => 0, 'draft' => 0, 'foster' => 0, 'archived' => 0];
+$seenCatalogNames = [];
 
 foreach ($morePets as $mp) {
     $lower = strtolower(trim($mp['name']));
+    $seenCatalogNames[$lower] = true;
     $dbp = $dbMap[$lower] ?? null;
     
     $type = $dbp['type'] ?? $mp['type'];
@@ -120,7 +206,9 @@ foreach ($morePets as $mp) {
         'status' => $status,
         'microchip_id' => $dbp['microchip_id'] ?? ('#MC-' . strtoupper(substr(md5($mp['name']), 0, 10))),
         'vaccinated' => $dbp['vaccinated'] ?? 'Up to date (Fully Core)',
-        'photo' => get_admin_pet_image($mp['name']),
+        'health_status' => $dbp['health_status'] ?? 'Excellent - Cleared for immediate rehoming',
+        'spayed' => $dbp['spayed'] ?? 'Yes (Surgical record verified)',
+        'photo' => $resolveListingPhoto($dbp, $mp),
         'applicant_count' => $applicantCount,
         'adopter_name' => $adopterName,
     ];
@@ -137,15 +225,9 @@ foreach ($morePets as $mp) {
 
 // Any additional pets in DB not in $morePets
 foreach ($dbPets as $dbp) {
-    $lower = strtolower(trim($dbp['name']));
-    $exists = false;
-    foreach ($morePets as $mp) {
-        if (strcasecmp($mp['name'], $dbp['name']) === 0) {
-            $exists = true;
-            break;
-        }
-    }
-    if (!$exists && !empty($dbp['name'])) {
+    $lower = strtolower(trim((string)($dbp['name'] ?? '')));
+    if ($lower !== '' && !isset($seenCatalogNames[$lower])) {
+        $seenCatalogNames[$lower] = true;
         $type = $dbp['type'] ?? 'Dog';
         [$status, $applicantCount, $adopterName] = $resolvePetStatusInfo($dbp['name'], $dbp);
         $rawLocDb = $dbp['location'] ?? 'Quezon City, Metro Manila';
@@ -164,7 +246,9 @@ foreach ($dbPets as $dbp) {
             'status' => $status,
             'microchip_id' => $dbp['microchip_id'] ?? ('#MC-' . strtoupper(substr(md5($dbp['name']), 0, 10))),
             'vaccinated' => $dbp['vaccinated'] ?? 'Up to date (Fully Core)',
-            'photo' => get_admin_pet_image($dbp['name']),
+            'health_status' => $dbp['health_status'] ?? 'Excellent - Cleared for immediate rehoming',
+            'spayed' => $dbp['spayed'] ?? 'Yes (Surgical record verified)',
+            'photo' => $resolveListingPhoto($dbp, null),
             'applicant_count' => $applicantCount,
             'adopter_name' => $adopterName,
         ];
@@ -189,6 +273,46 @@ $pendingCount = $statusCounts['pending'];
 $adoptedCount = $statusCounts['adopted'];
 $draftCount = $statusCounts['draft'] ?? 0;
 $fosterCount = $statusCounts['foster'] ?? 0;
+$archivedCount = $statusCounts['archived'] ?? 0;
+
+$availableRatioPct = $totalCount > 0 ? round(($availableCount / $totalCount) * 100, 1) : 0.0;
+$pendingRatioPct = $totalCount > 0 ? round(($pendingCount / $totalCount) * 100, 1) : 0.0;
+$dogPct = $totalCount > 0 ? round(($dogCount / $totalCount) * 100, 1) : 0.0;
+$catPct = $totalCount > 0 ? round(($catCount / $totalCount) * 100, 1) : 0.0;
+$otherPct = $totalCount > 0 ? round(($otherCount / $totalCount) * 100, 1) : 0.0;
+
+// Dynamic medical pipeline alerts & readiness index computed from live $allListings
+$vaxPendingCount = 0;
+$medicalHoldOrSpayCount = 0;
+$adoptReadyCount = 0;
+foreach ($allListings as $lItem) {
+    $vLow = strtolower((string)($lItem['vaccinated'] ?? ''));
+    $hLow = strtolower((string)($lItem['health_status'] ?? ''));
+    $spLow = strtolower((string)($lItem['spayed'] ?? ''));
+    $stLow = strtolower((string)($lItem['status'] ?? 'available'));
+
+    $vaxOk = (str_contains($vLow, 'up to date') || str_contains($vLow, 'fully'))
+        && !str_contains($vLow, 'partial')
+        && !str_contains($vLow, 'pending')
+        && !str_contains($vLow, 'booster');
+    $healthHold = str_contains($hLow, 'hold') || str_contains($hLow, 'fair') || str_contains($hLow, 'observation') || str_contains($hLow, 'evaluation') || str_contains($hLow, 'pending');
+    $needsSpay = str_starts_with($spLow, 'no') || str_contains($spLow, 'sched') || str_contains($spLow, 'pending') || str_contains($spLow, 'intact');
+
+    if (!$vaxOk) {
+        $vaxPendingCount++;
+    }
+    if ($healthHold || $needsSpay) {
+        $medicalHoldOrSpayCount++;
+    }
+    if ($vaxOk && !$healthHold && $stLow !== 'draft') {
+        $adoptReadyCount++;
+    }
+}
+$medicalAlertTotal = $vaxPendingCount + $medicalHoldOrSpayCount;
+$readinessPct = $totalCount > 0 ? (int)round(($adoptReadyCount / $totalCount) * 100) : 0;
+$canOpenStaffSettings = admin_can_access_page('STAFF_ACCESS_AND_ROLE_PERMISSION.php');
+$canOpenMetricsExport = admin_can_access_page('ADOPTION_METRICS_V1.php?tab=export');
+$petListProfileHref = $canOpenStaffSettings ? 'STAFF_ACCESS_AND_ROLE_PERMISSION.php' : 'v1_dashboard.php#my-access';
 
 // CSV Export handler for Pet Listings
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
@@ -236,13 +360,11 @@ if (!empty($_GET['adopted_pet'])) {
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Adoptly Admin Portal - Pet Listings</title>
 <!-- Google Fonts: Poppins & JetBrains Mono -->
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"/>
 <!-- Material Symbols Outlined -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"/>
 <!-- Tailwind CSS -->
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script src="../assets/vendor/tailwindcss.js"></script>
 <script id="tailwind-config">
     tailwind.config = {
       darkMode: "class",
@@ -344,7 +466,7 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <div class="h-6 w-px bg-gray-200"></div>
 <!-- Super Administrator Profile -->
-<div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-2.5 cursor-pointer group select-none" title="Staff &amp; Role Settings">
+<div onclick="window.location.href='<?= htmlspecialchars($petListProfileHref, ENT_QUOTES, 'UTF-8') ?>'" class="flex items-center gap-2.5 cursor-pointer group select-none" title="<?= $canOpenStaffSettings ? 'Staff & Role Settings' : 'Active Staff Profile' ?>">
 <div class="w-8 h-8 rounded-full bg-[#E05A4F] flex items-center justify-center text-white text-[16px] font-semibold">
 <span class="material-symbols-outlined text-[18px]">person</span>
 </div>
@@ -379,10 +501,12 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <!-- Action Buttons -->
 <div class="flex items-center gap-2.5 flex-wrap">
-<button onclick="window.location.href='ADOPTION_METRICS_V1_.php?tab=export'" class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
+<?php if ($canOpenMetricsExport): ?>
+<button onclick="window.location.href='ADOPTION_METRICS_V1.php?tab=export'" class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
 <span class="material-symbols-outlined text-[18px]">file_download</span>
 <span>Export CSV / Report</span>
 </button>
+<?php endif; ?>
 <button onclick="window.location.href='PET_LISTING_V1.php?export=csv'" class="h-9 px-3.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-gray-50 hover:text-[#1F1F1F] text-gray-700 text-[13px] font-medium flex items-center gap-1.5 shadow-xs transition-colors" type="button">
 <span class="material-symbols-outlined text-[18px]">tune</span>
 <span>Export Pets CSV</span>
@@ -441,7 +565,9 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <div class="flex items-center gap-3">
 <span class="font-mono text-[11px] text-gray-500">Policy Engine: V2.4-STABLE</span>
-<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="text-[#E05A4F] text-[12px] font-bold hover:underline cursor-pointer" type="button">Config Rules</button>
+<?php if ($canOpenStaffSettings): ?>
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="text-[#E05A4F] text-[12px] font-bold hover:underline cursor-pointer" type="button">Config Rules</button>
+<?php endif; ?>
 </div>
 </div>
 <!-- 4 KPI Inventory Cards -->
@@ -459,7 +585,7 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span class="text-[#4CAF50] font-semibold flex items-center gap-0.5">
-<span class="material-symbols-outlined text-[14px]">trending_up</span> +8 this month
+<span class="material-symbols-outlined text-[14px]">check_circle</span> <?= count($dbPets) ?> Customized in DB
               </span>
 <span class="font-mono text-[11px]">100% Registered</span>
 </div>
@@ -477,11 +603,11 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span>Active in Public Directory</span>
-<span class="font-mono text-[11px] text-[#4CAF50] font-semibold">60.5% Ratio</span>
+<span class="font-mono text-[11px] text-[#4CAF50] font-semibold"><?= number_format($availableRatioPct, 1) ?>% Ratio</span>
 </div>
 </div>
 <!-- Card 3: Pending Adoption -->
-<div onclick="filterByStatus('pending')" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#d97706] transition-colors" title="Go to Applications Review">
+<div onclick="filterByStatus('pending')" class="bg-white rounded-lg border border-[#E5E5E5] p-4 flex flex-col justify-between shadow-xs cursor-pointer hover:border-[#d97706] transition-colors" title="Filter Pending Screening">
 <div class="flex items-center justify-between">
 <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Pending Adoption</span>
 <div class="w-7 h-7 rounded bg-amber-50 flex items-center justify-center text-[#d97706]">
@@ -493,9 +619,9 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <div class="flex items-center justify-between text-[12px] text-gray-500">
 <span class="flex items-center gap-1 text-[#d97706] font-medium">
-<span class="material-symbols-outlined text-[13px]">lock</span> Applications Locked
+<span class="material-symbols-outlined text-[13px]">lock</span> Applications Active
               </span>
-<span class="font-mono text-[11px]">24% Intake</span>
+<span class="font-mono text-[11px]"><?= number_format($pendingRatioPct, 1) ?>% Queue</span>
 </div>
 </div>
 <!-- Card 4: Adopted / Placed -->
@@ -517,6 +643,12 @@ if (!empty($_GET['adopted_pet'])) {
 </div>
 <!-- Filter Controls & Data Table Card -->
 <div class="bg-white rounded-lg border border-[#E5E5E5] p-5 shadow-xs flex flex-col gap-4">
+<?php if ($petActionNotice !== ''): ?>
+<div class="rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 px-4 py-2.5 text-[12px] font-semibold flex items-center justify-between gap-2" role="status">
+  <span>✓ <?= htmlspecialchars($petActionNotice) ?></span>
+  <button type="button" onclick="this.parentElement.remove()" class="text-emerald-600 hover:text-emerald-900 px-1" aria-label="Dismiss message">✕</button>
+</div>
+<?php endif; ?>
 <!-- Filters Row -->
 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 <!-- Species Category Tabs -->
@@ -551,6 +683,7 @@ if (!empty($_GET['adopted_pet'])) {
 <option value="adopted">Adopted / Placed (<?= $adoptedCount ?>)</option>
 <option value="draft">Draft (<?= $draftCount ?>)</option>
 <?php if ($fosterCount > 0): ?><option value="foster">Foster Care (<?= $fosterCount ?>)</option><?php endif; ?>
+<option value="archived">Archived (<?= $archivedCount ?>)</option>
 </select>
 <select id="healthFilterSelect" onchange="renderAdminTable()" class="h-9 px-3 rounded-md bg-white border border-[#E5E5E5] text-[13px] text-gray-700 focus:outline-none focus:border-[#E05A4F] cursor-pointer">
 <option value="all">All Health Clearances</option>
@@ -575,15 +708,41 @@ if (!empty($_GET['adopted_pet'])) {
 <!-- Active Filter Tags -->
 <div class="flex items-center gap-2 pt-1 flex-wrap text-[12px]">
 <span class="font-bold text-gray-400 uppercase tracking-wider text-[11px]">Active Filter Tags:</span>
-<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[#1F1F1F] font-mono text-[11px]">
+<span id="activeSpeciesTag" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[#1F1F1F] font-mono text-[11px]">
               Species: All Animals
-              <button class="hover:text-[#E05A4F] flex items-center" type="button"><span class="material-symbols-outlined text-[13px]">close</span></button>
 </span>
-<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[#1F1F1F] font-mono text-[11px]">
-              Location: All Shelters
-              <button class="hover:text-[#E05A4F] flex items-center" type="button"><span class="material-symbols-outlined text-[13px]">close</span></button>
+<span id="activeStatusTag" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-[#1F1F1F] font-mono text-[11px]">
+              Status: All
 </span>
 <button onclick="clearAllFilters()" class="text-[12px] font-bold text-[#E05A4F] hover:underline ml-1" type="button">Clear all filters</button>
+</div>
+<!-- Bulk Row Actions Bar (visible when >= 1 pet selected) -->
+<div id="petBulkActionBar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-[#FFF5F4] border border-[#E05A4F]/30 text-[12px]">
+  <div class="flex items-center gap-2 font-bold text-[#1F1F1F]">
+    <span class="material-symbols-outlined text-[18px] text-[#E05A4F]">checklist</span>
+    <span id="bulkSelectedCountLabel">0 pets selected</span>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <button type="button" onclick="submitBulkPetAction('publish')" class="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[15px]">publish</span>
+      <span>Publish / Restore</span>
+    </button>
+    <button type="button" onclick="submitBulkPetAction('foster')" class="px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[15px]">home_health</span>
+      <span>Set Foster</span>
+    </button>
+    <button type="button" onclick="submitBulkPetAction('draft')" class="px-3 py-1.5 rounded-md bg-slate-600 hover:bg-slate-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[15px]">edit_note</span>
+      <span>Move to Draft</span>
+    </button>
+    <button type="button" onclick="submitBulkPetAction('archive')" class="px-3 py-1.5 rounded-md bg-[#E05A4F] hover:bg-[#c84b40] text-white font-semibold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[15px]">inventory_2</span>
+      <span>Archive Selected</span>
+    </button>
+    <button type="button" onclick="clearPetSelection()" class="px-2.5 py-1.5 rounded-md bg-white border border-gray-300 hover:bg-gray-50 text-gray-600 font-semibold text-[11px] transition-colors cursor-pointer">
+      Clear
+    </button>
+  </div>
 </div>
 <!-- Pet Listings Data Table -->
 <div class="overflow-x-auto w-full border border-[#E5E5E5] rounded-lg">
@@ -591,7 +750,7 @@ if (!empty($_GET['adopted_pet'])) {
 <thead>
 <tr class="h-10 bg-gray-50 border-b border-[#E5E5E5] text-gray-500 text-[11px] font-bold uppercase tracking-wider">
 <th class="px-4 py-2 w-10 text-center">
-<input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
+<input id="selectAllPetsCheckbox" aria-label="Select all visible pets" class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
 </th>
 <th class="px-4 py-2 font-semibold">Pet Dossier</th>
 <th class="px-4 py-2 font-semibold">Category &amp; Bio</th>
@@ -616,7 +775,7 @@ if (!empty($_GET['adopted_pet'])) {
 <option value="10" selected>10 per page</option>
 <option value="25">25 per page</option>
 <option value="50">50 per page</option>
-<option value="200">All listings</option>
+<option value="9999">All listings</option>
 </select>
 </div>
 <!-- Page Buttons -->
@@ -639,34 +798,34 @@ if (!empty($_GET['adopted_pet'])) {
 <div class="bg-white rounded-lg border border-[#E5E5E5] p-5 shadow-xs flex flex-col justify-between">
 <div class="flex items-center justify-between mb-4">
 <span class="font-bold text-[14px] text-[#1F1F1F]">Species Distribution</span>
-<span class="font-mono text-[11px] text-gray-500">N=142</span>
+<span class="font-mono text-[11px] text-gray-500">N=<?= (int)$totalCount ?></span>
 </div>
 <div class="space-y-3.5">
 <div>
 <div class="flex justify-between text-[13px] mb-1">
 <span class="text-gray-700 font-medium">Canines (Dogs)</span>
-<span class="font-mono font-semibold text-gray-600">78 (54.9%)</span>
+<span class="font-mono font-semibold text-gray-600"><?= (int)$dogCount ?> (<?= number_format($dogPct, 1) ?>%)</span>
 </div>
 <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-<div class="h-full bg-[#E05A4F] rounded-full" style="width: 55%"></div>
+<div class="h-full bg-[#E05A4F] rounded-full" style="width: <?= $dogPct ?>%"></div>
 </div>
 </div>
 <div>
 <div class="flex justify-between text-[13px] mb-1">
 <span class="text-gray-700 font-medium">Felines (Cats)</span>
-<span class="font-mono font-semibold text-gray-600">52 (36.6%)</span>
+<span class="font-mono font-semibold text-gray-600"><?= (int)$catCount ?> (<?= number_format($catPct, 1) ?>%)</span>
 </div>
 <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-<div class="h-full bg-blue-600 rounded-full" style="width: 37%"></div>
+<div class="h-full bg-blue-600 rounded-full" style="width: <?= $catPct ?>%"></div>
 </div>
 </div>
 <div>
 <div class="flex justify-between text-[13px] mb-1">
 <span class="text-gray-700 font-medium">Small Critters &amp; Other</span>
-<span class="font-mono font-semibold text-gray-600">12 (8.5%)</span>
+<span class="font-mono font-semibold text-gray-600"><?= (int)$otherCount ?> (<?= number_format($otherPct, 1) ?>%)</span>
 </div>
 <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-<div class="h-full bg-amber-500 rounded-full" style="width: 9%"></div>
+<div class="h-full bg-amber-500 rounded-full" style="width: <?= $otherPct ?>%"></div>
 </div>
 </div>
 </div>
@@ -675,22 +834,22 @@ if (!empty($_GET['adopted_pet'])) {
 <div class="bg-white rounded-lg border border-[#E5E5E5] p-5 shadow-xs flex flex-col justify-between">
 <div class="flex items-center justify-between mb-4">
 <span class="font-bold text-[14px] text-[#1F1F1F]">Medical Pipeline Alerts</span>
-<span class="px-2 py-0.5 rounded-full bg-[#FFE1DD] text-[#E53935] text-[11px] font-bold">5 Action Items</span>
+<span class="px-2 py-0.5 rounded-full <?= $medicalAlertTotal > 0 ? 'bg-[#FFE1DD] text-[#E53935]' : 'bg-emerald-50 text-emerald-700' ?> text-[11px] font-bold"><?= (int)$medicalAlertTotal ?> Action Item<?= $medicalAlertTotal === 1 ? '' : 's' ?></span>
 </div>
 <div class="space-y-2.5">
-<div onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-red-50/50 hover:border-red-200 transition-colors" title="Review Rabies Boosters">
+<div onclick="document.getElementById('healthFilterSelect').value='vaccines'; renderAdminTable();" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-red-50/50 hover:border-red-200 transition-colors" title="Filter Missing / Pending Vaccines">
 <div class="flex items-center gap-2.5">
-<span class="material-symbols-outlined text-[20px] text-[#E53935]">warning</span>
-<span class="text-[13px] font-medium text-[#1F1F1F]">Pending Rabies Boosters</span>
+<span class="material-symbols-outlined text-[20px] <?= $vaxPendingCount > 0 ? 'text-[#E53935]' : 'text-emerald-600' ?>"><?= $vaxPendingCount > 0 ? 'warning' : 'check_circle' ?></span>
+<span class="text-[13px] font-medium text-[#1F1F1F]">Pending / Partial Vaccines</span>
 </div>
-<span class="font-mono text-[12px] font-bold text-[#E53935]">3 Dogs</span>
+<span class="font-mono text-[12px] font-bold <?= $vaxPendingCount > 0 ? 'text-[#E53935]' : 'text-emerald-600' ?>"><?= (int)$vaxPendingCount ?> Pet<?= $vaxPendingCount === 1 ? '' : 's' ?></span>
 </div>
-<div onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-amber-50/50 hover:border-amber-200 transition-colors" title="Review Spay/Neuter Appts">
+<div onclick="document.getElementById('healthFilterSelect').value='pending-vet'; renderAdminTable();" class="flex items-center justify-between p-3 rounded-lg bg-gray-50 border border-gray-100 cursor-pointer hover:bg-amber-50/50 hover:border-amber-200 transition-colors" title="Filter Medical Hold / Pending Vet">
 <div class="flex items-center gap-2.5">
-<span class="material-symbols-outlined text-[20px] text-[#d97706]">pending</span>
-<span class="text-[13px] font-medium text-[#1F1F1F]">Awaiting Spay/Neuter Appt</span>
+<span class="material-symbols-outlined text-[20px] <?= $medicalHoldOrSpayCount > 0 ? 'text-[#d97706]' : 'text-emerald-600' ?>"><?= $medicalHoldOrSpayCount > 0 ? 'pending' : 'verified' ?></span>
+<span class="text-[13px] font-medium text-[#1F1F1F]">Medical Hold / Vet Follow-up</span>
 </div>
-<span class="font-mono text-[12px] font-bold text-[#d97706]">2 Juveniles</span>
+<span class="font-mono text-[12px] font-bold <?= $medicalHoldOrSpayCount > 0 ? 'text-[#d97706]' : 'text-emerald-600' ?>"><?= (int)$medicalHoldOrSpayCount ?> Pet<?= $medicalHoldOrSpayCount === 1 ? '' : 's' ?></span>
 </div>
 </div>
 </div>
@@ -704,13 +863,13 @@ if (!empty($_GET['adopted_pet'])) {
 <div class="relative w-16 h-16 flex items-center justify-center flex-shrink-0">
 <svg class="w-full h-full -rotate-90" viewbox="0 0 36 36">
 <path class="text-gray-100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5"></path>
-<path class="text-[#4CAF50]" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="84, 100" stroke-linecap="round" stroke-width="3.5"></path>
+<path class="text-[#4CAF50]" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="<?= (int)$readinessPct ?>, 100" stroke-linecap="round" stroke-width="3.5"></path>
 </svg>
-<span class="absolute font-mono text-[12px] font-bold text-[#1F1F1F]">84%</span>
+<span class="absolute font-mono text-[12px] font-bold text-[#1F1F1F]"><?= (int)$readinessPct ?>%</span>
 </div>
 <div class="flex flex-col">
-<span class="text-[13px] font-bold text-[#1F1F1F]">120 Pets Adopt-Ready</span>
-<span class="text-[12px] text-gray-500 leading-snug">Fully vetted, microchipped &amp; dossier published online.</span>
+<span class="text-[13px] font-bold text-[#1F1F1F]"><?= (int)$adoptReadyCount ?> Pets Adopt-Ready</span>
+<span class="text-[12px] text-gray-500 leading-snug">Fully vetted, core vaccinated &amp; published online.</span>
 </div>
 </div>
 <button onclick="window.location.href='INTAKE_AND_HEALTH_MANAGEMENT_V1.php'" class="text-left text-[12px] font-bold text-[#E05A4F] hover:underline flex items-center gap-1 mt-3 cursor-pointer" type="button">
@@ -729,6 +888,64 @@ let adminItemsPerPage = 10;
 let activeSpeciesFilter = 'all';
 let activeStatusFilter = 'all';
 let searchKeyword = '';
+const selectedPetNames = new Set();
+
+function syncBulkSelectionUi() {
+  const bar = document.getElementById('petBulkActionBar');
+  const countEl = document.getElementById('bulkSelectedCountLabel');
+  const selectAll = document.getElementById('selectAllPetsCheckbox');
+  const rowBoxes = Array.from(document.querySelectorAll('.pet-row-checkbox'));
+
+  if (countEl) {
+    const n = selectedPetNames.size;
+    countEl.textContent = n + ' pet' + (n === 1 ? '' : 's') + ' selected';
+  }
+  if (bar) {
+    bar.classList.toggle('hidden', selectedPetNames.size === 0);
+  }
+  if (selectAll) {
+    const checkedOnPage = rowBoxes.filter(cb => cb.checked).length;
+    selectAll.checked = rowBoxes.length > 0 && checkedOnPage === rowBoxes.length;
+    selectAll.indeterminate = checkedOnPage > 0 && checkedOnPage < rowBoxes.length;
+  }
+}
+
+function clearPetSelection() {
+  selectedPetNames.clear();
+  document.querySelectorAll('.pet-row-checkbox').forEach(cb => { cb.checked = false; });
+  syncBulkSelectionUi();
+}
+
+function submitBulkPetAction(action) {
+  const names = Array.from(selectedPetNames);
+  if (!names.length) return;
+  const labels = {
+    publish: 'publish / restore to Available',
+    foster: 'move to Foster Care',
+    draft: 'move to Internal Draft',
+    archive: 'archive (hide from the public catalog)'
+  };
+  if (!confirm(`Confirm bulk action: ${labels[action] || action} for ${names.length} selected pet(s)?`)) {
+    return;
+  }
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = 'PET_LISTING_V1.php';
+  const actInput = document.createElement('input');
+  actInput.type = 'hidden';
+  actInput.name = 'bulk_action';
+  actInput.value = action;
+  form.appendChild(actInput);
+  names.forEach(name => {
+    const inp = document.createElement('input');
+    inp.type = 'hidden';
+    inp.name = 'bulk_pets[]';
+    inp.value = name;
+    form.appendChild(inp);
+  });
+  document.body.appendChild(form);
+  form.submit();
+}
 
 function getFilteredAdminPets() {
   return allAdminPets.filter(p => {
@@ -747,16 +964,21 @@ function getFilteredAdminPets() {
     const hVal = document.getElementById('healthFilterSelect')?.value || 'all';
     if (hVal !== 'all') {
       const vLow = (p.vaccinated || '').toLowerCase();
-      if (hVal === 'cleared' && !vLow.includes('up to date') && !vLow.includes('clear') && !vLow.includes('fully')) return false;
-      if (hVal === 'vaccines' && (vLow.includes('up to date') || vLow.includes('fully'))) return false;
-      if (hVal === 'pending-vet' && !vLow.includes('pending')) return false;
+      const hsLow = (p.health_status || '').toLowerCase();
+      const isVaxOk = (vLow.includes('up to date') || vLow.includes('fully')) && !vLow.includes('partial') && !vLow.includes('pending') && !vLow.includes('booster');
+      const isHealthHold = hsLow.includes('hold') || hsLow.includes('fair') || hsLow.includes('observation') || hsLow.includes('evaluation') || hsLow.includes('pending');
+      if (hVal === 'cleared' && (!isVaxOk || isHealthHold)) return false;
+      if (hVal === 'vaccines' && isVaxOk) return false;
+      if (hVal === 'pending-vet' && !isHealthHold && !vLow.includes('pending')) return false;
     }
     // Location filter
     const locVal = document.getElementById('locationFilterSelect')?.value || 'all';
     if (locVal !== 'all') {
       const pLoc = (p.location || '').toLowerCase();
       if (locVal === 'manila') {
-        if (!pLoc.includes('manila') && !pLoc.includes('makati') && !pLoc.includes('pasig') && !pLoc.includes('taguig')) return false;
+        const pLocNoMetro = pLoc.replace(/metro\s+manila/g, '');
+        const matchesManilaHub = /\b(manila|makati|pasig|taguig)\b/.test(pLocNoMetro) && !pLoc.includes('quezon city');
+        if (!matchesManilaHub) return false;
       } else if (!pLoc.includes(locVal)) {
         return false;
       }
@@ -805,10 +1027,31 @@ function renderAdminTable() {
     const tr = document.createElement('tr');
     tr.className = 'h-16 hover:bg-gray-50/80 transition-colors group';
 
-    const speciesIcon = p.type === 'Dog' ? 'pets' : (p.type === 'Cat' ? 'cruelty_free' : 'pest_control_rodent');
+    const typeLow = (p.type || '').toLowerCase();
+    const speciesIcon = typeLow === 'dog' ? 'pets' : (typeLow === 'cat' ? 'cruelty_free' : 'pest_control_rodent');
     const isMale = (p.gender || '').toLowerCase() === 'male';
     const genderIcon = isMale ? 'male' : 'female';
     const genderColor = isMale ? 'text-blue-600' : 'text-rose-500';
+
+    const vLow = (p.vaccinated || '').toLowerCase();
+    const hLow = (p.health_status || '').toLowerCase();
+    let vaxBadgeHtml = '';
+    if (vLow.includes('pending') || vLow.includes('none') || vLow.includes('incomplete')) {
+      vaxBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-semibold" title="${escapeHtml(p.vaccinated || '')}"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Vax Pending</span>`;
+    } else if (vLow.includes('partial') || vLow.includes('booster')) {
+      vaxBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold" title="${escapeHtml(p.vaccinated || '')}"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Booster Due</span>`;
+    } else {
+      vaxBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold" title="${escapeHtml(p.vaccinated || '')}"><span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Core Vax</span>`;
+    }
+
+    let healthBadgeHtml = '';
+    if (hLow.includes('hold') || hLow.includes('critical') || hLow.includes('quarantine')) {
+      healthBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[11px] font-semibold" title="${escapeHtml(p.health_status || '')}">Medical Hold</span>`;
+    } else if (hLow.includes('fair') || hLow.includes('observation') || hLow.includes('evaluation') || hLow.includes('minor') || hLow.includes('pending')) {
+      healthBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold" title="${escapeHtml(p.health_status || '')}">Under Observation</span>`;
+    } else {
+      healthBadgeHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold" title="${escapeHtml(p.health_status || '')}">Health Cleared</span>`;
+    }
 
     let statusBadge = '';
     const st = (p.status || 'available').toLowerCase();
@@ -824,16 +1067,20 @@ function renderAdminTable() {
     } else if (st === 'foster') {
       statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-purple-50 text-purple-800 text-[12px] font-semibold">
         <span class="w-2 h-2 rounded-full bg-purple-500"></span><span>Foster Care</span></div>`;
+    } else if (st === 'archived') {
+      statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-neutral-200 text-neutral-700 text-[12px] font-semibold">
+        <span class="w-2 h-2 rounded-full bg-neutral-500"></span><span>Archived</span></div>`;
     } else {
       statusBadge = `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 text-[12px] font-semibold">
         <span class="w-2 h-2 rounded-full bg-blue-500"></span><span>Adopted / Placed</span></div>`;
     }
 
     const encName = encodeURIComponent(p.name);
+    const isChecked = selectedPetNames.has(p.name);
 
     tr.innerHTML = `
       <td class="px-4 py-2 text-center">
-        <input class="w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox"/>
+        <input class="pet-row-checkbox w-4 h-4 rounded border-gray-300 text-[#E05A4F] focus:ring-0 cursor-pointer" type="checkbox" data-pet-name="${escapeHtml(p.name)}" aria-label="Select ${escapeHtml(p.name)}" ${isChecked ? 'checked' : ''}/>
       </td>
       <td class="px-4 py-2">
         <div class="flex items-center gap-3">
@@ -871,12 +1118,8 @@ function renderAdminTable() {
       </td>
       <td class="px-4 py-2">
         <div class="flex flex-wrap gap-1 max-w-[210px]">
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#4CAF50]"></span> Core Vax
-          </span>
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px] font-semibold">
-            Health Cleared
-          </span>
+          ${vaxBadgeHtml}
+          ${healthBadgeHtml}
         </div>
       </td>
       <td class="px-4 py-2">
@@ -904,25 +1147,39 @@ function renderAdminTable() {
       </td>
       <td class="px-4 py-2 text-center">
         <div class="flex items-center justify-center gap-1">
-          ${st === 'draft' ? `
-          <button onclick="quickPublishPet('${escapeHtml(p.name)}')" class="p-1.5 rounded-md hover:bg-emerald-50 text-emerald-600 hover:text-emerald-700 transition-colors" title="Publish Live Now" type="button">
-            <span class="material-symbols-outlined text-[18px]">publish</span>
+          ${(st === 'draft' || st === 'foster' || st === 'archived') ? `
+          <button data-quick-publish="${escapeHtml(p.name)}" class="quick-publish-btn p-1.5 rounded-md hover:bg-emerald-50 text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer" title="${st === 'archived' ? 'Restore &amp; Publish Live' : 'Publish Live Now'}" type="button">
+            <span class="material-symbols-outlined text-[18px]">${st === 'archived' ? 'unarchive' : 'publish'}</span>
           </button>` : ''}
-          <button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Edit Dossier" type="button">
+          <button onclick="window.location.href='ADD_PET_LISTING.php?edit_pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors cursor-pointer" title="Edit Dossier" type="button">
             <span class="material-symbols-outlined text-[18px]">edit</span>
           </button>
-          <button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Adoption Workflow" type="button">
+          <button onclick="window.location.href='ADOPTION_REVIEW_V1.php?search=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors cursor-pointer" title="Adoption Workflow" type="button">
             <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
           </button>
-          <button onclick="window.location.href='Adoption_Contracts_.php?pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors" title="Placement & Contracts" type="button">
+          <button onclick="window.location.href='Adoption_Contracts.php?pet=${encName}'" class="p-1.5 rounded-md hover:bg-gray-100 text-gray-500 hover:text-[#1F1F1F] transition-colors cursor-pointer" title="Placement &amp; Contracts" type="button">
             <span class="material-symbols-outlined text-[18px]">description</span>
           </button>
+          ${(st !== 'archived' && st !== 'adopted') ? `
+          <button data-quick-archive="${escapeHtml(p.name)}" class="quick-archive-btn p-1.5 rounded-md hover:bg-rose-50 text-gray-400 hover:text-rose-600 transition-colors cursor-pointer" title="Archive Pet (Hide from Public Catalog)" type="button">
+            <span class="material-symbols-outlined text-[18px]">inventory_2</span>
+          </button>` : ''}
         </div>
       </td>
     `;
     tbody.appendChild(tr);
   });
 
+  const spTag = document.getElementById('activeSpeciesTag');
+  if (spTag) {
+    const spMap = { all: 'All Animals', dog: 'Dogs', cat: 'Cats', other: 'Other Critters' };
+    spTag.textContent = 'Species: ' + (spMap[activeSpeciesFilter] || activeSpeciesFilter);
+  }
+  const stTag = document.getElementById('activeStatusTag');
+  if (stTag) {
+    stTag.textContent = 'Status: ' + (activeStatusFilter === 'all' ? 'All' : activeStatusFilter.charAt(0).toUpperCase() + activeStatusFilter.slice(1));
+  }
+  syncBulkSelectionUi();
   renderAdminPaginationButtons(currentAdminPage, totalPages);
 }
 
@@ -1008,7 +1265,7 @@ function filterByStatus(status) {
 (function initUrlFilters() {
   const params = new URLSearchParams(window.location.search);
   const stParam = params.get('status');
-  if (stParam && ['available', 'pending', 'adopted', 'draft', 'foster'].includes(stParam.toLowerCase())) {
+  if (stParam && ['available', 'pending', 'adopted', 'draft', 'foster', 'archived'].includes(stParam.toLowerCase())) {
     activeStatusFilter = stParam.toLowerCase();
     const statusSelect = document.getElementById('statusFilterSelect');
     if (statusSelect) statusSelect.value = activeStatusFilter;
@@ -1071,7 +1328,65 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function quickArchivePet(petName) {
+  if (!petName) return;
+  if (!confirm(`Archive "${petName}"? It will be hidden from the public Browse catalog and can be restored anytime from the Archived filter.`)) {
+    return;
+  }
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = 'PET_LISTING_V1.php';
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'quick_archive_pet';
+  input.value = petName;
+  form.appendChild(input);
+  document.body.appendChild(form);
+  form.submit();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  const selectAllCb = document.getElementById('selectAllPetsCheckbox');
+  if (selectAllCb) {
+    selectAllCb.addEventListener('change', () => {
+      document.querySelectorAll('.pet-row-checkbox').forEach(cb => {
+        cb.checked = selectAllCb.checked;
+        const pName = cb.getAttribute('data-pet-name') || '';
+        if (pName) {
+          if (selectAllCb.checked) selectedPetNames.add(pName);
+          else selectedPetNames.delete(pName);
+        }
+      });
+      syncBulkSelectionUi();
+    });
+  }
+  const tbody = document.getElementById('petListingsTableBody');
+  if (tbody) {
+    tbody.addEventListener('change', (ev) => {
+      const cb = ev.target.closest('.pet-row-checkbox');
+      if (cb) {
+        const pName = cb.getAttribute('data-pet-name') || '';
+        if (pName) {
+          if (cb.checked) selectedPetNames.add(pName);
+          else selectedPetNames.delete(pName);
+        }
+        syncBulkSelectionUi();
+      }
+    });
+    tbody.addEventListener('click', (ev) => {
+      const pubBtn = ev.target.closest('[data-quick-publish]');
+      if (pubBtn) {
+        const petName = pubBtn.getAttribute('data-quick-publish');
+        if (petName) quickPublishPet(petName);
+        return;
+      }
+      const archBtn = ev.target.closest('[data-quick-archive]');
+      if (archBtn) {
+        const petName = archBtn.getAttribute('data-quick-archive');
+        if (petName) quickArchivePet(petName);
+      }
+    });
+  }
   renderAdminTable();
 });
 </script>

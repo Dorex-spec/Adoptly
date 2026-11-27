@@ -57,17 +57,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	if (array_sum(array_intersect_key($householdOld, array_flip(['adults', 'children', 'seniors']))) < 1) {
 		$householdErrors[] = 'At least one household resident is required.';
 	}
-	$_SESSION['household_information'] = $householdOld;
-	if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
-		db_save_user_profile_section($loggedInEmail, 'household_information', $householdOld);
-	}
 	if ($householdErrors === []) {
+		$_SESSION['household_information'] = $householdOld;
+		if ($loggedInEmail !== '' && function_exists('db_save_user_profile_section')) {
+			db_save_user_profile_section($loggedInEmail, 'household_information', $householdOld);
+		}
 		header('Location: Security.php?unlocked=1');
 		exit;
 	}
 }
 
 $householdPercent = adoption_flow_percent('household');
+$stepProfileDone = adoption_flow_is_complete('profile');
+$stepAdoptionDone = adoption_flow_is_complete('adoption');
+$stepHouseholdDone = adoption_flow_is_complete('household');
+$stepSecurityDone = adoption_flow_is_complete('security');
+$stepRequirementsDone = adoption_flow_is_complete('requirements');
 $householdJson = htmlspecialchars(
 	json_encode($householdOld, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP) ?: '{}',
 	ENT_QUOTES,
@@ -83,12 +88,10 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 	<meta content="width=device-width, initial-scale=1.0" name="viewport">
 	<title>Adoptly - Household Information</title>
 	<!-- Google Fonts: Poppins -->
-	<link href="https://fonts.googleapis.com" rel="preconnect">
-	<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
-	<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap"
+	<link href="assets/vendor/fonts/fonts.css"
 		rel="stylesheet">
 	<!-- Tailwind CSS v3 with Forms Plugin -->
-	<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+	<script src="assets/vendor/tailwindcss.js"></script>
 	<script>
 		tailwind.config = {
 			theme: {
@@ -283,7 +286,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 				<nav aria-label="Profile Progress" class="bg-white rounded-2xl border border-warmBorder p-5 shadow-sm">
 					<p class="text-xs font-bold text-gray-400 tracking-wider uppercase mb-4 px-2">Navigation Menu</p>
 					<ul class="space-y-1.5 text-sm font-medium">
-						<!-- Item 1: Personal Info (Completed) -->
+						<!-- Item 1: Personal Info -->
 						<li class="">
 							<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-gray-700 hover:bg-gray-50 transition-colors"
 								href="Resume_profile.php">
@@ -296,11 +299,14 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 									</svg>
 									<span class="">Applicant's Personal Information</span>
 								</div>
-								<span
-									class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php if ($stepProfileDone): ?>
+									<span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php else: ?>
+									<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php endif; ?>
 							</a>
 						</li>
-						<!-- Item 2: Adoption Information (Completed) -->
+						<!-- Item 2: Adoption Information -->
 						<li class="">
 							<a class="flex items-center justify-between px-3 py-2.5 rounded-xl text-gray-700 hover:bg-gray-50 transition-colors"
 								href="php/Adoption_information.php">
@@ -313,8 +319,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 									</svg>
 									<span class="">Adoption Information</span>
 								</div>
-								<span
-									class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php if ($stepAdoptionDone): ?>
+									<span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php else: ?>
+									<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php endif; ?>
 							</a>
 						</li>
 						<!-- Item 3: Household Information (ACTIVE) -->
@@ -330,7 +339,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 									</svg>
 									<span class="">Household Information</span>
 								</div>
-								<span class="w-2.5 h-2.5 rounded-full bg-coral-500"></span>
+								<?php if ($stepHouseholdDone): ?>
+									<span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php else: ?>
+									<span class="w-2.5 h-2.5 rounded-full bg-coral-500"></span>
+								<?php endif; ?>
 							</div>
 						</li>
 						<!-- Item 4: Security -->
@@ -346,7 +359,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 									</svg>
 									<span>Security</span>
 								</div>
-								<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php if ($stepSecurityDone): ?>
+									<span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php else: ?>
+									<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php endif; ?>
 							</a>
 						</li>
 						<!-- Item 5: Other Document Requirements -->
@@ -362,7 +379,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 									</svg>
 									<span class="">Other Document Requirements</span>
 								</div>
-								<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php if ($stepRequirementsDone): ?>
+									<span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs font-bold">✓</span>
+								<?php else: ?>
+									<span class="text-gray-400 text-sm font-semibold">›</span>
+								<?php endif; ?>
 							</a>
 						</li>
 					</ul>
@@ -416,11 +437,11 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						<div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
 							<?= e(implode(' ', $householdErrors)) ?>
 						</div>
-					<?php elseif (isset($_GET['saved'])): ?>
+					<?php elseif (($_GET['saved'] ?? '') === '1'): ?>
 						<div role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">Household information saved.</div>
-					<?php elseif (isset($_GET['unlocked'])): ?>
+					<?php elseif (($_GET['unlocked'] ?? '') === '1'): ?>
 						<div role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">Adoption Information is complete. Household Information is now unlocked.</div>
-					<?php elseif (isset($_GET['blocked'])): ?>
+					<?php elseif (($_GET['blocked'] ?? '') === '1'): ?>
 						<div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Complete and save Household Information before continuing.</div>
 					<?php endif; ?>
 					<input type="hidden" name="adults" id="adults-value" value="<?= (int)($householdOld['adults'] ?? 0) ?>">
@@ -1029,8 +1050,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						if (action === 'plus') cats++;
 						if (action === 'minus' && cats > 0) cats--;
 					}
-					additionalPets.forEach(createAdditionalPet);
-			updatePetsUI();
+					updatePetsUI();
 				});
 			});
 
@@ -1043,8 +1063,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 				};
 				additionalPets.push(newPet);
 				createAdditionalPet(newPet);
-				additionalPets.forEach(createAdditionalPet);
-			updatePetsUI();
+				updatePetsUI();
 			});
 
 			function createAdditionalPet(pet) {
@@ -1083,8 +1102,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						if (name === 'Other') name = 'Other Pet';
 					}
 					countText.textContent = pet.count + ' ' + name;
-					additionalPets.forEach(createAdditionalPet);
-			updatePetsUI();
+					updatePetsUI();
 				}
 
 				plusButton.addEventListener('click', function () {
@@ -1109,8 +1127,7 @@ $fullName = trim($user['first'] . ' ' . $user['last']);
 						return item.id !== pet.id;
 					});
 					petRow.remove();
-					additionalPets.forEach(createAdditionalPet);
-			updatePetsUI();
+					updatePetsUI();
 				});
 
 				updateAdditionalPetText();

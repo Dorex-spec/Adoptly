@@ -6,6 +6,9 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/admin_helpers.php';
 
 if (isset($_GET['logout'])) {
+    if (function_exists('db_clear_remember_admin_cookie')) {
+        db_clear_remember_admin_cookie((int)($_SESSION['admin_id'] ?? 0));
+    }
     unset(
         $_SESSION['admin_logged_in'],
         $_SESSION['admin_raw_login'],
@@ -13,31 +16,75 @@ if (isset($_GET['logout'])) {
         $_SESSION['admin_user'],
         $_SESSION['admin_role'],
         $_SESSION['admin_email'],
-        $_SESSION['admin_id']
+        $_SESSION['admin_id'],
+        $_SESSION['admin_last_activity'],
+        $_SESSION['read_alerts'],
+        $_SESSION['resolved_alerts'],
+        $_SESSION['intake_draft'],
+        $_SESSION['flash']
     );
     header('Location: LOG_IN_ADMIN.php?logged_out=1');
     exit;
+}
+
+// Auto-restore remembered admin session on GET (not right after explicit logout/error)
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && empty($_SESSION['admin_logged_in']) && empty($_GET['logged_out']) && empty($_GET['error']) && function_exists('db_try_auto_login_remembered_admin')) {
+    $rememberedStaff = db_try_auto_login_remembered_admin();
+    if ($rememberedStaff) {
+        $_SESSION['admin_logged_in'] = true;
+        $_SESSION['admin_last_activity'] = time();
+        $_SESSION['admin_email'] = (string)($rememberedStaff['email'] ?? '');
+        $_SESSION['admin_raw_login'] = (string)($rememberedStaff['email'] ?? '');
+        $profile = function_exists('admin_format_staff_record')
+            ? admin_format_staff_record($rememberedStaff, (string)($rememberedStaff['email'] ?? ''))
+            : get_logged_in_admin_profile();
+        $_SESSION['admin_username'] = $profile['name'];
+        $_SESSION['admin_user'] = $profile['name'];
+        $_SESSION['admin_role'] = $profile['role'];
+        $_SESSION['admin_email'] = $profile['email'];
+        $_SESSION['admin_id'] = (int)($rememberedStaff['id'] ?? $profile['db_id'] ?? 0);
+        header('Location: v1_dashboard.php');
+        exit;
+    }
 }
 
 $loginError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $adminInput = trim($_POST['admin_username'] ?? $_POST['adminEmail'] ?? $_POST['email'] ?? '');
     $adminPassword = (string)($_POST['admin_password'] ?? $_POST['password'] ?? '');
+    $rememberAdmin = !empty($_POST['remember_me']);
     $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
         || (isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') !== false)
         || isset($_POST['ajax']);
 
     $staff = ($adminInput !== '' && $adminPassword !== '') ? db_authenticate_staff($adminInput, $adminPassword) : null;
     if ($staff) {
+        unset(
+            $_SESSION['admin_email'],
+            $_SESSION['admin_username'],
+            $_SESSION['admin_user'],
+            $_SESSION['admin_role'],
+            $_SESSION['admin_id'],
+            $_SESSION['admin_raw_login']
+        );
         $_SESSION['admin_logged_in'] = true;
         $_SESSION['admin_last_activity'] = time();
-        $_SESSION['admin_raw_login'] = $staff['email'];
-        $profile = get_logged_in_admin_profile();
+        $_SESSION['admin_email'] = (string)($staff['email'] ?? '');
+        $_SESSION['admin_raw_login'] = (string)($staff['email'] ?? '');
+        $profile = function_exists('admin_format_staff_record')
+            ? admin_format_staff_record($staff, (string)($staff['email'] ?? ''))
+            : get_logged_in_admin_profile();
         $_SESSION['admin_username'] = $profile['name'];
         $_SESSION['admin_user'] = $profile['name'];
         $_SESSION['admin_role'] = $profile['role'];
         $_SESSION['admin_email'] = $profile['email'];
-        $_SESSION['admin_id'] = $staff['id'] ?? $profile['id'];
+        $_SESSION['admin_id'] = (int)($staff['id'] ?? $profile['db_id'] ?? 0);
+
+        if ($rememberAdmin && function_exists('db_set_remember_admin_cookie')) {
+            db_set_remember_admin_cookie((int)$_SESSION['admin_id'], 14);
+        } elseif (function_exists('db_clear_remember_admin_cookie')) {
+            db_clear_remember_admin_cookie((int)$_SESSION['admin_id']);
+        }
 
         if ($isAjax) {
             header('Content-Type: application/json');
@@ -67,10 +114,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 }
-$savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fatima.edu.ph';
+$savedAdminName = (string)($_POST['admin_username'] ?? $_SESSION['admin_raw_login'] ?? '');
 ?>
-<!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
+<!DOCTYPE html><html lang="en" style=""><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0" name="viewport"><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"><link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="../assets/vendor/tailwindcss.js"></script><script id="tailwind-config">tailwind.config = {
   darkMode: "class",
   theme: {
     extend: {
@@ -151,7 +197,7 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
           "Hanken Grotesk"
         ],
         "body-sm": [
-          "Hanken Groken"
+          "Hanken Grotesk"
         ],
         "headline-lg-mobile": [
           "Hanken Grotesk"
@@ -262,8 +308,23 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
       }
     }
   }
-};</script></head><body class="bg-[#FAF7F5] font-body-md text-[#221B1A] antialiased min-h-screen flex flex-col justify-between selection:bg-primary-container selection:text-on-primary-container"><header class="w-full bg-white/90 backdrop-blur-md border-b border-[#F2ECE7] shadow-sm sticky top-0 z-20"><div class="w-full px-6 md:px-10 h-16 flex items-center justify-between"><a href="../Html/index.html" class="flex items-center gap-space-sm hover:opacity-90 transition-opacity" title="Adoptly Home"><div class="w-8 h-8 bg-[#E05A4F] flex items-center justify-center rounded-lg shadow-sm shadow-[#E05A4F]/20"><span class="material-symbols-outlined text-white text-[19px]">pets</span></div><div class="flex flex-col"><span class="font-headline-sm text-headline-sm uppercase tracking-wider text-[#221B1A] font-bold leading-none">Adoptly</span><span class="font-label-sm text-label-sm uppercase tracking-widest text-[#E05A4F] font-semibold leading-tight mt-0.5">Admin System</span></div></a><div class="flex items-center gap-space-md"></div></div></header><main class="w-full flex-1 flex flex-col items-center justify-center relative px-4 py-8 overflow-hidden"><div class="w-full flex-1 flex items-center justify-center relative"><div class="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(#E05A4F_1px,transparent_1px)] [background-size:24px_24px]"></div><div class="relative z-10 w-full max-w-xl bg-white border border-[#EFE8E3] shadow-[0_20px_50px_-12px_rgba(224,90,79,0.12),0_4px_20px_rgba(34,27,26,0.05)] rounded-2xl overflow-hidden"><div class="p-8 sm:p-12 flex flex-col gap-7"><div class="flex flex-col items-center text-center"><div class="relative mb-5"><div class="w-20 h-20 bg-[#FDF2F1] border border-[#FADCD8] text-[#E05A4F] rounded-2xl flex items-center justify-center shadow-md shadow-[#E05A4F]/15"><span class="material-symbols-outlined text-[42px]" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span></div></div><h1 class="font-headline-lg text-2xl sm:text-3xl text-[#221B1A] font-bold tracking-tight">System Administration</h1><p class="font-body-md text-base text-[#736360] mt-2 max-w-sm">Sign in to manage shelter operations and staff credentials.</p></div><form class="flex flex-col gap-5" id="authForm" method="POST" action="LOG_IN_ADMIN.php" novalidate="" onsubmit="event.preventDefault(); triggerAuth();"><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminEmail">Admin Username / Email</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">account_circle</span></div><input class="w-full h-14 pl-12 pr-4 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminEmail" name="admin_username" placeholder="e.g. ops-lead or admin" required="" type="text" value="<?= htmlspecialchars($savedAdminName) ?>"></div></div><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminPassword">Password</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">key</span></div><input class="w-full h-14 pl-12 pr-12 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminPassword" name="admin_password" placeholder="••••••••••••••••" required="" type="password"><button aria-label="Toggle password visibility" class="absolute right-3 text-[#8A7976] hover:text-[#E05A4F] p-2 rounded-lg transition-colors" id="togglePasswordBtn" onclick="togglePasscodeVisibility()" type="button"><span class="material-symbols-outlined text-[22px] block" id="eyeIcon">visibility</span></button></div></div><div class="flex items-start gap-2 mt-1 select-none"><label class="relative flex items-center justify-center cursor-pointer mt-0.5"><input checked="" class="peer sr-only" id="trustStation" type="checkbox"><div class="w-5 h-5 bg-[#F2ECE7] border border-[#DBD2CB] rounded peer-checked:bg-[#E05A4F] peer-checked:border-[#E05A4F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#E05A4F] flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-white text-[15px] opacity-0 peer-checked:opacity-100 font-bold">check</span></div></label><label class="cursor-pointer font-body-md text-sm text-[#736360] leading-snug" for="trustStation">Remember this device</label></div><div class="mt-2 flex flex-col gap-4"><button class="w-full h-14 bg-[#E05A4F] hover:bg-[#c94a40] text-white font-headline-sm text-base uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-colors group shadow-md shadow-[#E05A4F]/25 active:scale-[0.99]" id="loginSubmitBtn" type="submit"><span class="font-semibold text-base" id="btnLabel">Log In</span><span class="material-symbols-outlined text-[20px] group-hover:translate-x-1 transition-transform">arrow_forward</span></button><div class="text-center pt-1"><a class="font-body-md text-sm text-[#736360] hover:text-[#E05A4F] transition-colors underline underline-offset-4 decoration-[#DFBFBB] hover:decoration-[#E05A4F]" href="#recovery-dialog" onclick="showAuditModal('Contact your Quezon City HQ Super Administrator to reset your staff credentials.')">Forgot password?</a></div></div></form></div></div><div class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-4 transition-all duration-300 bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 max-w-sm border border-white/10" id="systemToast"><span class="material-symbols-outlined text-[#E05A4F] text-[20px]">info</span><div class="flex flex-col"><span class="font-label-sm text-label-sm uppercase tracking-wider font-bold text-white" id="toastTitle">System Broadcast</span><span class="font-body-sm text-body-sm text-inverse-on-surface/90 text-left" id="toastMessage">Default Notification</span></div></div></div>
+};</script></head><body class="bg-[#FAF7F5] font-body-md text-[#221B1A] antialiased min-h-screen flex flex-col justify-between selection:bg-primary-container selection:text-on-primary-container"><header class="w-full bg-white/90 backdrop-blur-md border-b border-[#F2ECE7] shadow-sm sticky top-0 z-20"><div class="w-full px-6 md:px-10 h-16 flex items-center justify-between"><a href="../Html/index.html" class="flex items-center gap-space-sm hover:opacity-90 transition-opacity" title="Adoptly Home"><div class="w-8 h-8 bg-[#E05A4F] flex items-center justify-center rounded-lg shadow-sm shadow-[#E05A4F]/20"><span class="material-symbols-outlined text-white text-[19px]">pets</span></div><div class="flex flex-col"><span class="font-headline-sm text-headline-sm uppercase tracking-wider text-[#221B1A] font-bold leading-none">Adoptly</span><span class="font-label-sm text-label-sm uppercase tracking-widest text-[#E05A4F] font-semibold leading-tight mt-0.5">Admin System</span></div></a><div class="flex items-center gap-space-md"></div></div></header><main class="w-full flex-1 flex flex-col items-center justify-center relative px-4 py-8 overflow-hidden"><div class="w-full flex-1 flex items-center justify-center relative"><div class="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(#E05A4F_1px,transparent_1px)] [background-size:24px_24px]"></div><div class="relative z-10 w-full max-w-xl bg-white border border-[#EFE8E3] shadow-[0_20px_50px_-12px_rgba(224,90,79,0.12),0_4px_20px_rgba(34,27,26,0.05)] rounded-2xl overflow-hidden"><div class="p-8 sm:p-12 flex flex-col gap-7"><div class="flex flex-col items-center text-center"><div class="relative mb-5"><div class="w-20 h-20 bg-[#FDF2F1] border border-[#FADCD8] text-[#E05A4F] rounded-2xl flex items-center justify-center shadow-md shadow-[#E05A4F]/15"><span class="material-symbols-outlined text-[42px]" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span></div></div><h1 class="font-headline-lg text-2xl sm:text-3xl text-[#221B1A] font-bold tracking-tight">System Administration</h1><p class="font-body-md text-base text-[#736360] mt-2 max-w-sm">Sign in to manage shelter operations and staff credentials.</p></div><div id="loginErrorBanner" class="<?= $loginError !== '' ? '' : 'hidden ' ?>p-3.5 rounded-xl bg-error-container/70 border border-error/30 text-on-error-container text-sm font-medium flex items-center gap-2 text-left" role="alert"><span class="material-symbols-outlined text-error text-[20px] shrink-0">error</span><span id="loginErrorText"><?= htmlspecialchars($loginError, ENT_QUOTES, 'UTF-8') ?></span></div><form class="flex flex-col gap-5" id="authForm" method="POST" action="LOG_IN_ADMIN.php" novalidate="" onsubmit="event.preventDefault(); triggerAuth();"><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminEmail">Admin Username / Email</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">account_circle</span></div><input class="w-full h-14 pl-12 pr-4 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminEmail" name="admin_username" placeholder="spmatienzo@adoptly.ph" required="" type="text" value="<?= htmlspecialchars($savedAdminName, ENT_QUOTES, 'UTF-8') ?>"></div></div><div class="flex flex-col gap-2 text-left"><div class="flex items-center justify-between"><label class="font-label-md text-sm uppercase tracking-wider text-[#221B1A] font-semibold" for="adminPassword">Password</label></div><div class="relative flex items-center bg-white border border-[#E3DBD5] rounded-xl focus-within:border-[#E05A4F] focus-within:ring-2 focus-within:ring-[#E05A4F]/20 transition-all"><div class="absolute left-4 text-[#E05A4F] flex items-center pointer-events-none"><span class="material-symbols-outlined text-[22px]">key</span></div><input class="w-full h-14 pl-12 pr-12 text-[#221B1A] bg-transparent font-body-md text-base placeholder:text-outline focus:outline-none rounded-xl" id="adminPassword" name="admin_password" placeholder="••••••••••••••••" required="" type="password"><button aria-label="Toggle password visibility" class="absolute right-3 text-[#8A7976] hover:text-[#E05A4F] p-2 rounded-lg transition-colors" id="togglePasswordBtn" onclick="togglePasscodeVisibility()" type="button"><span class="material-symbols-outlined text-[22px] block" id="eyeIcon">visibility</span></button></div></div><div class="flex items-start gap-2 mt-1 select-none"><label class="relative flex items-center justify-center cursor-pointer mt-0.5"><input checked="" class="peer sr-only" id="trustStation" name="remember_me" value="1" type="checkbox"><div class="w-5 h-5 bg-[#F2ECE7] border border-[#DBD2CB] rounded peer-checked:bg-[#E05A4F] peer-checked:border-[#E05A4F] peer-focus-visible:ring-2 peer-focus-visible:ring-[#E05A4F] flex items-center justify-center transition-colors"><span class="material-symbols-outlined text-white text-[15px] opacity-0 peer-checked:opacity-100 font-bold">check</span></div></label><label class="cursor-pointer font-body-md text-sm text-[#736360] leading-snug" for="trustStation">Remember this device</label></div><div class="mt-2 flex flex-col gap-4"><button class="w-full h-14 bg-[#E05A4F] hover:bg-[#c94a40] text-white font-headline-sm text-base uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-colors group shadow-md shadow-[#E05A4F]/25 active:scale-[0.99]" id="loginSubmitBtn" type="submit"><span class="font-semibold text-base" id="btnLabel">Log In</span><span class="material-symbols-outlined text-[20px] group-hover:translate-x-1 transition-transform">arrow_forward</span></button><div class="text-center pt-1"><a class="font-body-md text-sm text-[#736360] hover:text-[#E05A4F] transition-colors underline underline-offset-4 decoration-[#DFBFBB] hover:decoration-[#E05A4F]" href="#recovery-dialog" onclick="event.preventDefault(); showAuditModal('Contact your Quezon City HQ Super Administrator to reset your staff credentials.');">Forgot password?</a></div></div></form></div></div><div class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-4 transition-all duration-300 bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 max-w-sm border border-white/10" id="systemToast"><span class="material-symbols-outlined text-[#E05A4F] text-[20px]">info</span><div class="flex flex-col"><span class="font-label-sm text-label-sm uppercase tracking-wider font-bold text-white" id="toastTitle">System Broadcast</span><span class="font-body-sm text-body-sm text-inverse-on-surface/90 text-left" id="toastMessage">Default Notification</span></div></div></div>
 <script>
+  var toastTimer = null;
+
+  function setInlineLoginError(msg) {
+    var banner = document.getElementById('loginErrorBanner');
+    var textEl = document.getElementById('loginErrorText');
+    if (!banner || !textEl) return;
+    if (msg) {
+      textEl.textContent = msg;
+      banner.classList.remove('hidden');
+    } else {
+      textEl.textContent = '';
+      banner.classList.add('hidden');
+    }
+  }
+
   function togglePasscodeVisibility() {
     var passInput = document.getElementById('adminPassword');
     var icon = document.getElementById('eyeIcon');
@@ -282,17 +343,24 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
     var btn = document.getElementById('loginSubmitBtn');
     var label = document.getElementById('btnLabel');
 
+    setInlineLoginError('');
     if (!email || !password.trim()) {
-      showAuditModal('Input error: Administrator email/ID and password are required.');
+      var errEmpty = 'Input error: Administrator email/ID and password are required.';
+      setInlineLoginError(errEmpty);
+      showAuditModal(errEmpty);
       return;
     }
 
     label.textContent = 'VERIFYING CREDENTIALS...';
     btn.classList.add('opacity-80', 'pointer-events-none');
 
+    var trustEl = document.getElementById('trustStation');
     var formData = new FormData();
     formData.append('admin_username', email);
     formData.append('admin_password', password);
+    if (trustEl && trustEl.checked) {
+      formData.append('remember_me', '1');
+    }
     formData.append('ajax', '1');
 
     fetch('LOG_IN_ADMIN.php', {
@@ -302,6 +370,7 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
     .then(function(res) { return res.json(); })
     .then(function(data) {
       if (data && data.status === 'success') {
+        setInlineLoginError('');
         label.textContent = 'AUTHENTICATED // REDIRECTING...';
         btn.classList.remove('bg-on-surface');
         btn.classList.add('bg-tertiary');
@@ -310,13 +379,17 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
       } else {
         label.textContent = 'Log In';
         btn.classList.remove('opacity-80', 'pointer-events-none', 'bg-tertiary');
-        showAuditModal((data && data.message) ? data.message : 'Invalid administrator credentials.');
+        var errMsg = (data && data.message) ? data.message : 'Invalid administrator credentials.';
+        setInlineLoginError(errMsg);
+        showAuditModal(errMsg);
       }
     })
     .catch(function() {
       label.textContent = 'Log In';
       btn.classList.remove('opacity-80', 'pointer-events-none');
-      showAuditModal('Unable to verify credentials. Please try again.');
+      var netErr = 'Unable to verify credentials. Please try again.';
+      setInlineLoginError(netErr);
+      showAuditModal(netErr);
     });
   }
 
@@ -327,17 +400,25 @@ $savedAdminName = $_SESSION['admin_raw_login'] ?? 'spmatienzo0210qc@student.fati
   function showAuditModal(msg) {
     var toast = document.getElementById('systemToast');
     var toastMsg = document.getElementById('toastMessage');
+    if (!toast || !toastMsg) return;
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     toastMsg.textContent = msg;
-    toast.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
+    toast.classList.remove('translate-y-4', 'translate-y-20', 'opacity-0', 'pointer-events-none');
     toast.classList.add('translate-y-0', 'opacity-100');
 
-    setTimeout(function() {
+    toastTimer = setTimeout(function() {
       toast.classList.remove('translate-y-0', 'opacity-100');
-      toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+      toast.classList.add('translate-y-4', 'opacity-0', 'pointer-events-none');
+      toastTimer = null;
     }, 4500);
   }
   document.addEventListener('DOMContentLoaded', function() {
-    <?php if (($_GET['error'] ?? '') === 'session_expired'): ?>
+    <?php if ($loginError !== ''): ?>
+      showAuditModal(<?= json_encode($loginError, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>);
+    <?php elseif (($_GET['error'] ?? '') === 'session_expired'): ?>
       showAuditModal('Your admin session expired due to inactivity. Please log in again.');
     <?php elseif (($_GET['error'] ?? '') === 'unverified'): ?>
       showAuditModal('Please sign in with an active verified staff account.');

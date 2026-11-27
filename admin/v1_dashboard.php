@@ -5,27 +5,57 @@ admin_require_login();
 
 $pdoDash = db_get_connection();
 $dashAdminProfile = get_logged_in_admin_profile();
+$dashAlertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
 $dashApps = $pdoDash->query("SELECT * FROM adoption_applications ORDER BY id DESC")->fetchAll();
-$dashPetsTotal = (int)$pdoDash->query("SELECT COUNT(*) FROM pet_listings")->fetchColumn();
+if (!defined('ADOPTLY_PET_DATA_ONLY')) {
+    define('ADOPTLY_PET_DATA_ONLY', true);
+}
+require_once __DIR__ . '/../php/Browse_page.php';
+$dashPetsTotal = function_exists('browse_get_merged_pets_catalog')
+    ? count(browse_get_merged_pets_catalog(['include_drafts' => false, 'resolve_paths' => false]))
+    : (int)$pdoDash->query("SELECT COUNT(*) FROM pet_listings WHERE LOWER(COALESCE(status, 'available')) != 'draft'")->fetchColumn();
 $dashTotalTasks = count($dashApps);
 $dashPendingCount = 0;
 $dashInterviewApps = [];
 foreach ($dashApps as $da) {
-    if (in_array((string)($da['status'] ?? ''), ['new', 'verify_docs', 'interview_scheduled'], true)) {
+    $daSt = strtolower(trim((string)($da['status'] ?? '')));
+    if (in_array($daSt, ['pending_review', 'verify_docs', 'interview_scheduled', 'contract_pending'], true)) {
         $dashPendingCount++;
     }
-    if (($da['tab_category'] ?? '') === 'schedule_interviews') {
+    if (($da['tab_category'] ?? '') === 'schedule_interviews' && $daSt !== 'contract_pending' && !in_array($daSt, ['approved', 'finalized', 'adopted', 'completed', 'rejected', 'withdrawn'], true)) {
         $dashInterviewApps[] = $da;
     }
 }
 $dashTaskFilter = trim((string)($_GET['task'] ?? 'all'));
 $dashStatusFilter = trim((string)($_GET['status'] ?? 'all'));
-$dashFilteredApps = array_values(array_filter($dashApps, static function (array $row) use ($dashTaskFilter, $dashStatusFilter): bool {
+$dashSearchFilter = trim((string)($_GET['search'] ?? ''));
+$dashFilteredApps = array_values(array_filter($dashApps, static function (array $row) use ($dashTaskFilter, $dashStatusFilter, $dashSearchFilter): bool {
     if ($dashTaskFilter !== 'all' && ($row['tab_category'] ?? '') !== $dashTaskFilter) {
         return false;
     }
-    if ($dashStatusFilter !== 'all' && ($row['status'] ?? '') !== $dashStatusFilter) {
-        return false;
+    $rowSt = strtolower(trim((string)($row['status'] ?? '')));
+    if ($dashStatusFilter !== 'all') {
+        if ($dashStatusFilter === 'finalized') {
+            if (!in_array($rowSt, ['finalized', 'adopted', 'completed'], true)) {
+                return false;
+            }
+        } elseif ($rowSt !== strtolower($dashStatusFilter)) {
+            return false;
+        }
+    }
+    if ($dashSearchFilter !== '') {
+        $haystack = strtolower(
+            (string)($row['applicant_name'] ?? '') . ' '
+            . (string)($row['pet_name'] ?? '') . ' '
+            . (string)($row['pet_id'] ?? '') . ' '
+            . (string)($row['reference_id'] ?? '') . ' '
+            . (string)($row['email'] ?? '') . ' '
+            . (string)($row['location'] ?? '') . ' '
+            . (string)($row['status_label'] ?? '')
+        );
+        if (strpos($haystack, strtolower($dashSearchFilter)) === false) {
+            return false;
+        }
     }
     return true;
 }));
@@ -43,13 +73,11 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Adoptly Admin Portal - Dashboard &amp; Overview</title>
 <!-- Google Fonts: Poppins, Plus Jakarta Sans, Hanken Grotesk -->
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Poppins:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"/>
 <!-- Material Symbols Outlined -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"/>
 <!-- Tailwind CSS CDN -->
-<script src="https://cdn.tailwindcss.com"></script>
+<script src="../assets/vendor/tailwindcss.js"></script>
 <script id="tailwind-config">
     tailwind.config = {
       darkMode: "class",
@@ -131,7 +159,9 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 <div class="flex items-center gap-2 text-slate-500">
 <button onclick="window.location.href='alert_notif.php'" class="relative p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button" title="View Notifications">
 <span class="material-symbols-outlined text-[20px]">notifications</span>
-<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none">4</span>
+<?php if ($dashAlertBadgeCount > 0): ?>
+<span class="absolute top-1.5 right-1.5 w-4 h-4 bg-brand text-white font-mono text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$dashAlertBadgeCount ?></span>
+<?php endif; ?>
 </button>
 <button onclick="window.location.href='alert_notif.php'" class="p-2 rounded-lg hover:bg-slate-100 hover:text-slate-700 transition-colors" type="button" title="System Alerts & Help">
 <span class="material-symbols-outlined text-[20px]">help</span>
@@ -139,7 +169,7 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 </div>
 <div class="h-6 w-px bg-slate-200"></div>
 <!-- Admin User Profile -->
-<?php $dashProfileTarget = admin_has_permission('staff_management', $dashAdminProfile) ? "STAFF_ACCESS_AND_ROLE_PERMISION_.php" : "v1_dashboard.php#my-access"; ?>
+<?php $dashProfileTarget = admin_has_permission('staff_management', $dashAdminProfile) ? "STAFF_ACCESS_AND_ROLE_PERMISSION.php" : "v1_dashboard.php#my-access"; ?>
 <div onclick="window.location.href='<?= $dashProfileTarget ?>'" class="flex items-center gap-3 cursor-pointer group" title="<?= admin_has_permission('staff_management', $dashAdminProfile) ? 'Staff Role & Permissions' : 'Active Staff Profile' ?>">
 <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center font-bold text-sm shadow-sm group-hover:bg-brand-600 transition-colors">
 <span class="material-symbols-outlined text-[20px]">person</span>
@@ -222,14 +252,18 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 </a>
 </div>
 <!-- Filter Row Toolbar -->
-<div class="p-3.5 bg-slate-50/60 border-b border-slate-200/80 flex flex-col md:flex-row items-stretch md:items-center gap-2.5 text-xs">
+<form method="GET" action="v1_dashboard.php" class="p-3.5 bg-slate-50/60 border-b border-slate-200/80 flex flex-col md:flex-row items-stretch md:items-center gap-2.5 text-xs">
 <!-- Search tasks input -->
-<form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex-1">
+<div class="relative flex-1">
 <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-[18px]">search</span>
-<input name="search" class="w-full h-9 pl-9 pr-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Search tasks, applicants, pet IDs..." type="text"/>
-</form>
-<!-- Task filter dropdown -->
-<form method="GET" class="flex items-center gap-2">
+<input name="search" value="<?= htmlspecialchars($dashSearchFilter, ENT_QUOTES, 'UTF-8') ?>" class="w-full h-9 pl-9 pr-14 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:border-brand focus:ring-1 focus:ring-brand outline-none transition-all" placeholder="Filter tasks, applicants, pet IDs..." type="text"/>
+<?php if ($dashSearchFilter !== ''): ?>
+<a href="v1_dashboard.php?task=<?= urlencode($dashTaskFilter) ?>&amp;status=<?= urlencode($dashStatusFilter) ?>" class="absolute right-8 top-2 text-slate-400 hover:text-slate-700 px-1" title="Clear search">&times;</a>
+<?php endif; ?>
+<button type="submit" class="absolute right-2 top-2 px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[10px] text-slate-500 hover:text-slate-800" title="Apply search">↵</button>
+</div>
+<!-- Task & Status filter dropdowns -->
+<div class="flex items-center gap-2 flex-wrap">
 <select name="task" onchange="this.form.submit()" class="h-9 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium text-xs outline-none cursor-pointer">
 <option value="all" <?= $dashTaskFilter === 'all' ? 'selected' : '' ?>>Task: All Types</option>
 <option value="review_applications" <?= $dashTaskFilter === 'review_applications' ? 'selected' : '' ?>>Task: New Review</option>
@@ -239,13 +273,16 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
 </select>
 <select name="status" onchange="this.form.submit()" class="h-9 px-3 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium text-xs outline-none cursor-pointer">
 <option value="all" <?= $dashStatusFilter === 'all' ? 'selected' : '' ?>>Status: All Active</option>
-<option value="new" <?= $dashStatusFilter === 'new' ? 'selected' : '' ?>>Status: New / Pending</option>
+<option value="pending_review" <?= $dashStatusFilter === 'pending_review' ? 'selected' : '' ?>>Status: Pending Review</option>
 <option value="verify_docs" <?= $dashStatusFilter === 'verify_docs' ? 'selected' : '' ?>>Status: Docs in Review</option>
 <option value="interview_scheduled" <?= $dashStatusFilter === 'interview_scheduled' ? 'selected' : '' ?>>Status: Interview Scheduled</option>
+<option value="contract_pending" <?= $dashStatusFilter === 'contract_pending' ? 'selected' : '' ?>>Status: Contract Pending</option>
 <option value="approved" <?= $dashStatusFilter === 'approved' ? 'selected' : '' ?>>Status: Approved</option>
+<option value="finalized" <?= $dashStatusFilter === 'finalized' ? 'selected' : '' ?>>Status: Finalized / Adopted</option>
+<option value="rejected" <?= $dashStatusFilter === 'rejected' ? 'selected' : '' ?>>Status: Rejected</option>
 </select>
-</form>
 </div>
+</form>
 <!-- Data Table styled identically to SCREEN_3 -->
 <div class="overflow-x-auto">
 <table class="w-full text-left border-collapse text-xs">
@@ -268,14 +305,18 @@ $dashPageRows = array_slice($dashFilteredApps, ($dashPage - 1) * $dashPerPage, $
     $petId = trim((string)($row['pet_id'] ?? '#A8492'));
     $petImg = get_admin_pet_image($petName);
     $tabCat = (string)($row['tab_category'] ?? 'review_applications');
-    $st = (string)($row['status'] ?? 'new');
+    $st = strtolower(trim((string)($row['status'] ?? 'pending_review')));
     $stLabel = (string)($row['status_label'] ?? 'Pending Review');
-    $targetHref = $tabCat === 'schedule_interviews' ? 'Meet_and_Greet_V1_.php' : ('ADOPTION_REVIEW_V1.php?tab=' . urlencode($tabCat) . '&search=' . urlencode((string)($row['reference_id'] ?? $appName)));
-    if ($st === 'approved') {
+    $targetHref = $tabCat === 'schedule_interviews'
+        ? ('Meet_and_Greet_V1.php?app_id=' . (int)($row['id'] ?? 0) . '&pet=' . urlencode($petName))
+        : ('ADOPTION_REVIEW_V1.php?tab=' . urlencode($tabCat) . '&search=' . urlencode((string)($row['reference_id'] ?? $appName)));
+    if (in_array($st, ['approved', 'finalized', 'adopted', 'completed'], true)) {
         $badgeCls = 'bg-emerald-50 text-emerald-700 border-emerald-200'; $dotCls = 'bg-emerald-500';
     } elseif ($st === 'rejected') {
         $badgeCls = 'bg-rose-50 text-rose-700 border-rose-200'; $dotCls = 'bg-rose-500';
-    } elseif ($st === 'interview_scheduled') {
+    } elseif ($st === 'withdrawn') {
+        $badgeCls = 'bg-slate-100 text-slate-600 border-slate-200'; $dotCls = 'bg-slate-400';
+    } elseif (in_array($st, ['interview_scheduled', 'contract_pending'], true)) {
         $badgeCls = 'bg-blue-50 text-blue-700 border-blue-200'; $dotCls = 'bg-blue-500';
     } elseif ($st === 'verify_docs') {
         $badgeCls = 'bg-purple-50 text-purple-700 border-purple-200'; $dotCls = 'bg-purple-500';
@@ -327,10 +368,10 @@ Target: <span class="font-medium text-slate-600"><?= htmlspecialchars($petName) 
 <div class="flex items-center gap-3">
 <span class="font-mono">Page <?= $dashPage ?> of <?= $dashTotalPages ?></span>
 <div class="flex items-center gap-1">
-<a href="?task=<?= urlencode($dashTaskFilter) ?>&status=<?= urlencode($dashStatusFilter) ?>&page=<?= max(1, $dashPage - 1) ?>" class="p-1.5 rounded <?= $dashPage <= 1 ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
+<a href="?task=<?= urlencode($dashTaskFilter) ?>&amp;status=<?= urlencode($dashStatusFilter) ?>&amp;search=<?= urlencode($dashSearchFilter) ?>&amp;page=<?= max(1, $dashPage - 1) ?>" class="p-1.5 rounded <?= $dashPage <= 1 ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
 <span class="material-symbols-outlined text-[16px]">chevron_left</span>
 </a>
-<a href="?task=<?= urlencode($dashTaskFilter) ?>&status=<?= urlencode($dashStatusFilter) ?>&page=<?= min($dashTotalPages, $dashPage + 1) ?>" class="p-1.5 rounded <?= $dashPage >= $dashTotalPages ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
+<a href="?task=<?= urlencode($dashTaskFilter) ?>&amp;status=<?= urlencode($dashStatusFilter) ?>&amp;search=<?= urlencode($dashSearchFilter) ?>&amp;page=<?= min($dashTotalPages, $dashPage + 1) ?>" class="p-1.5 rounded <?= $dashPage >= $dashTotalPages ? 'bg-slate-100 text-slate-400 pointer-events-none' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm' ?>">
 <span class="material-symbols-outlined text-[16px]">chevron_right</span>
 </a>
 </div>
@@ -346,12 +387,12 @@ Target: <span class="font-medium text-slate-600"><?= htmlspecialchars($petName) 
 <h3 class="text-sm font-bold text-slate-900">Upcoming Interviews</h3>
 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 font-mono"><?= count($dashInterviewApps) ?> Active</span>
 </div>
-<a class="text-xs font-semibold text-brand hover:underline" href="Meet_and_Greet_V1_.php">Calendar</a>
+<a class="text-xs font-semibold text-brand hover:underline" href="Meet_and_Greet_V1.php">Calendar</a>
 </div>
 <div class="flex flex-col gap-3 mt-3.5">
 <?php if (empty($dashInterviewApps)): ?>
 <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-500">
-No upcoming Meet &amp; Greet interviews queued right now. <a href="Meet_and_Greet_V1_.php" class="text-brand font-semibold hover:underline">Open Meet &amp; Greet Hub →</a>
+No upcoming Meet &amp; Greet interviews queued right now. <a href="Meet_and_Greet_V1.php" class="text-brand font-semibold hover:underline">Open Meet &amp; Greet Hub →</a>
 </div>
 <?php else: foreach (array_slice($dashInterviewApps, 0, 3) as $idx => $iv):
     $ivSlot = str_ireplace(['CST', 'EST'], 'PHT', trim((string)($iv['interview_slot'] ?? 'Tomorrow, 2:30 PM PHT')));
@@ -363,7 +404,7 @@ No upcoming Meet &amp; Greet interviews queued right now. <a href="Meet_and_Gree
 <div class="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col gap-2">
 <div class="flex items-center justify-between">
 <span class="px-2 py-0.5 rounded <?= $idx === 0 ? 'bg-brand text-white' : 'bg-slate-200 text-slate-700' ?> font-mono text-[10px] font-bold"><?= htmlspecialchars($ivSlot) ?></span>
-<a class="text-brand font-semibold text-xs flex items-center gap-0.5 hover:underline" href="Meet_and_Greet_V1_.php">
+<a class="text-brand font-semibold text-xs flex items-center gap-0.5 hover:underline" href="Meet_and_Greet_V1.php?app_id=<?= (int)($iv['id'] ?? 0) ?>&amp;pet=<?= urlencode((string)($iv['pet_name'] ?? '')) ?>">
 Join <span class="material-symbols-outlined text-[14px]">videocam</span>
 </a>
 </div>

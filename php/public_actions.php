@@ -80,7 +80,7 @@ if ($action === 'privacy_inquiry') {
     $inquiryId = db_save_privacy_inquiry([
         'name' => $name !== '' ? $name : 'Adoptly Visitor',
         'email' => $email,
-        'subject' => $subject,
+        'request_type' => $subject,
         'message' => $message,
     ]);
 
@@ -98,50 +98,77 @@ if ($action === 'privacy_inquiry') {
     ]);
 }
 
+/**
+ * Normalize favorite pet identifiers (accepting name strings or snapshot objects) deduplicated case-insensitively.
+ */
+function public_clean_favorite_names(array $items): array
+{
+    $seen = [];
+    $clean = [];
+    foreach ($items as $item) {
+        $name = is_array($item) ? (string)($item['name'] ?? '') : (string)$item;
+        $name = trim($name);
+        $key = strtolower($name);
+        if ($name === '' || isset($seen[$key])) {
+            continue;
+        }
+        $seen[$key] = true;
+        $clean[] = $name;
+    }
+    return $clean;
+}
+
 if ($action === 'get_favorites') {
-    $userEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
+    $userEmail = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
     if ($userEmail === '') {
         public_json_response([
             'ok' => true,
             'loggedIn' => false,
+            'userHash' => '',
             'favorites' => [],
         ]);
     }
 
     $profileData = db_get_user_profile_data($userEmail);
-    $favorites = $profileData['favorites'] ?? [];
-    if (!is_array($favorites)) {
-        $favorites = [];
-    }
-    $favorites = array_values(array_unique(array_filter(array_map('strval', $favorites), static fn($v) => $v !== '')));
+    $favorites = public_clean_favorite_names(is_array($profileData['favorites'] ?? null) ? $profileData['favorites'] : []);
+    $_SESSION['favorites'] = $favorites;
 
     public_json_response([
         'ok' => true,
         'loggedIn' => true,
+        'userHash' => hash('sha256', $userEmail),
         'favorites' => $favorites,
     ]);
 }
 
-if ($action === 'toggle_favorite' || $action === 'sync_favorites') {
-    $userEmail = trim((string)($_SESSION['loggedInUser'] ?? ''));
+if ($action === 'toggle_favorite' || $action === 'sync_favorites' || $action === 'claim_guest_favorites') {
+    $userEmail = strtolower(trim((string)($_SESSION['loggedInUser'] ?? '')));
     if ($userEmail === '') {
         public_json_response([
             'ok' => true,
             'loggedIn' => false,
+            'userHash' => '',
             'favorites' => [],
         ]);
     }
 
+    $accountHash = hash('sha256', $userEmail);
     $profileData = db_get_user_profile_data($userEmail);
-    $favorites = $profileData['favorites'] ?? [];
-    if (!is_array($favorites)) {
-        $favorites = [];
-    }
-    $favorites = array_values(array_unique(array_filter(array_map('strval', $favorites), static fn($v) => $v !== '')));
+    $favorites = public_clean_favorite_names(is_array($profileData['favorites'] ?? null) ? $profileData['favorites'] : []);
 
-    if ($action === 'sync_favorites' && isset($input['favorites']) && is_array($input['favorites'])) {
-        $clientFavorites = array_map('strval', $input['favorites']);
-        $favorites = array_values(array_unique(array_filter(array_merge($favorites, $clientFavorites), static fn($v) => $v !== '')));
+    if ($action === 'claim_guest_favorites' || $action === 'sync_favorites') {
+        if ($action === 'sync_favorites' && (!isset($input['favorites']) || !is_array($input['favorites']))) {
+            public_json_response([
+                'ok' => false,
+                'message' => 'Favorites list must be provided as an array.',
+            ], 422);
+        }
+        $clientFavorites = public_clean_favorite_names(is_array($input['favorites'] ?? null) ? $input['favorites'] : []);
+        $mode = ($action === 'claim_guest_favorites') ? 'merge' : strtolower(trim((string)($input['mode'] ?? 'merge')));
+        $favorites = ($mode === 'replace')
+            ? $clientFavorites
+            : public_clean_favorite_names(array_merge($favorites, $clientFavorites));
+        $_SESSION['favorites'] = $favorites;
         db_save_user_profile_section($userEmail, 'favorites', $favorites);
     } else {
         $petId = trim((string)($input['pet_id'] ?? $input['id'] ?? ''));
@@ -151,19 +178,27 @@ if ($action === 'toggle_favorite' || $action === 'sync_favorites') {
                 'message' => 'Missing pet identifier.',
             ], 422);
         }
-        $existingIdx = array_search($petId, $favorites, true);
-        if ($existingIdx !== false) {
+        $existingIdx = null;
+        foreach ($favorites as $idx => $favName) {
+            if (strcasecmp($favName, $petId) === 0) {
+                $existingIdx = $idx;
+                break;
+            }
+        }
+        if ($existingIdx !== null) {
             unset($favorites[$existingIdx]);
             $favorites = array_values($favorites);
         } else {
             $favorites[] = $petId;
         }
+        $_SESSION['favorites'] = $favorites;
         db_save_user_profile_section($userEmail, 'favorites', $favorites);
     }
 
     public_json_response([
         'ok' => true,
         'loggedIn' => true,
+        'userHash' => $accountHash,
         'favorites' => $favorites,
     ]);
 }

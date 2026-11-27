@@ -5,19 +5,65 @@ admin_require_login();
 admin_require_permission('staff_management', 'Provision New Staff Account');
 
 $provisionError = '';
+
+// Compute dynamic next sequential staff code & active Tier 1 reporting supervisors
+$allStaffForProvision = function_exists('db_get_staff_accounts') ? db_get_staff_accounts() : [];
+$maxStaffId = 0;
+foreach ($allStaffForProvision as $stRow) {
+    $sid = (int)($stRow['id'] ?? 0);
+    if ($sid > $maxStaffId) {
+        $maxStaffId = $sid;
+    }
+}
+$defaultStaffCode = '#STF-' . str_pad((string)($maxStaffId + 1), 4, '0', STR_PAD_LEFT);
+
+$tier1Supervisors = [];
+$verifiedStaffRows = function_exists('db_get_verified_staff_accounts') ? db_get_verified_staff_accounts() : [];
+foreach ($verifiedStaffRows as $vsRow) {
+    $norm = admin_normalize_role_tier((string)($vsRow['role_level'] ?? ''));
+    if ((int)$norm['tier_num'] === 1) {
+        $supLabel = trim((string)($vsRow['full_name'] ?? 'Shelter Admin')) . ' - ' . trim((string)($vsRow['role_level'] ?? 'Shelter Admin'));
+        $tier1Supervisors[] = $supLabel;
+    }
+}
+if (empty($tier1Supervisors)) {
+    $curAdminProf = get_logged_in_admin_profile();
+    $tier1Supervisors[] = trim((string)($curAdminProf['name'] ?? 'Sean Matienzo')) . ' - ' . trim((string)($curAdminProf['role'] ?? 'Super Admin'));
+}
+
 $formFirst = trim((string)($_POST['first_name'] ?? ''));
 $formLast = trim((string)($_POST['last_name'] ?? ''));
 $formEmail = strtolower(trim((string)($_POST['email'] ?? '')));
 $formPhone = trim((string)($_POST['phone'] ?? '+63 917 555 0100'));
 $formDept = trim((string)($_POST['department'] ?? 'Adoptions & Vetting'));
 $formHub = trim((string)($_POST['shelter_hub'] ?? 'Quezon City Central Shelter (#HUB-PH-QC)'));
+$formEmployment = trim((string)($_POST['employment_type'] ?? 'Full-Time Regular Staff'));
+$formSupervisor = trim((string)($_POST['supervisor'] ?? $tier1Supervisors[0]));
 $formTier = (int)($_POST['rbac_tier'] ?? 2);
+if (!in_array($formTier, [1, 2, 3, 4], true)) {
+    $formTier = 2;
+}
+$formStaffCode = trim((string)($_POST['staff_code'] ?? $defaultStaffCode));
+if ($formStaffCode === '') {
+    $formStaffCode = $defaultStaffCode;
+}
 $formPassword = trim((string)($_POST['initial_password'] ?? 'adoptly2026'));
+$formWelcomeNote = isset($_POST['welcome_note'])
+    ? trim((string)$_POST['welcome_note'])
+    : 'Welcome to the Adoptly PH team! Please sign in with your @adoptly.ph work email and update your security credentials before reviewing applicant queues.';
+$formPermFlagsPosted = ($_SERVER['REQUEST_METHOD'] === 'POST')
+    ? array_values(array_map('strval', (array)($_POST['perm_flags'] ?? [])))
+    : null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $fullName = trim($formFirst . ' ' . $formLast);
-    if ($fullName === '' || $formEmail === '' || !filter_var($formEmail, FILTER_VALIDATE_EMAIL)) {
+    $derivedUsername = $formEmail !== '' ? preg_replace('/[^a-z0-9._-]/', '', explode('@', $formEmail)[0]) : '';
+    if ($formFirst === '' || $formLast === '' || $formEmail === '' || !filter_var($formEmail, FILTER_VALIDATE_EMAIL)) {
         $provisionError = 'Please provide a valid staff first name, last name, and work email address.';
+    } elseif (strlen($formPassword) < 6) {
+        $provisionError = 'Temporary login password must be at least 6 characters long.';
+    } elseif (db_get_staff_by_identifier($formEmail) !== null || ($derivedUsername !== '' && db_get_staff_by_identifier($derivedUsername) !== null)) {
+        $provisionError = 'A staff account with that work email or username already exists. Please use a unique work email address.';
     } else {
         $tierRoleMap = [
             1 => ['role' => 'Shelter Admin', 'tier' => 'Tier 1 Policy'],
@@ -31,29 +77,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $validFlagKeys = array_keys(admin_get_permission_catalog());
         $sanitizedFlags = array_values(array_diff(array_intersect($validFlagKeys, $rawFlags), $tierMeta['locked_flags']));
 
-        $staffCode = trim((string)($_POST['staff_code'] ?? ('#STF-' . random_int(1000, 9999))));
+        $staffCode = $formStaffCode !== '' ? $formStaffCode : $defaultStaffCode;
         $perms = [
             'tier' => $tierMeta['tier_label'],
             'department' => $formDept,
             'staff_code' => $staffCode,
-            'employment_type' => trim((string)($_POST['employment_type'] ?? 'Full-Time Regular Staff')),
-            'supervisor' => trim((string)($_POST['supervisor'] ?? 'Dr. Marco Reyes, DVM')),
+            'employment_type' => $formEmployment !== '' ? $formEmployment : 'Full-Time Regular Staff',
+            'supervisor' => $formSupervisor !== '' ? $formSupervisor : $tier1Supervisors[0],
             'flags' => $sanitizedFlags,
             'flags_configured' => true,
             'security_method' => 'Authenticator App',
             'session_timeout_min' => (int)$tierMeta['default_timeout'],
             'ip_boundary' => 'Quezon City HQ (PH-MNL-QC LAN)',
-            'welcome_note' => trim((string)($_POST['welcome_note'] ?? '')),
+            'welcome_note' => $formWelcomeNote,
             'provisioned_by' => get_current_admin_name(),
         ];
         $savedId = db_save_staff_account([
+            'create_only' => true,
+            'username' => $derivedUsername,
             'full_name' => $fullName,
             'email' => $formEmail,
             'phone' => $formPhone !== '' ? $formPhone : '+63 917 555 0100',
             'role_level' => $chosen['role'],
             'shelter_hub' => preg_replace('/\s*\(#HUB-[^)]+\)/', '', $formHub) ?: 'Quezon City Shelter HQ',
             'status' => 'active',
-            'password' => $formPassword !== '' ? $formPassword : 'adoptly2026',
+            'password' => $formPassword,
             'permissions_json' => $perms,
         ]);
         if ($savedId) {
@@ -71,18 +119,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
             }
             $inspectKey = strtolower(explode('@', $formEmail)[0]);
-            header('Location: STAFF_ACCESS_AND_ROLE_PERMISION_.php?inspect=' . urlencode($inspectKey) . '&notice=provisioned');
+            header('Location: STAFF_ACCESS_AND_ROLE_PERMISSION.php?inspect=' . urlencode($inspectKey) . '&notice=provisioned');
             exit;
         }
-        $provisionError = 'Could not save staff account. Verify email uniqueness and database connectivity.';
+        $provisionError = 'Could not save staff account. That email or username may already be registered.';
     }
 }
 $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
 ?>
 <!DOCTYPE html>
 
-<html lang="en" style=""><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
+<html lang="en" style=""><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"/><link href="../assets/vendor/fonts/fonts.css" rel="stylesheet"/><link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"/>
+<link href="../assets/vendor/fonts/material-symbols.css" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="../assets/vendor/tailwindcss.js"></script><script id="tailwind-config">tailwind.config = {
     darkMode: "class",
     theme: {
       extend: {
@@ -274,7 +322,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
         }
       },
     },
-  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error, .bg-error-container { background-color: #E53935 !important; color: #FFFFFF !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Admin Portal</span><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Dashboard</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><?php if ($alertBadgeCount > 0): ?><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$alertBadgeCount ?></span><?php endif; ?></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
+  }</script><style id="brand-style-overrides">body, input, button, select, textarea, span, p, div, a, label, h1, h2, h3, h4, h5, h6 { font-family: 'Poppins', sans-serif !important; } .material-symbols-outlined { font-family: 'Material Symbols Outlined' !important; } body, main { background-color: #F2F2F2 !important; } aside, header { background-color: #FFFFFF !important; border-color: #E5E5E5 !important; } .bg-background { background-color: #F2F2F2 !important; } .bg-surface-container-lowest, .bg-surface-container-low, .bg-surface { background-color: #FFFFFF !important; } .border-surface-container-high, .border-surface-container-low, .border-outline-variant\/20, .border-outline-variant\/30, .border-outline-variant\/40, .border-outline-variant\/50 { border-color: #E5E5E5 !important; } .text-on-surface, .text-on-surface-variant { color: #1F1F1F !important; } .bg-primary, .hover\:bg-primary-container:hover { background-color: #E05A4F !important; } .text-primary, .hover\:text-primary:hover { color: #E05A4F !important; } .border-primary { border-color: #E05A4F !important; } .bg-primary-fixed { background-color: #FFE1DD !important; } .text-on-primary-fixed { color: #E05A4F !important; } .accent-primary { accent-color: #E05A4F !important; } .bg-\[\#10b981\] { background-color: #4CAF50 !important; } .bg-error { background-color: #E53935 !important; color: #FFFFFF !important; } .bg-error-container { background-color: #FFEBEE !important; color: #B71C1C !important; }</style></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased"><?php require __DIR__ . '/admin_sidebar.php'; ?><div class="pl-64"><header class="fixed top-0 left-64 right-0 h-14 bg-surface-container-lowest border-b border-outline-variant/30 z-40 px-gutter-desktop flex items-center justify-between"><div class="flex items-center gap-space-sm"><a href="v1_dashboard.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Admin Portal</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><a href="STAFF_ACCESS_AND_ROLE_PERMISSION.php" class="font-label-sm text-label-sm text-secondary uppercase font-semibold hover:text-primary">Staff Access</a><span class="material-symbols-outlined text-[14px] text-secondary">chevron_right</span><span class="font-label-sm text-label-sm text-on-surface font-bold">Provision New Staff Account</span></div><div class="flex items-center gap-space-lg"><form action="ADOPTION_REVIEW_V1.php" method="GET" class="relative flex items-center"><span class="material-symbols-outlined absolute left-2.5 text-[18px] text-secondary">search</span><input name="search" class="w-80 h-[34px] pl-9 pr-12 rounded bg-surface border border-outline-variant/40 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Search pets, applications, users..." type="text"/><div class="absolute right-2.5 px-1 py-0.2 rounded border border-outline-variant/40 bg-surface-container font-code-num text-[10px] text-secondary select-none">⌘K</div></form><div class="flex items-center gap-space-xs"><button onclick="window.location.href='alert_notif.php'" class="relative p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Notifications" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><?php if ($alertBadgeCount > 0): ?><span class="absolute top-1 right-1 w-4 h-4 bg-primary text-on-primary font-code-num text-[10px] font-bold rounded-full flex items-center justify-center leading-none"><?= (int)$alertBadgeCount ?></span><?php endif; ?></button><button onclick="window.location.href='alert_notif.php'" class="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors" title="Help &amp; Support" type="button"><span class="material-symbols-outlined text-[20px]">help</span></button></div><div class="h-6 w-px bg-outline-variant/30"></div><div onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="flex items-center gap-space-sm pl-space-xs cursor-pointer select-none" title="Staff Access Settings"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col"><span class="font-label-md text-label-md text-on-surface font-semibold leading-tight"><?= htmlspecialchars(get_current_admin_name()) ?></span><span class="font-label-sm text-label-sm text-secondary leading-tight"><?= htmlspecialchars(get_current_admin_role()) ?></span></div><span class="material-symbols-outlined text-[16px] text-secondary">arrow_drop_down</span></div></div></header><main class="w-full pt-14 px-gutter-desktop pb-margin-desktop bg-background min-h-screen"><div class="flex flex-col w-full">
 <!-- Top Auxiliary Action / Sub-Header Breadcrumb Bar -->
 <div class="flex flex-wrap items-center justify-between gap-space-md pb-space-lg mb-space-lg border-b border-surface-container-high">
 <div class="flex flex-col gap-1">
@@ -283,12 +331,12 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="">User &amp; Partner Management</span>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
-<a class="hover:text-primary transition-colors" href="STAFF_ACCESS_AND_ROLE_PERMISION_.php">Staff Access</a>
+<a class="hover:text-primary transition-colors" href="STAFF_ACCESS_AND_ROLE_PERMISSION.php">Staff Access</a>
 <span class="material-symbols-outlined text-[14px]">chevron_right</span>
 <span class="text-on-surface font-semibold">Invite New Staff Member</span>
 </div>
 <div class="flex items-center gap-space-sm mt-1">
-<a class="inline-flex items-center gap-1.5 px-space-sm py-1 rounded bg-surface-container-low hover:bg-surface-container text-on-surface-variant font-label-md transition-colors" href="STAFF_ACCESS_AND_ROLE_PERMISION_.php">
+<a class="inline-flex items-center gap-1.5 px-space-sm py-1 rounded bg-surface-container-low hover:bg-surface-container text-on-surface-variant font-label-md transition-colors" href="STAFF_ACCESS_AND_ROLE_PERMISSION.php">
 <span class="material-symbols-outlined text-[16px]">arrow_back</span>
 <span class="">Back to Staff Roster</span>
 </a>
@@ -302,7 +350,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 <!-- Top Action Buttons -->
 <div class="flex items-center gap-space-sm">
-<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="px-space-md py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface font-label-md font-semibold transition-colors flex items-center gap-1.5" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="px-space-md py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface font-label-md font-semibold transition-colors flex items-center gap-1.5" type="button">
 <span class="material-symbols-outlined text-[16px]">delete</span>
         Discard Draft
       </button>
@@ -313,12 +361,12 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 </div>
 <?php if ($provisionError !== ''): ?>
-<div class="mb-4 p-3 rounded-lg bg-error-container text-error border border-error/40 text-xs font-semibold"><?= htmlspecialchars($provisionError) ?></div>
+<div class="mb-4 p-3.5 rounded-lg bg-[#FFEBEE] text-[#B71C1C] border border-[#EF9A9A] text-xs font-semibold flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">error</span><span><?= htmlspecialchars($provisionError) ?></span></div>
 <?php endif; ?>
 <!-- Main Split Content Grid -->
 <form method="POST" action="Provision_New_Staff_Account_V1.php" id="provisionStaffForm">
-<input type="hidden" name="staff_code" id="inputStaffCode" value="#STF-5820">
-<input type="hidden" name="rbac_tier" id="inputRbacTier" value="2">
+<input type="hidden" name="staff_code" id="inputStaffCode" value="<?= htmlspecialchars($formStaffCode) ?>">
+<input type="hidden" name="rbac_tier" id="inputRbacTier" value="<?= (int)$formTier ?>">
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-desktop items-start">
 <!-- LEFT COLUMN: Primary Forms (~68% width -> 8 cols) -->
 <div class="lg:col-span-8 flex flex-col gap-space-xl">
@@ -381,7 +429,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span>Temporary Login Password <span class="text-primary">*</span></span>
 <span class="text-[11px] font-label-sm text-secondary">Hashed in DB</span>
 </label>
-<input name="initial_password" class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-code-num text-code-num text-on-surface focus:outline-none focus:border-primary" placeholder="Minimum 6 chars" type="text" value="adoptly2026"/>
+<input name="initial_password" class="w-full h-[34px] px-2.5 rounded bg-surface border border-outline-variant/50 font-code-num text-code-num text-on-surface focus:outline-none focus:border-primary" placeholder="Minimum 6 chars" type="text" value="<?= htmlspecialchars($formPassword) ?>"/>
 </div>
 <!-- Employee ID with Regenerator -->
 <div class="flex flex-col gap-1.5">
@@ -391,7 +439,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </label>
 <div class="flex items-center gap-1.5">
 <div class="flex-1 h-[34px] px-2.5 rounded bg-surface-container-low flex items-center justify-between border border-outline-variant/30">
-<span class="font-code-num text-code-num text-on-surface font-semibold" id="stf-id-val">#STF-5820</span>
+<span class="font-code-num text-code-num text-on-surface font-semibold" id="stf-id-val"><?= htmlspecialchars($formStaffCode) ?></span>
 <span class="inline-flex items-center px-1.5 py-0.2 rounded bg-surface-container font-code-num text-[10px] text-secondary">Active Ledger</span>
 </div>
 <button onclick="var nid='#STF-'+Math.floor(1000+Math.random()*9000); document.getElementById('stf-id-val').textContent=nid; document.getElementById('inputStaffCode').value=nid; if(document.getElementById('summaryCode')) document.getElementById('summaryCode').textContent=nid;" class="h-[34px] px-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer" title="Regenerate ID" type="button">
@@ -405,10 +453,14 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
               Department / Functional Unit <span class="text-primary">*</span>
 </label>
 <select name="department" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectDept">
-<option selected="" value="Adoptions &amp; Vetting">Adoptions &amp; Vetting Pipeline</option>
-<option value="Animal Health &amp; Intake">Animal Health &amp; Clinical Intake</option>
-<option value="Operations &amp; Shelter Management">Operations &amp; Shelter Management</option>
-<option value="Field Welfare &amp; Inspections">Field Welfare &amp; Home Inspections</option>
+<?php foreach ([
+    'Adoptions & Vetting' => 'Adoptions & Vetting Pipeline',
+    'Animal Health & Intake' => 'Animal Health & Clinical Intake',
+    'Operations & Shelter Management' => 'Operations & Shelter Management',
+    'Field Welfare & Inspections' => 'Field Welfare & Home Inspections',
+] as $deptVal => $deptLabel): ?>
+<option value="<?= htmlspecialchars($deptVal) ?>" <?= ($formDept === $deptVal) ? 'selected' : '' ?>><?= htmlspecialchars($deptLabel) ?></option>
+<?php endforeach; ?>
 </select>
 </div>
 <!-- Primary Facility Hub -->
@@ -417,31 +469,38 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
               Primary Facility / Regional Hub <span class="text-primary">*</span>
 </label>
 <select name="shelter_hub" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary" id="selectFacility">
-<option selected="" value="Quezon City Central Shelter (#HUB-PH-QC)">Quezon City Central Shelter (#HUB-PH-QC)</option>
-<option value="Makati Companion Clinic (#HUB-PH-MKT)">Makati Companion Clinic (#HUB-PH-MKT)</option>
-<option value="Cebu City Regional Hub (#HUB-PH-CEB)">Cebu City Regional Hub (#HUB-PH-CEB)</option>
-<option value="Davao City Intake Annex (#HUB-PH-DVO)">Davao City Intake Annex (#HUB-PH-DVO)</option>
-<option value="Remote / Field Inspector Unit">Remote / Field Inspector Unit (NCR &amp; Luzon)</option>
+<?php foreach ([
+    'Quezon City Central Shelter (#HUB-PH-QC)' => 'Quezon City Central Shelter (#HUB-PH-QC)',
+    'Makati Companion Clinic (#HUB-PH-MKT)' => 'Makati Companion Clinic (#HUB-PH-MKT)',
+    'Cebu City Regional Hub (#HUB-PH-CEB)' => 'Cebu City Regional Hub (#HUB-PH-CEB)',
+    'Davao City Intake Annex (#HUB-PH-DVO)' => 'Davao City Intake Annex (#HUB-PH-DVO)',
+    'Remote / Field Inspector Unit' => 'Remote / Field Inspector Unit (NCR & Luzon)',
+] as $hubVal => $hubLabel): ?>
+<option value="<?= htmlspecialchars($hubVal) ?>" <?= ($formHub === $hubVal) ? 'selected' : '' ?>><?= htmlspecialchars($hubLabel) ?></option>
+<?php endforeach; ?>
 </select>
 </div>
 <!-- Employment Classification -->
 <div class="flex flex-col gap-1.5">
 <label class="font-label-md text-label-md text-on-surface">Employment Classification</label>
 <select name="employment_type" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
-<option selected="">Full-Time Regular Staff</option>
-<option>Part-Time Specialist</option>
-<option>Certified Volunteer Screener</option>
-<option>External Vet Contractor</option>
+<?php foreach ([
+    'Full-Time Regular Staff',
+    'Part-Time Specialist',
+    'Certified Volunteer Screener',
+    'External Vet Contractor',
+] as $empOpt): ?>
+<option value="<?= htmlspecialchars($empOpt) ?>" <?= ($formEmployment === $empOpt) ? 'selected' : '' ?>><?= htmlspecialchars($empOpt) ?></option>
+<?php endforeach; ?>
 </select>
 </div>
 <!-- Direct Supervisor -->
 <div class="flex flex-col gap-1.5 sm:col-span-2">
-<label class="font-label-md text-label-md text-on-surface">Reporting Supervisor</label>
-<select name="supervisor" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
-<option selected="">Dr. Marco Reyes, DVM - Clinical &amp; Operations Director</option>
-<option>Sean Matienzo - Founding System Administrator</option>
-<option>Camille Santos - Adoptions Coordinator</option>
-<option>Rafael Mendoza - Field Inspection Lead</option>
+<label class="font-label-md text-label-md text-on-surface">Reporting Supervisor (Active Tier 1 Admin)</label>
+<select name="supervisor" id="selectSupervisor" class="w-full h-[34px] px-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary">
+<?php foreach ($tier1Supervisors as $supOpt): ?>
+<option value="<?= htmlspecialchars($supOpt) ?>" <?= ($formSupervisor === $supOpt) ? 'selected' : '' ?>><?= htmlspecialchars($supOpt) ?></option>
+<?php endforeach; ?>
 </select>
 </div>
 </div>
@@ -642,7 +701,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span class="font-body-sm text-body-sm text-secondary truncate" id="summaryEmail">pending@adoptly.ph</span>
 <div class="flex items-center gap-1.5 mt-0.5">
 <span class="px-1.5 py-0.2 rounded font-code-num text-[10px] font-bold bg-[#fef3c7] text-[#92400e]" id="summaryTierBadge">TIER 02 · SCREENER</span>
-<span class="font-code-num text-[10px] text-secondary" id="summaryCode">#STF-5820</span>
+<span class="font-code-num text-[10px] text-secondary" id="summaryCode"><?= htmlspecialchars($formStaffCode) ?></span>
 </div>
 </div>
 </div>
@@ -669,7 +728,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 <div class="flex items-center justify-between pt-2">
 <span class="">Supervisory Escalation</span>
-<span class="font-label-md text-on-surface font-semibold">Dr. Marco Reyes, DVM</span>
+<span class="font-label-md text-on-surface font-semibold" id="summarySupervisor"><?= htmlspecialchars(explode(' - ', $formSupervisor)[0]) ?></span>
 </div>
 </div>
 <!-- Access Surface Radar Chart / Visual Representation -->
@@ -765,7 +824,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 </div>
 <div class="flex flex-col gap-1.5 mt-1">
 <label class="font-label-md text-label-md text-on-surface">Custom Welcome Message</label>
-<textarea name="welcome_note" class="w-full p-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Add an onboarding note..." rows="3">Welcome to the Adoptly PH team! Please sign in with your @adoptly.ph work email and update your security credentials before reviewing applicant queues.</textarea>
+<textarea name="welcome_note" class="w-full p-2 rounded bg-surface border border-outline-variant/50 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary" placeholder="Add an onboarding note..." rows="3"><?= htmlspecialchars($formWelcomeNote) ?></textarea>
 </div>
 </div>
 </div>
@@ -777,7 +836,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
 <span class="">All fields marked with an asterisk (<span class="text-primary">*</span>) are mandatory for shelter compliance and Philippine Animal Welfare Act (RA 8485 / BAI) auditing.</span>
 </div>
 <div class="flex items-center gap-space-sm ml-auto">
-<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISION_.php'" class="px-space-md py-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface font-label-md font-semibold transition-colors" type="button">
+<button onclick="window.location.href='STAFF_ACCESS_AND_ROLE_PERMISSION.php'" class="px-space-md py-2 rounded bg-surface border border-outline-variant/50 hover:bg-surface-container text-secondary hover:text-on-surface font-label-md font-semibold transition-colors" type="button">
         Cancel &amp; Revert
       </button>
 <button class="px-space-xl py-2 rounded bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-all shadow-md flex items-center gap-2" id="btnSubmitInvite" type="submit">
@@ -796,12 +855,14 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
     const email = document.getElementById('inputEmail');
     const dept = document.getElementById('selectDept');
     const facility = document.getElementById('selectFacility');
+    const supervisor = document.getElementById('selectSupervisor');
    
     const summaryName = document.getElementById('summaryName');
     const summaryEmail = document.getElementById('summaryEmail');
     const avatar = document.getElementById('avatarPreview');
     const summaryDept = document.getElementById('summaryDept');
     const summaryFacility = document.getElementById('summaryFacility');
+    const summarySupervisor = document.getElementById('summarySupervisor');
     const summaryTierBadge = document.getElementById('summaryTierBadge');
 
     function updateProfile() {
@@ -817,8 +878,9 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
         : ((first ? first[0] : '') + (last ? last[0] : ''))
       ).toUpperCase() || (first ? first.slice(0, 2).toUpperCase() : 'ST');
       avatar.textContent = initials;
-      summaryDept.textContent = dept.value;
-      summaryFacility.textContent = facility.value.split('(')[0].trim();
+      if (dept && summaryDept) summaryDept.textContent = dept.value;
+      if (facility && summaryFacility) summaryFacility.textContent = facility.value.split('(')[0].trim();
+      if (supervisor && summarySupervisor) summarySupervisor.textContent = (supervisor.value || '').split(' - ')[0].trim();
     }
 
     if(fName) fName.addEventListener('input', updateProfile);
@@ -826,6 +888,7 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
     if(email) email.addEventListener('input', updateProfile);
     if(dept) dept.addEventListener('change', updateProfile);
     if(facility) facility.addEventListener('change', updateProfile);
+    if(supervisor) supervisor.addEventListener('change', updateProfile);
 
     // Interactive Tier Card Selector & Permission Sync
     const tierMatrixConfig = {
@@ -937,9 +1000,20 @@ $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_al
       });
     });
 
-    // Ensure card visual state matches initial Tier 2 default cleanly
-    const defaultTierCard = document.querySelector('.tier-card[data-tier="2"]');
+    // Ensure card visual state matches initial or preserved POST tier cleanly
+    const initialTier = <?= json_encode((string)$formTier) ?>;
+    const initialPermFlags = <?= json_encode($formPermFlagsPosted) ?>;
+    const defaultTierCard = document.querySelector('.tier-card[data-tier="' + initialTier + '"]') || document.querySelector('.tier-card[data-tier="2"]');
     if (defaultTierCard) defaultTierCard.click();
+    if (Array.isArray(initialPermFlags)) {
+      ['pipeline_approval', 'gov_id_audit', 'schedule_meet_greet', 'audit_export', 'final_contract', 'medical_records', 'staff_management'].forEach(flag => {
+        const cb = document.getElementById('prov-cb-' + flag);
+        if (cb && !cb.disabled) {
+          cb.checked = initialPermFlags.indexOf(flag) !== -1;
+        }
+      });
+    }
+    updateProfile();
 
     const form = document.getElementById('provisionStaffForm');
     const btnSubmit = document.getElementById('btnSubmitInvite');

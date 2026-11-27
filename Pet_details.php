@@ -46,10 +46,10 @@ if ($userName === '') {
 }
 $userInitials = compute_user_initials($firstName, $lastName, $userName);
 
-// Resolve requested pet from unified Browse + DB catalog
+// Resolve requested pet from unified Browse + DB catalog (drafts visible only to logged-in admins)
 $mergedCatalogPets = function_exists('browse_get_merged_pets_catalog')
     ? browse_get_merged_pets_catalog([
-        'include_drafts' => true,
+        'include_drafts' => !empty($_SESSION['admin_logged_in']),
         'resolve_paths' => false,
     ])
     : ($morePets ?? []);
@@ -80,6 +80,7 @@ if ($pet === null && $requestedName === '' && !empty($mergedCatalogPets)) {
 $petStatus = is_array($pet) ? (strtolower(trim((string)($pet['status'] ?? 'available'))) ?: 'available') : 'available';
 $isPetAdopted = ($petStatus === 'adopted');
 $isPetDraft = ($petStatus === 'draft');
+$isPetPending = ($petStatus === 'pending');
 
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
@@ -254,8 +255,33 @@ function get_detailed_pet_profile(array $pet): array {
         ]
     ];
 
+    $curatedGenderDefaults = [
+        'Bella' => 'Female',
+        'Marley' => 'Male',
+        'Bobs' => 'Male',
+        'Latte' => 'Male',
+    ];
     if (isset($curated[$name])) {
-        return $curated[$name];
+        $entry = $curated[$name];
+        $expectedGender = $curatedGenderDefaults[$name] ?? 'Female';
+        if (strcasecmp($gender, $expectedGender) !== 0 && !empty($entry['bio']) && is_array($entry['bio'])) {
+            $toMale = (strcasecmp($gender, 'Male') === 0);
+            $entry['bio'] = array_map(static function (string $para) use ($toMale): string {
+                if ($toMale) {
+                    return preg_replace(
+                        ['/\bShe\b/', '/\bshe\b/', '/\bHer\b/', '/\bher\b/'],
+                        ['He', 'he', 'His', 'his'],
+                        $para
+                    ) ?? $para;
+                }
+                return preg_replace(
+                    ['/\bHe\b/', '/\bhe\b/', '/\bHis\b/', '/\bhis\b/', '/\bhandsome\b/'],
+                    ['She', 'she', 'Her', 'her', 'lovely'],
+                    $para
+                ) ?? $para;
+            }, $entry['bio']);
+        }
+        return $entry;
     }
 
     // Dynamic generation by species
@@ -414,6 +440,7 @@ if ($petColor === '') {
 // Synchronize specifications directly with Admin pet listing dossier in database
 $rawFee = is_array($pet) ? ($pet['adoption_fee'] ?? null) : null;
 $petFee = ($rawFee !== null && $rawFee !== '' && function_exists('db_format_peso')) ? db_format_peso($rawFee) : '₱1,500';
+$dbListing = null;
 if ($petName !== '') {
     $dbListing = db_get_pet_listing($petName);
     if ($dbListing !== null) {
@@ -431,13 +458,21 @@ if ($petName !== '') {
             $petAge = $ageDisplay;
         }
         if (!empty($dbListing['gender'])) {
+            $prevGender = $petGender;
             $petGender = (string)$dbListing['gender'];
+            if (is_array($pet) && strcasecmp($prevGender, $petGender) !== 0 && empty($dbListing['bio'])) {
+                $pet['gender'] = $petGender;
+                $profile = get_detailed_pet_profile($pet);
+            }
         }
         if (!empty($dbListing['location'])) {
             $petLocation = (string)$dbListing['location'];
         }
         if (!empty($dbListing['coat'])) {
             $profile['coat'] = (string)$dbListing['coat'];
+        }
+        if (!empty($dbListing['color'])) {
+            $petColor = ucfirst(strtolower(trim((string)$dbListing['color'])));
         }
         if (!empty($dbListing['size'])) {
             $dbSizeVal = trim((string)$dbListing['size']);
@@ -486,10 +521,10 @@ if ($petName !== '') {
             }
         }
         if (!empty($dbListing['fee'])) {
-            $petFee = (string)$dbListing['fee'];
-            if (!str_starts_with($petFee, '$') && !str_starts_with($petFee, '₱')) {
-                $petFee = '$' . $petFee;
-            }
+            $dbFeeRaw = trim((string)$dbListing['fee']);
+            $petFee = function_exists('db_format_peso')
+                ? db_format_peso($dbFeeRaw)
+                : (str_starts_with($dbFeeRaw, '₱') ? $dbFeeRaw : '₱' . ltrim($dbFeeRaw, '$'));
         }
         if (!empty($dbListing['photo']) && is_file(__DIR__ . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $dbListing['photo']))) {
             $petImage = $dbListing['photo'];
@@ -497,15 +532,26 @@ if ($petName !== '') {
     }
 }
 
+$encodeAssetUrl = static function (string $path): string {
+    $trimmed = trim(str_replace('\\', '/', $path));
+    if ($trimmed === '' || preg_match('/^(?:https?:|data:)/i', $trimmed)) {
+        return $trimmed;
+    }
+    $clean = preg_replace('/^(?:\.\.\/)+/', '', ltrim($trimmed, '/'));
+    $segments = array_values(array_filter(explode('/', $clean), static fn(string $seg): bool => $seg !== '' && $seg !== '..'));
+    return implode('/', array_map(static fn(string $seg): string => rawurlencode(rawurldecode($seg)), $segments));
+};
+
 // Gather 4 gallery images using unified database & folder resolver
-$galleryImages = db_get_pet_gallery_photos($petName, $dbListing);
+$galleryImages = array_map($encodeAssetUrl, db_get_pet_gallery_photos($petName, $dbListing));
+$petImage = $encodeAssetUrl($petImage);
 if (empty($galleryImages) && $petImage !== '') {
     $galleryImages[] = $petImage;
 }
 
 // Keep main hero photo synchronized with database listing or first gallery item
 if (!empty($dbListing['photo']) && is_file(__DIR__ . '/' . ltrim(preg_replace('/^(?:\.\.\/)+/', '', $dbListing['photo']), '/'))) {
-    $petImage = preg_replace('/^(?:\.\.\/)+/', '', $dbListing['photo']);
+    $petImage = $encodeAssetUrl((string)$dbListing['photo']);
 } elseif (!empty($galleryImages)) {
     $petImage = $galleryImages[0];
 }
@@ -552,10 +598,8 @@ if (is_array($pet)) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= $petName !== '' ? 'Adoptly - ' . $escape($petName) : 'Pet not found - Adoptly' ?></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <link href="assets/vendor/fonts/fonts.css" rel="stylesheet">
+  <script src="assets/vendor/tailwindcss.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -617,7 +661,7 @@ if (is_array($pet)) {
         <li><span class="text-gray-400">&gt;</span></li>
         <li><a class="hover:text-brand-primary" href="Html/Browse_page.html">Browse Pets</a></li>
         <li><span class="text-gray-400">&gt;</span></li>
-        <li><a class="hover:text-brand-primary" href="Html/Browse_page.html"><?= $escape($petType) ?>s</a></li>
+        <li><a class="hover:text-brand-primary" href="Html/Browse_page.html?type=<?= rawurlencode($petType) ?>"><?= $escape($petType) ?>s</a></li>
         <li><span class="text-gray-400">&gt;</span></li>
         <li aria-current="page" class="text-brand-primary font-semibold"><?= $escape($petName) ?></li>
       </ol>
@@ -645,12 +689,12 @@ if (is_array($pet)) {
 
             <!-- Overlay Controls: Favorite & Share -->
             <div class="absolute top-4 right-4 flex space-x-2.5 z-20">
-              <button id="btn-favorite" onclick="toggleFavoritePet('<?= $escape($petName) ?>')" class="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow-md transition-transform active:scale-95" title="Save to favorites" aria-label="Save <?= $escape($petName) ?> to favorites">
+              <button id="btn-favorite" type="button" data-action="toggle-favorite" data-fav-pet="<?= $escape($petName) ?>" class="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow-md transition-transform active:scale-95" title="Save to favorites" aria-label="Save <?= $escape($petName) ?> to favorites">
                 <svg id="icon-fav-heart" class="w-5 h-5 stroke-current stroke-2 fill-none" viewBox="0 0 24 24">
                   <path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
                 </svg>
               </button>
-              <button onclick="sharePetProfile('<?= $escape($petName) ?>')" class="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-gray-700 flex items-center justify-center shadow-md transition-transform active:scale-95" title="Share profile" aria-label="Share <?= $escape($petName) ?> profile">
+              <button type="button" data-action="share-pet" data-share-pet="<?= $escape($petName) ?>" class="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-gray-700 flex items-center justify-center shadow-md transition-transform active:scale-95" title="Share profile" aria-label="Share <?= $escape($petName) ?> profile">
                 <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
                   <circle cx="18" cy="5" r="3"></circle>
                   <circle cx="6" cy="12" r="3"></circle>
@@ -666,7 +710,7 @@ if (is_array($pet)) {
           <!-- 4 Gallery Thumbnail Row -->
           <div class="grid grid-cols-4 gap-3.5 sm:gap-4">
             <?php foreach ($galleryImages as $idx => $gImg): ?>
-              <div onclick="setMainPhoto('<?= $escape($gImg) ?>', this)" class="gallery-thumb aspect-square rounded-xl <?= ($gImg === $petImage || ($petImage === '' && $idx === 0)) ? 'border-2 border-brand-primary' : 'border border-gray-200 opacity-85 hover:opacity-100' ?> overflow-hidden relative flex items-center justify-center cursor-pointer shadow-sm transition-all bg-gray-50">
+              <div data-action="select-photo" data-photo-src="<?= $escape($gImg) ?>" class="gallery-thumb aspect-square rounded-xl <?= ($gImg === $petImage || ($petImage === '' && $idx === 0)) ? 'border-2 border-brand-primary' : 'border border-gray-200 opacity-85 hover:opacity-100' ?> overflow-hidden relative flex items-center justify-center cursor-pointer shadow-sm transition-all bg-gray-50">
                 <img src="<?= $escape($gImg) ?>" alt="Thumbnail <?= $idx + 1 ?>" class="w-full h-full object-cover" loading="lazy" decoding="async">
               </div>
             <?php endforeach; ?>
@@ -773,6 +817,10 @@ if (is_array($pet)) {
                 <?php elseif ($isPetDraft): ?>
                   <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-600 text-white tracking-wider uppercase mb-1">
                     UNAVAILABLE
+                  </span>
+                <?php elseif ($isPetPending): ?>
+                  <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-white tracking-wider uppercase mb-1">
+                    PENDING ADOPTION
                   </span>
                 <?php else: ?>
                   <span class="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white tracking-wider uppercase mb-1">
@@ -1022,7 +1070,11 @@ if (is_array($pet)) {
             Your Journey to <?= $escape($petName) ?>
           </h3>
           <span class="text-[11px] font-semibold text-brand-primary bg-white px-3 py-1 rounded-full shadow-xs border border-[#f5dbd3]">
-            <?php if (!$hasAppliedForThisPet): ?>
+            <?php if ($isPetAdopted): ?>
+              Already Adopted &bull; Applications Closed
+            <?php elseif ($isPetDraft): ?>
+              Listing Currently Unavailable
+            <?php elseif (!$hasAppliedForThisPet): ?>
               Step 1 Needed: Submit Adoption Form
             <?php elseif ($milestoneStage === 1): ?>
               Stage 1 Active: Application Under Review
@@ -1043,21 +1095,31 @@ if (is_array($pet)) {
 
           <!-- Step 1: Apply (Submit online form) -->
           <!-- Connects first if the person has applied in the adoption process form for this pet -->
-          <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="group flex flex-col items-center text-center relative z-10 transition-transform hover:scale-105" title="Click to fill or review adoption application for <?= $escape($petName) ?>">
-            <?php if ($hasAppliedForThisPet): ?>
-              <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm">
-                ✓
-              </div>
-              <span class="text-xs font-bold text-emerald-800 group-hover:underline">Applied</span>
-              <span class="text-[10px] text-emerald-600 font-medium">Form submitted</span>
-            <?php else: ?>
-              <div class="w-10 h-10 rounded-full bg-brand-primary text-white font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm animate-pulse">
+          <?php if ($isPetAdopted || $isPetDraft): ?>
+            <div class="flex flex-col items-center text-center relative z-10 opacity-65 cursor-not-allowed" aria-disabled="true" title="<?= $isPetAdopted ? 'Already adopted' : 'Currently unavailable' ?>">
+              <div class="w-10 h-10 rounded-full bg-gray-300 text-gray-600 font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm">
                 1
               </div>
-              <span class="text-xs font-bold text-brand-primary group-hover:underline">Apply</span>
-              <span class="text-[10px] text-gray-600">Submit online form</span>
-            <?php endif; ?>
-          </a>
+              <span class="text-xs font-bold text-gray-500"><?= $isPetAdopted ? 'Adopted' : 'Unavailable' ?></span>
+              <span class="text-[10px] text-gray-500">Applications closed</span>
+            </div>
+          <?php else: ?>
+            <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="group flex flex-col items-center text-center relative z-10 transition-transform hover:scale-105" title="Click to fill or review adoption application for <?= $escape($petName) ?>">
+              <?php if ($hasAppliedForThisPet): ?>
+                <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm">
+                  ✓
+                </div>
+                <span class="text-xs font-bold text-emerald-800 group-hover:underline">Applied</span>
+                <span class="text-[10px] text-emerald-600 font-medium">Form submitted</span>
+              <?php else: ?>
+                <div class="w-10 h-10 rounded-full bg-brand-primary text-white font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm animate-pulse">
+                  1
+                </div>
+                <span class="text-xs font-bold text-brand-primary group-hover:underline">Apply</span>
+                <span class="text-[10px] text-gray-600">Submit online form</span>
+              <?php endif; ?>
+            </a>
+          <?php endif; ?>
 
           <!-- Step 2: Review (24-48 hr process) -> Connects to Dashboard_userProfile.php -->
           <a href="Dashboard_userProfile.php" class="group flex flex-col items-center text-center relative z-10 transition-transform hover:scale-105" title="View live review status on your Adopter Dashboard">
@@ -1150,7 +1212,14 @@ if (is_array($pet)) {
 
         <!-- Helpful Live Status Caption -->
         <div class="mt-6 pt-4 border-t border-[#f0cbc1]/60 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-600 gap-2">
-          <?php if ($hasAppliedForThisPet): ?>
+          <?php if ($isPetAdopted || $isPetDraft): ?>
+            <p>
+              <strong><?= $escape($petName) ?></strong> is <?= $isPetAdopted ? 'already adopted and no longer accepting applications' : 'currently unavailable for adoption applications' ?>. Explore other companions waiting for a loving home.
+            </p>
+            <a href="Html/Browse_page.html" class="font-bold text-brand-primary hover:underline whitespace-nowrap flex items-center gap-1">
+              Browse Available Pets &rarr;
+            </a>
+          <?php elseif ($hasAppliedForThisPet): ?>
             <p>
               Your application for <strong><?= $escape($petName) ?></strong> is being tracked live. Admin decision status:
               <?php if ($milestoneStage < 3): ?>
@@ -1240,7 +1309,11 @@ if (is_array($pet)) {
               </svg>
             </button>
             <div class="faq-body mt-3 text-xs text-gray-600 leading-relaxed font-normal">
-              First, complete Step 1 of your journey by submitting the <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="text-brand-primary font-semibold underline">Adoption Application Form</a> for <?= $escape($petName) ?>. Once our shelter committee reviews your household details, we will arrange a live video consultation or an in-person meeting at our partner facility in <?= $escape($petLocation) ?>. This allows you to interact with <?= $escape($petName) ?> in a calm, stress-free environment tailored to their comfort.
+              <?php if ($isPetAdopted || $isPetDraft): ?>
+                <?= $escape($petName) ?> is currently <?= $isPetAdopted ? 'already adopted' : 'unavailable for applications' ?>. To meet another companion, complete Step 1 of our adoption journey on any available pet listed in <a href="Html/Browse_page.html" class="text-brand-primary font-semibold underline">Browse Pets</a>.
+              <?php else: ?>
+                First, complete Step 1 of your journey by submitting the <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="text-brand-primary font-semibold underline">Adoption Application Form</a> for <?= $escape($petName) ?>. Once our shelter committee reviews your household details, we will arrange a live video consultation or an in-person meeting at our partner facility in <?= $escape($petLocation) ?>. This allows you to interact with <?= $escape($petName) ?> in a calm, stress-free environment tailored to their comfort.
+              <?php endif; ?>
             </div>
           </div>
 
@@ -1308,7 +1381,7 @@ if (is_array($pet)) {
         <section aria-labelledby="recommendations-heading">
           <div class="flex items-center justify-between mb-6">
             <h2 id="recommendations-heading" class="text-sm font-bold text-gray-900">You May Also Fall In Love With</h2>
-            <a class="text-xs font-bold text-brand-primary hover:underline flex items-center gap-1" href="Html/Browse_page.html">
+            <a class="text-xs font-bold text-brand-primary hover:underline flex items-center gap-1" href="Html/Browse_page.html?type=<?= rawurlencode($petType) ?>">
               View All <?= $escape($petType) ?>s &rarr;
             </a>
           </div>
@@ -1327,7 +1400,7 @@ if (is_array($pet)) {
                   <?php else: ?>
                     <div class="text-3xl text-gray-400">🐾</div>
                   <?php endif; ?>
-                  <button type="button" onclick="toggleFavoritePet('<?= $escape($recName) ?>', this)" data-fav-pet="<?= $escape($recName) ?>" data-pet-json="<?= $escape(json_encode([
+                  <button type="button" data-action="toggle-favorite" data-fav-pet="<?= $escape($recName) ?>" data-pet-json="<?= $escape(json_encode([
                       'name' => $recName,
                       'type' => (string)($rec['type'] ?? ''),
                       'img' => $recImage,
@@ -1338,7 +1411,7 @@ if (is_array($pet)) {
                       'size' => (string)($rec['size'] ?? ''),
                       'color' => (string)($rec['color'] ?? ''),
                       'status' => (string)($rec['status'] ?? 'available'),
-                  ], JSON_UNESCAPED_UNICODE)) ?>" aria-label="Favorite <?= $escape($recName) ?>" class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow">
+                  ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>" aria-label="Favorite <?= $escape($recName) ?>" class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-brand-primary flex items-center justify-center shadow">
                     <svg class="w-3.5 h-3.5 stroke-current stroke-2 fill-none" viewBox="0 0 24 24">
                       <path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
                     </svg>
@@ -1439,7 +1512,7 @@ if (is_array($pet)) {
         'size' => (string)($profile['size'] ?? ($petSize !== '' ? $petSize : 'Medium')),
         'color' => $petColor,
         'status' => (string)($pet['status'] ?? 'available'),
-    ], JSON_UNESCAPED_UNICODE) ?>;
+    ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
     function syncDetailHeartButtons() {
       const favs = window.AdoptlyFavorites || null;
@@ -1486,6 +1559,20 @@ if (is_array($pet)) {
       }
     }
 
+    document.addEventListener('click', (event) => {
+      if (!(event.target instanceof Element)) return;
+      const actionEl = event.target.closest('[data-action]');
+      if (!actionEl) return;
+      const action = actionEl.dataset.action;
+      if (action === 'toggle-favorite') {
+        toggleFavoritePet(actionEl.dataset.favPet || '', actionEl);
+      } else if (action === 'share-pet') {
+        sharePetProfile(actionEl.dataset.sharePet || '');
+      } else if (action === 'select-photo') {
+        setMainPhoto(actionEl.dataset.photoSrc || '', actionEl);
+      }
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
       syncDetailHeartButtons();
       if (window.AdoptlyFavorites) {
@@ -1496,14 +1583,14 @@ if (is_array($pet)) {
     // Share Profile Link
     function sharePetProfile(petName) {
       const url = window.location.href;
-      if (navigator.clipboard) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(url).then(() => {
           showShareToast();
         }).catch(() => {
-          showShareToast();
+          window.prompt('Copy this pet profile link:', url);
         });
       } else {
-        showShareToast();
+        window.prompt('Copy this pet profile link:', url);
       }
     }
 

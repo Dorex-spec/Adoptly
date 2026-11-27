@@ -9,6 +9,7 @@
  */
 (function() {
   'use strict';
+  if (window.AdoptlyLazy) return;
 
   // 1. Inject Styles
   if (!document.getElementById('adoptly-lazy-styles')) {
@@ -127,15 +128,32 @@
     }, { once: true });
   }
 
+  // Reset progress bar when page is restored from bfcache
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      const bar = getProgressBar();
+      if (bar) {
+        clearTimeout(progressTimer);
+        bar.classList.remove('active', 'done');
+        bar.style.width = '0%';
+      }
+    }
+  });
+
   // Intercept internal link clicks to trigger progress bar
   document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || !(e.target instanceof Element)) return;
     const link = e.target.closest('a');
     if (!link || !link.href) return;
     if (link.target && link.target !== '_self') return;
     if (link.hasAttribute('download')) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const url = link.href;
-    if (url.startsWith('javascript:') || url.startsWith('mailto:') || url.startsWith('tel:') || url.includes('#')) {
+    const lowerUrl = url.toLowerCase();
+    if (lowerUrl.startsWith('javascript:') || lowerUrl.startsWith('mailto:') || lowerUrl.startsWith('tel:')) {
+      return;
+    }
+    if (url.includes('#')) {
       const hashIndex = url.indexOf('#');
       if (hashIndex !== -1 && url.substring(0, hashIndex) === window.location.href.split('#')[0]) {
         return; // In-page anchor jump
@@ -160,7 +178,7 @@
       img.setAttribute('decoding', 'async');
     }
 
-    if (img.complete && img.naturalWidth > 0) {
+    if (img.complete && (img.naturalWidth > 0 || Boolean(img.getAttribute('src')))) {
       img.classList.add('lazy-loaded');
     } else {
       const markLoaded = () => {

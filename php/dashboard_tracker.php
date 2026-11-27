@@ -241,26 +241,44 @@ function adoptly_tracker_handle_document_stream(array $userApps): void
 /**
  * Handle POST form submissions: upload_document, save_doc_draft, withdraw_application, mark_notifications_read.
  */
-function adoptly_tracker_handle_post(string $loggedInUser, array $userApps, string $selfScript, ?array $fallbackApp): void
+function adoptly_tracker_handle_post(string $loggedInUser, array $userApps, string $selfScript, ?array $fallbackApp = null): void
 {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         return;
     }
 
+    if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        $getRef = trim((string)($_GET['app'] ?? ($_SESSION['selected_app_ref'] ?? '')));
+        $_SESSION['dashboard_flash'] = [
+            'type' => 'error',
+            'text' => 'The uploaded file exceeded the server upload size limit. Please choose a smaller PDF or image file (max 15 MB).',
+        ];
+        adoptly_tracker_redirect($selfScript, $getRef, 'upload-doc-section');
+    }
+
     $formAction = trim((string)($_POST['form_action'] ?? ''));
     $postAppRef = trim((string)($_POST['app_ref'] ?? ''));
-    $targetApp = adoptly_tracker_find_owned_app($userApps, $postAppRef) ?? $fallbackApp;
-    $activeRef = (string)($targetApp['reference_id'] ?? $postAppRef);
+    $matchedApp = adoptly_tracker_find_owned_app($userApps, $postAppRef);
 
     if ($formAction === 'mark_notifications_read') {
         db_save_user_profile_section($loggedInUser, 'notification_read_at', date('Y-m-d H:i:s'));
         $_SESSION['dashboard_flash'] = ['type' => 'success', 'text' => 'All notifications marked as read.'];
+        $activeRef = (string)($matchedApp['reference_id'] ?? ($fallbackApp['reference_id'] ?? ''));
         adoptly_tracker_redirect($selfScript, $activeRef);
     }
 
-    if (!$targetApp) {
-        $_SESSION['dashboard_flash'] = ['type' => 'error', 'text' => 'Please select a valid active application first.'];
+    // Require an exact owned application match for mutating actions — never silently fall back to another application.
+    if ($postAppRef === '' || !$matchedApp) {
+        $_SESSION['dashboard_flash'] = ['type' => 'error', 'text' => 'The selected application could not be verified or is no longer active. Please refresh and try again.'];
         adoptly_tracker_redirect($selfScript);
+    }
+
+    $targetApp = $matchedApp;
+    $activeRef = (string)$targetApp['reference_id'];
+    $targetStatusLow = strtolower(trim((string)($targetApp['status'] ?? '')));
+    if (in_array($targetStatusLow, ['rejected', 'finalized', 'adopted', 'completed', 'withdrawn'], true)) {
+        $_SESSION['dashboard_flash'] = ['type' => 'error', 'text' => 'This application is closed and can no longer be modified.'];
+        adoptly_tracker_redirect($selfScript, $activeRef);
     }
 
     if ($formAction === 'withdraw_application') {
@@ -416,10 +434,15 @@ function adoptly_tracker_resolve_pet_profile(array $app, array $catalogByName, a
 
     $stage = (int)($mappedMilestone['stage'] ?? 1);
     $decision = (string)($mappedMilestone['decision'] ?? 'pending');
+    $rawStatus = strtolower(trim((string)($app['status'] ?? '')));
+    $isFinalized = in_array($rawStatus, ['finalized', 'adopted', 'completed'], true);
     $photoBadge = 'Available for Meet & Greet';
     $photoBadgeDot = 'bg-emerald-400';
-    if ($decision === 'adopted') {
-        $photoBadge = 'Adoption Approved & Finalized';
+    if ($decision === 'approved' && $isFinalized) {
+        $photoBadge = 'Adoption Finalized';
+        $photoBadgeDot = 'bg-emerald-400';
+    } elseif ($decision === 'approved') {
+        $photoBadge = 'Approved • Ready for Adoption';
         $photoBadgeDot = 'bg-emerald-400';
     } elseif ($decision === 'rejected') {
         $photoBadge = 'Application Closed';
@@ -491,13 +514,50 @@ function adoptly_tracker_format_questionnaire(array $app, array $profileData): a
 
     $countMap = [
         '1' => '1 Occupant (Solo Adopter)',
+        '2' => '2 Occupants',
+        '3' => '3 Occupants',
+        '4' => '4 Occupants',
+        '5+' => '5+ Occupants',
         '2-3' => '2–3 Occupants',
         '4-5' => '4–5 Occupants',
         '6+' => '6+ Occupants',
     ];
-    $rawCount = trim((string)($form['household_count'] ?? ($form['household_members'] ?? ($houseProfile['residents'] ?? ''))));
-    $countLabel = $countMap[$rawCount] ?? ($rawCount !== '' ? $rawCount : '');
-    $peopleDesc = trim((string)($form['household_people'] ?? ($houseProfile['household_details'] ?? ($app['household_info'] ?? ''))));
+    $houseAdults = (int)($houseProfile['adults'] ?? 0);
+    $houseChildren = (int)($houseProfile['children'] ?? 0);
+    $houseSeniors = (int)($houseProfile['seniors'] ?? 0);
+    $houseTotal = $houseAdults + $houseChildren + $houseSeniors;
+    $houseBreakdownParts = [];
+    if ($houseAdults > 0) {
+        $houseBreakdownParts[] = $houseAdults . ' ' . ($houseAdults === 1 ? 'adult' : 'adults');
+    }
+    if ($houseChildren > 0) {
+        $houseBreakdownParts[] = $houseChildren . ' ' . ($houseChildren === 1 ? 'child' : 'children');
+    }
+    if ($houseSeniors > 0) {
+        $houseBreakdownParts[] = $houseSeniors . ' ' . ($houseSeniors === 1 ? 'senior' : 'seniors');
+    }
+    $houseTotalLabel = $houseTotal > 0
+        ? ($houseTotal . ($houseTotal === 1 ? ' Occupant' : ' Occupants') . (!empty($houseBreakdownParts) ? ' (' . implode(', ', $houseBreakdownParts) . ')' : ''))
+        : '';
+
+    $rawCount = trim((string)($form['household_count'] ?? ($form['household_members'] ?? ($adoptProfile['occupants_count'] ?? ''))));
+    if ($rawCount !== '') {
+        $countLabel = $countMap[$rawCount] ?? $rawCount;
+        if ($houseTotal > 0 && !empty($houseBreakdownParts)) {
+            $countLabel .= ' (' . implode(', ', $houseBreakdownParts) . ')';
+        }
+    } elseif ($houseTotalLabel !== '') {
+        $countLabel = $houseTotalLabel;
+    } else {
+        $legacyCount = trim((string)($houseProfile['residents'] ?? ''));
+        $countLabel = $countMap[$legacyCount] ?? $legacyCount;
+    }
+
+    $peopleDesc = trim((string)($form['household_people'] ?? ($adoptProfile['occupants_details'] ?? ($houseProfile['household_details'] ?? ($app['household_info'] ?? '')))));
+    $childrenAges = trim((string)($houseProfile['children_ages'] ?? ''));
+    if ($peopleDesc === '' && $childrenAges !== '') {
+        $peopleDesc = 'Children ages: ' . $childrenAges;
+    }
     if ($countLabel !== '' && $peopleDesc !== '' && strcasecmp($countLabel, $peopleDesc) !== 0 && $peopleDesc !== $applicantName && $peopleDesc !== $applicantEmail) {
         $householdComp = $countLabel . ' — ' . $peopleDesc;
     } elseif ($countLabel !== '') {
@@ -510,26 +570,35 @@ function adoptly_tracker_format_questionnaire(array $app, array $profileData): a
 
     $resTypeMap = [
         'house' => 'Single-Family House',
+        'single_family' => 'Single-Family House',
         'condo' => 'Condominium / Apartment',
+        'apartment' => 'Apartment / Condominium',
         'townhouse' => 'Townhouse / Duplex',
         'subdivision' => 'Subdivision Residence',
         'compound' => 'Family Compound',
+        'rural' => 'Rural / Farm Property',
+        'mobile' => 'Mobile / Modular Home',
+        'other' => 'Other Residence',
     ];
     $tenancyMap = [
+        'own' => 'Owned',
         'owned' => 'Owned',
+        'rent' => 'Rented / Leased',
         'rented' => 'Rented / Leased',
         'family' => 'Family-Owned Residence',
+        'military' => 'Military Housing',
+        'other' => 'Other Tenancy',
     ];
-    $rawResType = strtolower(trim((string)($form['residence_type'] ?? ($houseProfile['housing_type'] ?? ''))));
-    $rawTenancy = strtolower(trim((string)($form['residence'] ?? ($houseProfile['ownership'] ?? ''))));
+    $rawResType = strtolower(trim((string)($form['residence_type'] ?? ($houseProfile['residence_type'] ?? ($houseProfile['housing_type'] ?? '')))));
+    $rawTenancy = strtolower(trim((string)($form['residence'] ?? ($houseProfile['residence_ownership'] ?? ($houseProfile['ownership'] ?? '')))));
     $resParts = [];
     if ($rawResType !== '') {
-        $resParts[] = $resTypeMap[$rawResType] ?? ucfirst($rawResType);
+        $resParts[] = $resTypeMap[$rawResType] ?? ucfirst(str_replace('_', ' ', $rawResType));
     }
     if ($rawTenancy !== '') {
-        $resParts[] = '(' . ($tenancyMap[$rawTenancy] ?? ucfirst($rawTenancy)) . ')';
+        $resParts[] = '(' . ($tenancyMap[$rawTenancy] ?? ucfirst(str_replace('_', ' ', $rawTenancy))) . ')';
     }
-    $outdoor = $form['outdoor_space'] ?? [];
+    $outdoor = !empty($form['outdoor_space']) ? $form['outdoor_space'] : ($houseProfile['property_features'] ?? []);
     if (is_array($outdoor) && !empty($outdoor)) {
         $outdoorText = implode(', ', array_map(static fn($v) => ucfirst(str_replace('_', ' ', (string)$v)), $outdoor));
         $resParts[] = '• ' . $outdoorText;
@@ -542,19 +611,41 @@ function adoptly_tracker_format_questionnaire(array $app, array $profileData): a
 
     $expMap = [
         'first' => 'First-time adopter (eager & committed)',
+        'first_time' => 'First-time primary adopter',
+        'family_pets' => 'Grew up with family pets',
         'experienced' => 'Experienced pet guardian',
         'lifelong' => 'Yes, lifelong companion pet owner',
         'none' => 'First-time pet caregiver',
     ];
-    $rawCare = strtolower(trim((string)($form['care_experience'] ?? ($app['care_experience'] ?? ($adoptProfile['experience'] ?? '')))));
+    $rawCare = strtolower(trim((string)($form['care_experience'] ?? ($app['care_experience'] ?? ($adoptProfile['experience_level'] ?? ($adoptProfile['experience'] ?? ''))))));
     $rawPrior = strtolower(trim((string)($form['prior_experience'] ?? '')));
-    $expText = $expMap[$rawCare] ?? ($expMap[$rawPrior] ?? ($app['care_experience'] ?: 'Evaluated during screening'));
+    $expText = $expMap[$rawCare] ?? ($expMap[$rawPrior] ?? ($rawCare !== '' ? ucfirst(str_replace('_', ' ', $rawCare)) : ($app['care_experience'] ?: 'Evaluated during screening')));
     $currentAnimals = $form['current_animals'] ?? [];
     if (is_array($currentAnimals) && !empty($currentAnimals) && !in_array('none', $currentAnimals, true)) {
         $expText .= ' • Current pets: ' . implode(', ', array_map('ucfirst', $currentAnimals));
+    } else {
+        $petCountParts = [];
+        if ((int)($houseProfile['dogs'] ?? 0) > 0) {
+            $dCnt = (int)$houseProfile['dogs'];
+            $petCountParts[] = $dCnt . ' ' . ($dCnt === 1 ? 'dog' : 'dogs');
+        }
+        if ((int)($houseProfile['cats'] ?? 0) > 0) {
+            $cCnt = (int)$houseProfile['cats'];
+            $petCountParts[] = $cCnt . ' ' . ($cCnt === 1 ? 'cat' : 'cats');
+        }
+        if (!empty($houseProfile['additional_pets']) && is_array($houseProfile['additional_pets'])) {
+            foreach ($houseProfile['additional_pets'] as $ap) {
+                if (is_array($ap) && (int)($ap['count'] ?? 0) > 0) {
+                    $petCountParts[] = (int)$ap['count'] . ' ' . strtolower((string)($ap['type'] ?? 'other'));
+                }
+            }
+        }
+        if (!empty($petCountParts)) {
+            $expText .= ' • Current pets: ' . implode(', ', $petCountParts);
+        }
     }
 
-    $reason = trim((string)($form['reason'] ?? ($adoptProfile['motivation'] ?? '')));
+    $reason = trim((string)($form['reason'] ?? ($adoptProfile['adoption_reason'] ?? ($adoptProfile['motivation'] ?? ''))));
     if ($reason === '') {
         $noteFallback = trim((string)($app['notes'] ?? ''));
         $reason = $noteFallback !== ''
@@ -647,10 +738,18 @@ function adoptly_tracker_build_documents(array $app, string $selfScript): array
 
         $previewItems = [];
         foreach ($files as $idx => $f) {
+            $fNameItem = (string)($f['name'] ?? basename((string)($f['path'] ?? 'file')));
+            $fMimeItem = (string)($f['mime'] ?? '');
+            $fPathItem = (string)($f['path'] ?? '');
+            $fIsPdf = !empty($f['is_pdf'])
+                || strcasecmp($fMimeItem, 'application/pdf') === 0
+                || str_ends_with(strtolower($fPathItem), '.pdf')
+                || str_ends_with(strtolower($fNameItem), '.pdf');
             $previewItems[] = [
-                'name' => (string)($f['name'] ?? basename((string)($f['path'] ?? 'file'))),
-                'mime' => (string)($f['mime'] ?? ''),
-                'size' => (int)($f['size'] ?? 0),
+                'name' => $fNameItem,
+                'mime' => $fMimeItem,
+                'is_pdf' => $fIsPdf,
+                'size' => (int)($f['size_bytes'] ?? (is_numeric($f['size'] ?? null) ? (int)$f['size'] : 0)),
                 'uploaded_at' => (string)($f['uploaded_at'] ?? ''),
                 'view_url' => $selfScript . '?action=view_document&app=' . rawurlencode($appRef) . '&doc=' . rawurlencode($slotKey) . '&idx=' . $idx,
             ];
@@ -702,10 +801,17 @@ function adoptly_tracker_build_notifications(array $userApps, array $profileData
         $ts = strtotime((string)($app['updated_at'] ?? ($app['created_at'] ?? ''))) ?: time();
         $isUnread = $ts > $readAt;
 
-        if ($decision === 'adopted') {
+        $rawStatus = strtolower(trim((string)($app['status'] ?? '')));
+        $isFinalized = in_array($rawStatus, ['finalized', 'adopted', 'completed'], true);
+
+        if ($decision === 'approved') {
             $items[] = [
-                'title' => $pet . ' (' . $ref . ') Adoption Approved',
-                'body' => 'Congratulations! Shelter administrators finalized your adoption approval for ' . $pet . '.',
+                'title' => $isFinalized
+                    ? ($pet . ' (' . $ref . ') Adoption Finalized')
+                    : ($pet . ' (' . $ref . ') Ready for Adoption'),
+                'body' => $isFinalized
+                    ? ('Congratulations! Shelter administrators finalized your adoption for ' . $pet . '.')
+                    : ('Congratulations! Your application for ' . $pet . ' is approved — sign your contract and settle the adoption fee.'),
                 'time' => adoptly_tracker_time_ago($app),
                 'tone' => 'emerald',
                 'href' => 'Dashboard_successfulApplication.php?app=' . rawurlencode($ref),
@@ -735,7 +841,7 @@ function adoptly_tracker_build_notifications(array $userApps, array $profileData
                 'body' => 'Session window (' . $slot . ') is open in your Meet & Greet console.',
                 'time' => adoptly_tracker_time_ago($app),
                 'tone' => 'amber',
-                'href' => 'Dashboard_Meet&Greet.php?app=' . rawurlencode($ref),
+                'href' => 'Dashboard_MeetAndGreet.php?app=' . rawurlencode($ref),
                 'unread' => $isUnread,
             ];
         } else {
@@ -850,6 +956,18 @@ function adoptly_tracker_build_view_model(string $mode, string $loggedInUser, ar
     $mapped = db_map_application_to_user_milestone($activeApp);
     $stage = (int)$mapped['stage'];
     $decision = (string)$mapped['decision'];
+    $rawStatus = strtolower(trim((string)($activeApp['status'] ?? '')));
+    $isFinalized = in_array($rawStatus, ['finalized', 'adopted', 'completed'], true);
+    $isClosed = ($decision === 'rejected') || $isFinalized;
+
+    $hasUnresolvedActiveApp = false;
+    foreach ($userApps as $uApp) {
+        $uSt = strtolower(trim((string)($uApp['status'] ?? '')));
+        if (!in_array($uSt, ['rejected', 'withdrawn', 'finalized', 'adopted', 'completed'], true)) {
+            $hasUnresolvedActiveApp = true;
+            break;
+        }
+    }
 
     $rejection = ($decision === 'rejected' && function_exists('db_get_application_rejection_data'))
         ? db_get_application_rejection_data($activeApp)
@@ -860,10 +978,18 @@ function adoptly_tracker_build_view_model(string $mode, string $loggedInUser, ar
 
     // Stage-1 and overall completion percentage aligned with real doc submissions + milestone progress.
     $docPct = (int)round(($docs['submitted_count'] / 4) * 100);
-    if ($decision === 'adopted') {
+    if ($decision === 'approved' && $isFinalized) {
         $overallPct = 100;
         $stage1Pct = 100;
         $targetFooterLeft = 'Adoption Finalized';
+    } elseif ($decision === 'approved') {
+        $overallPct = 90;
+        $stage1Pct = 100;
+        $targetFooterLeft = 'Ready for Adoption';
+    } elseif ($decision === 'rejected') {
+        $overallPct = 100;
+        $stage1Pct = 100;
+        $targetFooterLeft = 'Decision Concluded';
     } elseif ($stage >= 3) {
         $overallPct = 90;
         $stage1Pct = 100;
@@ -892,12 +1018,15 @@ function adoptly_tracker_build_view_model(string $mode, string $loggedInUser, ar
     $backupSummary = null;
     if ($backupApp) {
         $bMapped = db_map_application_to_user_milestone($backupApp);
+        $bRawStatus = strtolower(trim((string)($backupApp['status'] ?? '')));
+        $bIsFinalized = in_array($bRawStatus, ['finalized', 'adopted', 'completed'], true);
         $bCatalog = $catalogByName[strtolower(trim((string)$backupApp['pet_name']))] ?? [];
         $bListing = db_get_pet_listing((string)$backupApp['pet_name']);
         $bBreed = trim((string)($bListing['breed'] ?? ($bCatalog['breed'] ?? ($backupApp['pet_breed'] ?? 'Companion Breed'))));
         $bAge = trim((string)($bListing['age'] ?? ($bCatalog['age'] ?? 'Adult')));
         $bStageLabel = match (true) {
-            $bMapped['decision'] === 'adopted' => 'Stage: Adopted / Finalized',
+            $bMapped['decision'] === 'approved' && $bIsFinalized => 'Stage: Adoption Finalized',
+            $bMapped['decision'] === 'approved' => 'Stage: Ready for Adoption',
             $bMapped['decision'] === 'rejected' => 'Stage: Closed',
             (int)$bMapped['stage'] >= 2 => 'Stage: Meet & Greet Ready',
             default => 'Stage: Preliminary Review',
@@ -931,6 +1060,9 @@ function adoptly_tracker_build_view_model(string $mode, string $loggedInUser, ar
         'app_ref' => (string)$activeApp['reference_id'],
         'stage' => $stage,
         'decision' => $decision,
+        'is_finalized' => $isFinalized,
+        'is_closed' => $isClosed,
+        'has_unresolved_active_app' => $hasUnresolvedActiveApp,
         'stage_padded' => str_pad((string)$stage, 2, '0', STR_PAD_LEFT),
         'overall_pct' => $overallPct,
         'stage1_pct' => $stage1Pct,
@@ -955,9 +1087,16 @@ function adoptly_tracker_build_view_model(string $mode, string $loggedInUser, ar
  */
 function adoptly_render_user_dashboard(string $mode = 'dashboard'): void
 {
+    if (empty($_SESSION['loggedInUser']) && function_exists('db_try_auto_login_remembered_user')) {
+        db_try_auto_login_remembered_user();
+    }
     $loggedInUser = trim((string)($_SESSION['loggedInUser'] ?? ''));
     if ($loggedInUser === '') {
-        header('Location: Html/log_in.html');
+        $targetSelf = adoptly_tracker_self_script($mode);
+        $qs = !empty($_SERVER['QUERY_STRING']) ? ('?' . $_SERVER['QUERY_STRING']) : '';
+        $_SESSION['after_login_redirect'] = $targetSelf . $qs;
+        $_SESSION['login_required_notice'] = 'Please log in or sign in to your Adoptly account to view your adoption dashboard.';
+        header('Location: php/log_in.php?msg=login_required');
         exit;
     }
 
@@ -972,7 +1111,7 @@ function adoptly_render_user_dashboard(string $mode = 'dashboard'): void
 
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $requestedRef = trim((string)($_GET['app'] ?? ($_SESSION['selected_app_ref'] ?? '')));
-        $fallbackApp = adoptly_tracker_find_owned_app($userApps, $requestedRef) ?? ($userApps[0] ?? null);
+        $fallbackApp = adoptly_tracker_find_owned_app($userApps, $requestedRef);
         adoptly_tracker_handle_post($loggedInUser, $userApps, $selfScript, $fallbackApp);
     }
 
@@ -1007,11 +1146,9 @@ function adoptly_tracker_output_template(array $vm): void
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= adoptly_h($pageTitle) ?></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <link href="assets/vendor/fonts/fonts.css" rel="stylesheet">
+  <link href="assets/vendor/fonts/material-symbols.css" rel="stylesheet">
+  <script src="assets/vendor/tailwindcss.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -1054,9 +1191,7 @@ function adoptly_tracker_output_template(array $vm): void
       <span>/</span>
       <a href="Dashboard_userProfile.php" class="hover:text-[#dc4c3f] transition-colors">Dashboard</a>
       <span>/</span>
-      <a href="Resume_profile.php" class="hover:text-[#dc4c3f] transition-colors">Account Settings</a>
-      <span>/</span>
-      <span class="font-semibold text-slate-800">Adoption Information</span>
+      <span class="font-semibold text-slate-800"><?= $vm['mode'] === 'review' ? 'Application Review' : 'Adoption Progress Tracker' ?></span>
     </nav>
 
     <!-- Page Header Row -->
@@ -1077,26 +1212,50 @@ function adoptly_tracker_output_template(array $vm): void
       <!-- Active Target Pet Summary Card -->
       <aside class="w-full lg:w-[320px] shrink-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <?php if ($hasApp): ?>
+          <?php
+            $cardDecision = (string)($vm['decision'] ?? 'pending');
+            $cardFinalized = !empty($vm['is_finalized']);
+            $cardIsRejected = ($cardDecision === 'rejected');
+            $cardIsApproved = ($cardDecision === 'approved');
+          ?>
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] font-bold tracking-[0.08em] text-slate-400 uppercase">Active Target Pet</span>
-            <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-              Stage <?= adoptly_h($vm['stage_padded']) ?>
+            <span class="rounded-full <?= $cardIsRejected ? 'bg-red-600' : ($cardIsApproved ? 'bg-emerald-600' : 'bg-slate-900') ?> px-2.5 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+              <?= $cardIsRejected ? 'Closed' : ($cardFinalized ? 'Finalized' : ('Stage ' . adoptly_h($vm['stage_padded']))) ?>
             </span>
           </div>
           <div class="mt-2 flex items-baseline justify-between gap-3">
             <div class="text-sm font-extrabold text-slate-900 truncate">
               <?= adoptly_h($vm['pet']['name']) ?> (<?= adoptly_h($vm['app_ref']) ?>)
             </div>
-            <div class="text-xs font-bold text-[#dc4c3f] shrink-0">
-              <?= (int)$vm['overall_pct'] ?>% Complete
-            </div>
+            <?php if ($cardIsRejected): ?>
+              <div class="text-xs font-bold text-red-600 shrink-0">Closed</div>
+            <?php elseif ($cardFinalized): ?>
+              <div class="text-xs font-bold text-emerald-600 shrink-0">100% Complete</div>
+            <?php else: ?>
+              <div class="text-xs font-bold <?= $cardIsApproved ? 'text-emerald-600' : 'text-[#dc4c3f]' ?> shrink-0">
+                <?= (int)$vm['overall_pct'] ?>% Complete
+              </div>
+            <?php endif; ?>
           </div>
           <div class="mt-2.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-            <div class="h-full rounded-full bg-[#dc4c3f] transition-all duration-300" style="width: <?= (int)$vm['overall_pct'] ?>%;"></div>
+            <div class="h-full rounded-full <?= $cardIsRejected ? 'bg-slate-400' : ($cardIsApproved ? 'bg-emerald-500' : 'bg-[#dc4c3f]') ?> transition-all duration-300" style="width: <?= (int)$vm['overall_pct'] ?>%;"></div>
           </div>
           <div class="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
             <span class="font-medium text-slate-500 truncate"><?= adoptly_h($vm['target_footer_left']) ?></span>
-            <?php if ((int)$vm['docs']['pending_count'] > 0): ?>
+            <?php if ($cardIsRejected): ?>
+              <a href="Dashboard_Rejected.php?app=<?= rawurlencode($vm['app_ref']) ?>" class="font-bold text-[#dc4c3f] hover:underline shrink-0">
+                View Notice →
+              </a>
+            <?php elseif ($cardFinalized): ?>
+              <a href="Dashboard_successfulApplication.php?app=<?= rawurlencode($vm['app_ref']) ?>" class="font-bold text-emerald-600 hover:underline shrink-0">
+                View Certificate →
+              </a>
+            <?php elseif ($cardIsApproved): ?>
+              <a href="Dashboard_successfulApplication.php?app=<?= rawurlencode($vm['app_ref']) ?>" class="font-bold text-emerald-600 hover:underline shrink-0">
+                Finalize Now →
+              </a>
+            <?php elseif ((int)$vm['docs']['pending_count'] > 0): ?>
               <span class="font-bold text-amber-600 shrink-0">
                 <?= (int)$vm['docs']['pending_count'] ?> <?= (int)$vm['docs']['pending_count'] === 1 ? 'Doc Pending' : 'Docs Pending' ?>
               </span>
@@ -1243,29 +1402,42 @@ function adoptly_tracker_output_template(array $vm): void
           $q = $vm['questionnaire'];
           $stage = (int)$vm['stage'];
           $decision = (string)$vm['decision'];
+          $isFinalized = !empty($vm['is_finalized']);
+          $isClosed = !empty($vm['is_closed']);
+          $hasUnresolvedActiveApp = !empty($vm['has_unresolved_active_app']);
           $pendingDocs = (int)$docs['pending_count'];
           $rejectedDocs = (int)$docs['rejected_count'];
           ?>
 
           <!-- 1. Urgency / Stage Status Banner -->
-          <?php if ($decision === 'adopted'): ?>
+          <?php if ($decision === 'approved'): ?>
             <section class="rounded-2xl border border-emerald-200 border-l-4 border-l-emerald-500 bg-emerald-50/50 p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">Adoption Approved</span>
+                  <span class="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                    <?= $isFinalized ? 'Adoption Finalized' : 'Ready for Adoption' ?>
+                  </span>
                   <span class="text-xs font-semibold text-slate-600">Application <?= adoptly_h($vm['app_ref']) ?></span>
                 </div>
                 <p class="mt-2 text-base font-bold text-slate-900">
-                  Congratulations! Your adoption for <?= adoptly_h($pet['name']) ?> is finalized.
+                  <?php if ($isFinalized): ?>
+                    Congratulations! Your adoption for <?= adoptly_h($pet['name']) ?> is finalized.
+                  <?php else: ?>
+                    Congratulations! You're approved to adopt <?= adoptly_h($pet['name']) ?> — sign your contract &amp; settle the fee.
+                  <?php endif; ?>
                 </p>
                 <p class="mt-1 text-xs text-slate-600 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-[15px] text-emerald-600">verified</span>
-                  <span>View your signed handover certificate, microchip registration, and pickup guide.</span>
+                  <span>
+                    <?= $isFinalized
+                        ? 'View your signed handover certificate, microchip registration, and pickup guide.'
+                        : 'Complete your digital adoption contract and adoption fee settlement to schedule shelter pickup.' ?>
+                  </span>
                 </p>
               </div>
               <a href="Dashboard_successfulApplication.php?app=<?= rawurlencode($vm['app_ref']) ?>"
                  class="inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm whitespace-nowrap transition-colors">
-                View Approval Certificate →
+                <?= $isFinalized ? 'View Final Certificate →' : 'Sign Contract &amp; Settle Fee →' ?>
               </a>
             </section>
           <?php elseif ($decision === 'rejected'):
@@ -1320,7 +1492,7 @@ function adoptly_tracker_output_template(array $vm): void
                   <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Personalized Admin Note</span>
                 </div>
                 <blockquote class="border-l-2 border-[#dc4c3f] pl-3.5 py-0.5 text-xs text-slate-700 leading-relaxed italic">
-                  “<?= adoptly_h($rejNote) ?>”
+                  “<?= nl2br(adoptly_h($rejNote)) ?>”
                 </blockquote>
               </div>
             </section>
@@ -1364,7 +1536,7 @@ function adoptly_tracker_output_template(array $vm): void
                 </p>
               </div>
               <?php if ($stage >= 2): ?>
-                <a href="Dashboard_Meet&Greet.php?app=<?= rawurlencode($vm['app_ref']) ?>"
+                <a href="Dashboard_MeetAndGreet.php?app=<?= rawurlencode($vm['app_ref']) ?>"
                    class="inline-flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-white shadow-sm whitespace-nowrap transition-colors shrink-0">
                   Open Meet &amp; Greet →
                 </a>
@@ -1380,12 +1552,12 @@ function adoptly_tracker_output_template(array $vm): void
           <!-- 2. Active & Backup Application Selector Cards -->
           <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <!-- Active Application Card -->
-            <div class="rounded-2xl border-2 border-[#dc4c3f] bg-white p-4 shadow-sm flex flex-col justify-between">
+            <div class="rounded-2xl border-2 <?= $decision === 'approved' ? 'border-emerald-500' : ($decision === 'rejected' ? 'border-slate-300' : 'border-[#dc4c3f]') ?> bg-white p-4 shadow-sm flex flex-col justify-between">
               <div>
                 <div class="flex items-center justify-between gap-2">
-                  <span class="inline-flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#dc4c3f]">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#dc4c3f]"></span>
-                    <span>Active • <?= adoptly_h((string)($vm['app']['status_label'] ?: 'In Review')) ?></span>
+                  <span class="inline-flex items-center gap-1.5 rounded-md <?= $decision === 'approved' ? 'bg-emerald-50 text-emerald-700' : ($decision === 'rejected' ? 'bg-slate-100 text-slate-600' : 'bg-red-50 text-[#dc4c3f]') ?> px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                    <span class="w-1.5 h-1.5 rounded-full <?= $decision === 'approved' ? 'bg-emerald-500' : ($decision === 'rejected' ? 'bg-slate-400' : 'bg-[#dc4c3f]') ?>"></span>
+                    <span><?= $isClosed ? 'Closed' : 'Active' ?> • <?= adoptly_h((string)($vm['app']['status_label'] ?: 'In Review')) ?></span>
                   </span>
                   <span class="text-[11px] font-bold text-slate-400">STAGE <?= adoptly_h($vm['stage_padded']) ?> / 03</span>
                 </div>
@@ -1397,7 +1569,13 @@ function adoptly_tracker_output_template(array $vm): void
                 </p>
               </div>
               <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <?php if ($pendingDocs > 0): ?>
+                <?php if ($decision === 'rejected'): ?>
+                  <span class="font-bold text-red-600">• Decision Concluded</span>
+                <?php elseif ($decision === 'approved' && $isFinalized): ?>
+                  <span class="font-bold text-emerald-600">• Adoption Finalized</span>
+                <?php elseif ($decision === 'approved'): ?>
+                  <span class="font-bold text-emerald-600">• Approved — Ready for Handover</span>
+                <?php elseif ($pendingDocs > 0): ?>
                   <span class="font-bold text-[#dc4c3f]">
                     • Action Required (<?= $pendingDocs ?> <?= $pendingDocs === 1 ? 'Doc' : 'Docs' ?>)
                   </span>
@@ -1408,14 +1586,14 @@ function adoptly_tracker_output_template(array $vm): void
               </div>
             </div>
 
-            <!-- Waitlist / Backup Application Card -->
+            <!-- Secondary Application / 1-Active-App Policy Card -->
             <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col justify-between">
               <?php if (!empty($vm['backup'])): ?>
                 <?php $b = $vm['backup']; ?>
                 <div>
                   <div class="flex items-center justify-between gap-2">
                     <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Waitlist / Backup #2
+                      Previous / Secondary Record
                     </span>
                     <a href="<?= adoptly_h($b['switch_href']) ?>"
                        class="text-xs font-bold text-slate-600 hover:text-[#dc4c3f] transition-colors">
@@ -1429,13 +1607,13 @@ function adoptly_tracker_output_template(array $vm): void
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
                   <span><?= adoptly_h($b['stage_label']) ?></span>
-                  <span>Position: Standby</span>
+                  <span>Viewable Anytime</span>
                 </div>
-              <?php else: ?>
+              <?php elseif ($hasUnresolvedActiveApp): ?>
                 <div>
                   <div class="flex items-center justify-between gap-2">
-                    <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Standby / Backup Slot
+                    <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                      Application Policy
                     </span>
                     <a href="Html/Browse_page.html"
                        class="text-xs font-bold text-slate-600 hover:text-[#dc4c3f] transition-colors">
@@ -1443,15 +1621,37 @@ function adoptly_tracker_output_template(array $vm): void
                     </a>
                   </div>
                   <h2 class="mt-2.5 font-display text-base font-bold text-slate-800">
-                    Add a Backup Application
+                    Active Application in Progress
                   </h2>
                   <p class="mt-0.5 text-xs text-slate-500">
-                    Keep another rescued pet on standby while your primary shelter review progresses.
+                    Adoptly processes 1 active application at a time so shelter counselors can prioritize your review. You can apply for a new pet once your current application is finalized, closed, or withdrawn.
                   </p>
                 </div>
                 <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Slot Available</span>
-                  <a href="Adoption_process_form.php" class="font-semibold text-[#dc4c3f] hover:underline">Apply for another pet</a>
+                  <span class="font-semibold text-slate-600">1 active application at a time</span>
+                  <span>Single-Queue Rule</span>
+                </div>
+              <?php else: ?>
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                      Eligible to Apply
+                    </span>
+                    <a href="Html/Browse_page.html"
+                       class="text-xs font-bold text-slate-600 hover:text-[#dc4c3f] transition-colors">
+                      Browse Pets →
+                    </a>
+                  </div>
+                  <h2 class="mt-2.5 font-display text-base font-bold text-slate-800">
+                    Ready for a New Companion?
+                  </h2>
+                  <p class="mt-0.5 text-xs text-slate-500">
+                    All previous applications have concluded. Your verified adopter profile is ready to apply for another rescued pet.
+                  </p>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Profile Verified</span>
+                  <a href="Adoption_process_form.php" class="font-bold text-[#dc4c3f] hover:underline">Apply for a New Pet →</a>
                 </div>
               <?php endif; ?>
             </div>
@@ -1484,7 +1684,7 @@ function adoptly_tracker_output_template(array $vm): void
 
             <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3.5">
               <!-- Step 1 -->
-              <?php $s1Complete = $stage >= 2; ?>
+              <?php $s1Complete = $stage >= 2 || $decision === 'approved' || $decision === 'rejected'; ?>
               <div class="rounded-xl p-4 flex flex-col justify-between <?= $s1Complete ? 'border border-emerald-200 bg-emerald-50/25' : 'border border-[#dc4c3f] bg-red-50/20' ?>">
                 <div>
                   <div class="flex items-center justify-between gap-2">
@@ -1512,7 +1712,23 @@ function adoptly_tracker_output_template(array $vm): void
               </div>
 
               <!-- Step 2 -->
-              <?php if ($stage < 2): ?>
+              <?php if ($decision === 'rejected'): ?>
+                <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-4 flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="flex h-6 w-6 items-center justify-center rounded-full bg-slate-300 text-xs font-bold text-slate-600">—</span>
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Concluded</span>
+                    </div>
+                    <h3 class="mt-3 text-xs font-extrabold tracking-wide text-slate-700 uppercase">Meet &amp; Greet Session</h3>
+                    <p class="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                      In-person interaction at <?= adoptly_h($pet['shelter']) ?> or virtual consultation.
+                    </p>
+                  </div>
+                  <div class="mt-4 pt-3 border-t border-slate-200/70 text-[11px] font-medium text-slate-500">
+                    Closed following shelter decision
+                  </div>
+                </div>
+              <?php elseif ($stage < 2): ?>
                 <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4 flex flex-col justify-between">
                   <div>
                     <div class="flex items-center justify-between gap-2">
@@ -1529,8 +1745,8 @@ function adoptly_tracker_output_template(array $vm): void
                   </div>
                 </div>
               <?php else: ?>
-                <?php $s2Complete = $stage >= 3 || $decision === 'adopted'; ?>
-                <a href="Dashboard_Meet&Greet.php?app=<?= rawurlencode($vm['app_ref']) ?>"
+                <?php $s2Complete = ($stage >= 3 || $decision === 'approved'); ?>
+                <a href="Dashboard_MeetAndGreet.php?app=<?= rawurlencode($vm['app_ref']) ?>"
                    class="group rounded-xl p-4 flex flex-col justify-between transition-colors <?= $s2Complete ? 'border border-emerald-200 bg-emerald-50/25 hover:border-emerald-300' : 'border border-[#dc4c3f] bg-red-50/20 hover:bg-red-50/40' ?>">
                   <div>
                     <div class="flex items-center justify-between gap-2">
@@ -1577,25 +1793,29 @@ function adoptly_tracker_output_template(array $vm): void
                     View Decision Notice →
                   </div>
                 </a>
-              <?php elseif ($stage >= 3 || $decision === 'adopted'): ?>
-                <a href="<?= $decision === 'adopted' ? 'Dashboard_successfulApplication.php?app=' . rawurlencode($vm['app_ref']) : 'Dashboard_Meet&Greet.php?app=' . rawurlencode($vm['app_ref']) ?>"
-                   class="rounded-xl p-4 flex flex-col justify-between transition-colors <?= $decision === 'adopted' ? 'border border-emerald-200 bg-emerald-50/25 hover:border-emerald-300' : 'border border-[#dc4c3f] bg-red-50/20 hover:bg-red-50/40' ?>">
+              <?php elseif ($decision === 'approved'): ?>
+                <a href="Dashboard_successfulApplication.php?app=<?= rawurlencode($vm['app_ref']) ?>"
+                   class="rounded-xl p-4 flex flex-col justify-between transition-colors <?= $isFinalized ? 'border border-emerald-200 bg-emerald-50/25 hover:border-emerald-300' : 'border border-[#dc4c3f] bg-red-50/20 hover:bg-red-50/40' ?>">
                   <div>
                     <div class="flex items-center justify-between gap-2">
-                      <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold text-white <?= $decision === 'adopted' ? 'bg-emerald-500' : 'bg-[#dc4c3f]' ?>">
-                        <?= $decision === 'adopted' ? '✓' : '3' ?>
+                      <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold text-white <?= $isFinalized ? 'bg-emerald-500' : 'bg-[#dc4c3f]' ?>">
+                        <?= $isFinalized ? '✓' : '3' ?>
                       </span>
-                      <span class="text-[10px] font-bold uppercase tracking-wider <?= $decision === 'adopted' ? 'text-emerald-600' : 'text-[#dc4c3f]' ?>">
-                        <?= $decision === 'adopted' ? 'Approved' : 'Final Step' ?>
+                      <span class="text-[10px] font-bold uppercase tracking-wider <?= $isFinalized ? 'text-emerald-600' : 'text-[#dc4c3f]' ?>">
+                        <?= $isFinalized ? 'Finalized' : 'Approved • Action Needed' ?>
                       </span>
                     </div>
-                    <h3 class="mt-3 text-xs font-extrabold tracking-wide text-slate-900 uppercase">Ready for Adoption</h3>
+                    <h3 class="mt-3 text-xs font-extrabold tracking-wide text-slate-900 uppercase">
+                      <?= $isFinalized ? 'Adoption Finalized' : 'Ready for Adoption' ?>
+                    </h3>
                     <p class="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
-                      Contract signing, medical handover, microchip registration, and pickup.
+                      <?= $isFinalized
+                          ? 'Signed adoption contract, microchip record, and custody certificate archived.'
+                          : 'Contract signing, adoption fee settlement, medical handover, and pickup.' ?>
                     </p>
                   </div>
-                  <div class="mt-4 pt-3 border-t <?= $decision === 'adopted' ? 'border-emerald-100 text-emerald-700' : 'border-red-100 text-[#dc4c3f]' ?> text-[11px] font-bold">
-                    <?= $decision === 'adopted' ? 'View Final Certificate →' : 'Complete Final Handover →' ?>
+                  <div class="mt-4 pt-3 border-t <?= $isFinalized ? 'border-emerald-100 text-emerald-700' : 'border-red-100 text-[#dc4c3f]' ?> text-[11px] font-bold">
+                    <?= $isFinalized ? 'View Final Certificate →' : 'Sign Contract &amp; Settle Fee →' ?>
                   </div>
                 </a>
               <?php else: ?>
@@ -1639,11 +1859,10 @@ function adoptly_tracker_output_template(array $vm): void
                 <div class="mt-4 space-y-3">
                   <?php foreach ($docs['rows'] as $row): ?>
                     <?php
-                    $isUrgentRow = $row['state'] === 'action_required' || $row['state'] === 'rejected';
-                    $rowBoxClass = match ($row['state']) {
-                        'action_required', 'rejected' => 'border-2 border-[#dc4c3f] bg-red-50/25',
-                        default => 'border border-slate-200 bg-white',
-                    };
+                    $isUrgentRow = !$isClosed && ($row['state'] === 'action_required' || $row['state'] === 'rejected');
+                    $rowBoxClass = $isUrgentRow
+                        ? 'border-2 border-[#dc4c3f] bg-red-50/25'
+                        : 'border border-slate-200 bg-white';
                     ?>
                     <div class="rounded-xl p-3.5 transition-colors <?= $rowBoxClass ?>">
                       <div class="flex items-start justify-between gap-3">
@@ -1692,13 +1911,15 @@ function adoptly_tracker_output_template(array $vm): void
                                     data-files="<?= adoptly_h(json_encode($row['files'], JSON_UNESCAPED_SLASHES)) ?>">
                               <?= adoptly_h($row['action_label']) ?>
                             </button>
-                            <?php if ($row['state'] === 'rejected'): ?>
+                            <?php if ($row['state'] === 'rejected' && !$isClosed): ?>
                               <button type="button"
                                       class="doc-select-upload-trigger text-xs font-bold text-[#dc4c3f] hover:underline whitespace-nowrap"
                                       data-doc-key="<?= adoptly_h($row['key']) ?>">
                                 Re-Upload
                               </button>
                             <?php endif; ?>
+                          <?php elseif ($isClosed): ?>
+                            <span class="text-[11px] font-semibold text-slate-400 whitespace-nowrap">Archived</span>
                           <?php else: ?>
                             <button type="button"
                                     class="doc-select-upload-trigger text-xs font-bold <?= $isUrgentRow ? 'text-[#dc4c3f]' : 'text-slate-600 hover:text-[#dc4c3f]' ?> whitespace-nowrap"
@@ -1715,6 +1936,21 @@ function adoptly_tracker_output_template(array $vm): void
 
               <!-- Upload Outstanding Document Card -->
               <section id="upload-doc-section" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <?php if ($isClosed): ?>
+                  <div class="flex items-start gap-3">
+                    <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                      <span class="material-symbols-outlined text-[18px]">lock</span>
+                    </span>
+                    <div>
+                      <h2 class="text-xs font-extrabold tracking-wider uppercase text-slate-900">Document Submissions Locked</h2>
+                      <p class="mt-1 text-xs text-slate-500 leading-relaxed">
+                        <?= $decision === 'rejected'
+                            ? 'This application has concluded. Previously submitted files remain viewable above for your records.'
+                            : 'This adoption has been finalized. Document uploads are permanently archived with your custody dossier.' ?>
+                      </p>
+                    </div>
+                  </div>
+                <?php else: ?>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 class="text-xs font-extrabold tracking-wider uppercase text-slate-900">Upload Outstanding Document</h2>
@@ -1780,7 +2016,7 @@ function adoptly_tracker_output_template(array $vm): void
                   <?php endif; ?>
 
                   <div class="mt-4 flex flex-wrap items-center justify-end gap-2.5">
-                    <button type="submit" name="form_action" value="save_doc_draft"
+                    <button type="submit" id="saveDocDraftBtn" name="form_action" value="save_doc_draft"
                             class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors">
                       Save Draft
                     </button>
@@ -1790,6 +2026,7 @@ function adoptly_tracker_output_template(array $vm): void
                     </button>
                   </div>
                 </form>
+                <?php endif; ?>
               </section>
 
             </div>
@@ -1893,16 +2130,42 @@ function adoptly_tracker_output_template(array $vm): void
               </section>
 
               <!-- Withdraw Application Card -->
-              <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 class="text-xs font-bold text-slate-900">Need to change plans?</h2>
-                  <p class="mt-0.5 text-[11px] text-slate-400">You may withdraw your request at any time.</p>
-                </div>
-                <button type="button" id="openWithdrawModalBtn"
-                        class="rounded-xl border border-red-200 bg-red-50/40 hover:bg-[#dc4c3f] hover:text-white px-3.5 py-2 text-xs font-bold text-[#dc4c3f] transition-colors">
-                  Withdraw Application <?= adoptly_h($vm['app_ref']) ?>
-                </button>
-              </section>
+              <?php if (!$isClosed): ?>
+                <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 class="text-xs font-bold text-slate-900">Need to change plans?</h2>
+                    <p class="mt-0.5 text-[11px] text-slate-400">You may withdraw your request at any time.</p>
+                  </div>
+                  <button type="button" id="openWithdrawModalBtn"
+                          class="rounded-xl border border-red-200 bg-red-50/40 hover:bg-[#dc4c3f] hover:text-white px-3.5 py-2 text-xs font-bold text-[#dc4c3f] transition-colors">
+                    Withdraw Application <?= adoptly_h($vm['app_ref']) ?>
+                  </button>
+                </section>
+              <?php else: ?>
+                <section class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 class="text-xs font-bold text-slate-900">
+                      <?= $decision === 'rejected' ? 'Application Closed' : 'Adoption Record Archived' ?>
+                    </h2>
+                    <p class="mt-0.5 text-[11px] text-slate-500">
+                      <?= $decision === 'rejected'
+                          ? 'This application has concluded. Ready to meet another companion?'
+                          : 'This custody record is permanently finalized and cannot be withdrawn.' ?>
+                    </p>
+                  </div>
+                  <?php if ($decision === 'rejected' && !$hasUnresolvedActiveApp): ?>
+                    <a href="Html/Browse_page.html"
+                       class="rounded-xl bg-[#dc4c3f] hover:bg-[#c53b2e] px-3.5 py-2 text-xs font-bold text-white transition-colors">
+                      Browse Available Pets →
+                    </a>
+                  <?php elseif ($isFinalized): ?>
+                    <a href="Dashboard_successfulApplication.php?app=<?= rawurlencode($vm['app_ref']) ?>"
+                       class="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white transition-colors">
+                      View Certificate →
+                    </a>
+                  <?php endif; ?>
+                </section>
+              <?php endif; ?>
 
             </div>
           </div>
@@ -1965,7 +2228,7 @@ function adoptly_tracker_output_template(array $vm): void
     </div>
   </div>
 
-  <?php if ($hasApp): ?>
+  <?php if ($hasApp && empty($vm['is_closed'])): ?>
     <!-- Withdraw Confirmation Modal -->
     <div id="withdrawModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" aria-hidden="true">
       <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-6">
@@ -2013,7 +2276,26 @@ function adoptly_tracker_output_template(array $vm): void
         el.classList.add('hidden');
         el.classList.remove('flex');
         el.setAttribute('aria-hidden', 'true');
+        if (id === 'notificationsModal' && window.location.hash === '#notifications' && history.replaceState) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        } else if (id === 'withdrawModal' && window.location.hash === '#withdraw' && history.replaceState) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
       }
+
+      function handleDeepLinkHash() {
+        if (window.location.hash === '#notifications') {
+          openModal('notificationsModal');
+        } else if (window.location.hash === '#withdraw' && document.getElementById('withdrawModal')) {
+          openModal('withdrawModal');
+        }
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', handleDeepLinkHash);
+      } else {
+        handleDeepLinkHash();
+      }
+      window.addEventListener('hashchange', handleDeepLinkHash);
 
       document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -2045,6 +2327,8 @@ function adoptly_tracker_output_template(array $vm): void
       const docSelect = document.getElementById('docClassificationSelect');
       const slotBadge = document.getElementById('uploadSlotBadge');
       const uploadSection = document.getElementById('upload-doc-section');
+      const uploadForm = document.getElementById('documentUploadForm');
+      const saveDraftBtn = document.getElementById('saveDocDraftBtn');
       const fileInput = document.getElementById('docFileInput');
       const dropzone = document.getElementById('docDropzone');
       const fileBar = document.getElementById('selectedFileBar');
@@ -2104,6 +2388,21 @@ function adoptly_tracker_output_template(array $vm): void
         fileBar.classList.add('flex');
       }
 
+      if (saveDraftBtn && fileInput) {
+        saveDraftBtn.addEventListener('click', function () {
+          fileInput.value = '';
+          renderSelectedFile(null);
+        });
+      }
+      if (uploadForm && fileInput) {
+        uploadForm.addEventListener('submit', function (e) {
+          if (e.submitter && e.submitter.value === 'save_doc_draft') {
+            fileInput.value = '';
+            renderSelectedFile(null);
+          }
+        });
+      }
+
       if (dropzone && fileInput) {
         dropzone.addEventListener('click', function () {
           fileInput.click();
@@ -2132,8 +2431,15 @@ function adoptly_tracker_output_template(array $vm): void
         dropzone.addEventListener('drop', function (e) {
           const dt = e.dataTransfer;
           if (!dt || !dt.files || !dt.files.length) return;
-          fileInput.files = dt.files;
-          renderSelectedFile(dt.files[0]);
+          const singleFile = dt.files[0];
+          if (typeof DataTransfer === 'function') {
+            const transfer = new DataTransfer();
+            transfer.items.add(singleFile);
+            fileInput.files = transfer.files;
+          } else {
+            fileInput.files = dt.files;
+          }
+          renderSelectedFile(singleFile);
         });
       }
 
@@ -2174,24 +2480,35 @@ function adoptly_tracker_output_template(array $vm): void
               const label = document.createElement('span');
               label.className = 'font-bold text-slate-800 truncate';
               label.textContent = f.name || 'document';
-              const dl = document.createElement('a');
-              dl.href = (f.view_url || '#') + '&download=1';
-              dl.className = 'text-[#dc4c3f] font-bold hover:underline shrink-0';
-              dl.textContent = 'Download ↓';
               top.appendChild(label);
-              top.appendChild(dl);
+
+              const viewUrl = typeof f.view_url === 'string' ? f.view_url.trim() : '';
+              if (viewUrl) {
+                const dl = document.createElement('a');
+                dl.href = viewUrl + (viewUrl.indexOf('?') !== -1 ? '&download=1' : '?download=1');
+                dl.className = 'text-[#dc4c3f] font-bold hover:underline shrink-0';
+                dl.textContent = 'Download ↓';
+                top.appendChild(dl);
+              }
               card.appendChild(top);
 
-              const isPdf = (f.mime || '').indexOf('pdf') !== -1 || (f.name || '').toLowerCase().endsWith('.pdf');
-              if (isPdf) {
+              const isPdf = Boolean(f.is_pdf)
+                || (f.mime || '').toLowerCase().indexOf('pdf') !== -1
+                || (f.name || '').toLowerCase().endsWith('.pdf');
+              if (!viewUrl) {
+                const fallbackNote = document.createElement('p');
+                fallbackNote.className = 'text-xs text-slate-500';
+                fallbackNote.textContent = 'Preview link unavailable for this attachment.';
+                card.appendChild(fallbackNote);
+              } else if (isPdf) {
                 const frame = document.createElement('iframe');
-                frame.src = f.view_url || '';
+                frame.src = viewUrl;
                 frame.className = 'w-full h-80 rounded-lg border border-slate-200 bg-white';
                 frame.title = f.name || 'PDF Preview';
                 card.appendChild(frame);
               } else {
                 const img = document.createElement('img');
-                img.src = f.view_url || '';
+                img.src = viewUrl;
                 img.alt = f.name || 'Uploaded image';
                 img.className = 'w-full max-h-80 object-contain rounded-lg border border-slate-200 bg-white';
                 card.appendChild(img);

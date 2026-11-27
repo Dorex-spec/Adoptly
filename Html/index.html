@@ -11,13 +11,11 @@
   <title>Adoptly - Pet Adoption Platform</title>
 
   <!-- Tailwind CSS CDN with Forms and Container Queries Plugins -->
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script src="../assets/vendor/tailwindcss.js"></script>
 
   <!-- Google Fonts & External CSS -->
   <link rel="stylesheet" href="../Css/index.css">
-  <link href="https://fonts.googleapis.com" rel="preconnect">
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&amp;display=swap"
+  <link href="../assets/vendor/fonts/fonts.css"
     rel="stylesheet">
 
   <!-- Unified Lazy Loading & Transition Engine -->
@@ -71,7 +69,7 @@
       </h1>
       <p class="mt-4 text-sm sm:text-base text-red-100 max-w-2xl mx-auto font-normal">
         You don't find the right animal. You recognize them. Browse<br class="hidden sm:inline">
-        14,200+ rescue pets — free, no commitment, just a search.
+        92+ rescue pets — free, no commitment, just a search.
       </p>
 
       <!-- Hero Pet Image -->
@@ -81,7 +79,7 @@
       <!-- Search Filter Widget -->
       <div
         class="mt-[-40px] relative z-10 max-w-3xl mx-auto bg-white rounded-2xl p-4 sm:p-5 shadow-2xl text-left border border-gray-100">
-        <form id="heroSearchForm" action="Browse_page.html" method="GET" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+        <form id="heroSearchForm" action="../Html/Browse_page.html" method="GET" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
           <!-- Filter: Type of pet -->
           <div class="sm:col-span-4">
             <label for="heroPetType" class="block text-xs font-bold text-gray-900 mb-1">Type of pet</label>
@@ -165,7 +163,7 @@
               </path>
             </svg>
           </div>
-          <span class="text-3xl sm:text-4xl font-black text-brand">10K+</span>
+          <span class="text-3xl sm:text-4xl font-black text-brand">4,220+</span>
           <span class="text-sm font-semibold text-gray-700 mt-1">Pets Adopted</span>
         </div>
 
@@ -177,7 +175,7 @@
             </svg>
           </div>
           <span class="text-3xl sm:text-4xl font-black text-brand">850+</span>
-          <span class="text-sm font-semibold text-gray-700 mt-1">Shelters Partnerd</span>
+          <span class="text-sm font-semibold text-gray-700 mt-1">Shelters Partnered</span>
         </div>
 
         <!-- Stat Item 3 -->
@@ -223,9 +221,9 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 max-w-3xl mx-auto" id="pet-categories">
 
         <!-- Category Card: Dogs -->
-        <div data-filter="dog"
-          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
-          <svg class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
+        <div data-filter="dog" role="button" tabindex="0" aria-pressed="false"
+          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
+          <svg aria-hidden="true" class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
             <path
               d="M4 19a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2M6 14a4 4 0 0 1 8-1 4 4 0 0 1 4 1M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"
               stroke-linecap="round" stroke-linejoin="round"></path>
@@ -234,9 +232,9 @@
         </div>
 
         <!-- Category Card: Cats -->
-        <div data-filter="cat"
-          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
-          <svg class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
+        <div data-filter="cat" role="button" tabindex="0" aria-pressed="false"
+          class="pet-category-btn bg-white border-gray-200 text-brand hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
+          <svg aria-hidden="true" class="w-10 h-10 stroke-current fill-none stroke-2 mb-3" viewBox="0 0 24 24">
             <path d="M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-7-7l2-4 3 2m9-2l2 4-3 2" stroke-linecap="round"
               stroke-linejoin="round"></path>
           </svg>
@@ -244,9 +242,9 @@
         </div>
 
         <!-- Category Card: Other pets (Active Style Default - filters Rabbits and Birds) -->
-        <div data-filter="other"
-          class="pet-category-btn bg-brand border-brand text-white shadow-md hover:bg-brand-hover rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
-          <svg class="w-10 h-10 fill-current mb-3" viewBox="0 0 24 24">
+        <div data-filter="other" role="button" tabindex="0" aria-pressed="true"
+          class="pet-category-btn bg-brand border-brand text-white shadow-md hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand rounded-xl border p-6 flex flex-col items-center justify-center cursor-pointer transition-all">
+          <svg aria-hidden="true" class="w-10 h-10 fill-current mb-3" viewBox="0 0 24 24">
             <path
               d="M12 10.5c1.38 0 2.5-1.12 2.5-2.5S13.38 5.5 12 5.5s-2.5 1.12-2.5 2.5 1.12 2.5 2.5 2.5zm-5 1c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm10 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-8.8 5.6c-.66.8-1.2 2.05-.2 3.1 1 1.05 2.65.65 3.8.3 1.15.35 2.8.75 3.8-.3 1-1.05.46-2.3-.2-3.1-.98-1.19-2.57-2.6-3.6-2.6s-2.62 1.41-3.6 2.6z">
             </path>
@@ -979,7 +977,7 @@
       <!-- More Pets Link -->
       <div class="text-center mt-12">
         <a class="inline-flex items-center text-sm font-bold text-gray-800 hover:text-brand transition"
-          href="Browse_page.html">
+          href="../Html/Browse_page.html">
           More pets
           <svg class="w-4 h-4 ml-1 text-brand stroke-current stroke-2" fill="none" viewBox="0 0 24 24">
             <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -1016,7 +1014,7 @@
         <div class="space-y-4">
           <!-- Item 1: Verified Shelters -->
           <div
-            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300 cursor-pointer">
+            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300">
             <div
               class="relative p-2.5 rounded-xl bg-gray-50 text-gray-800 shrink-0 group-hover:bg-transparent group-hover:text-white transition-colors duration-300">
               <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -1041,7 +1039,7 @@
 
           <!-- Item 2: Simple Adoption Process -->
           <div
-            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300 cursor-pointer">
+            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300">
             <div
               class="relative p-2.5 rounded-xl bg-gray-50 text-gray-800 shrink-0 group-hover:bg-transparent group-hover:text-white transition-colors duration-300">
               <svg class="w-6 h-6 stroke-current stroke-2 fill-none" viewBox="0 0 24 24">
@@ -1067,7 +1065,7 @@
 
           <!-- Item 3: Personalized Matching -->
           <div
-            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300 cursor-pointer">
+            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300">
             <div
               class="relative p-2.5 rounded-xl bg-gray-50 text-gray-800 shrink-0 group-hover:bg-transparent group-hover:text-white transition-colors duration-300">
               <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -1094,7 +1092,7 @@
 
           <!-- Item 4: Ongoing Support -->
           <div
-            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300 cursor-pointer">
+            class="group bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-4 hover:bg-[#E53935] transition-colors duration-300">
             <div
               class="relative p-2.5 rounded-xl bg-gray-50 text-gray-800 shrink-0 group-hover:bg-transparent group-hover:text-white transition-colors duration-300">
               <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
@@ -1174,7 +1172,7 @@
             <h4 class="font-bold text-gray-900 text-sm">Sarah &amp; Charlie</h4>
             <p class="text-xs text-gray-400 mb-5">Adopted 6 months ago</p>
             <a class="inline-flex items-center px-5 py-2 border border-brand text-brand rounded-full text-xs font-bold hover:bg-brand-light transition"
-              href="donation.html#stories">
+              href="../Html/donation.html#stories">
               Read More Stories
             </a>
           </div>
@@ -1208,7 +1206,7 @@
       </p>
       <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
         <a class="w-full sm:w-auto px-7 py-3 rounded-full text-xs font-bold bg-brand text-white hover:bg-brand-hover shadow-lg transition"
-          href="Browse_page.html">
+          href="../Html/Browse_page.html">
           Start Adopting
         </a>
         <a class="w-full sm:w-auto px-7 py-3 rounded-full text-xs font-bold bg-white text-gray-800 hover:bg-gray-100 shadow-lg transition"
@@ -1226,7 +1224,6 @@
   <!-- BEGIN: MainFooter -->
   <div id="footer-placeholder"></div>
   <!-- END: MainFooter -->
-  <script src="../Js/lazy-load.js"></script>
   <script src="../Js/favorites.js"></script>
   <script src="../Js/Components.js"></script>
   <script>
@@ -1277,7 +1274,7 @@
         article.className = 'adoptable-pet-card hidden bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-all flex-col';
         article.innerHTML = `
           <div class="relative h-48 bg-gray-100 lazy-skeleton flex items-end p-3 border-b border-gray-100 overflow-hidden">
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(pet.name)} - ${escapeHtml(pet.breed)}" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(pet.name)} - ${escapeHtml(pet.breed)}" class="w-full h-full absolute inset-0 object-cover" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
             <button type="button" aria-label="Favorite" class="absolute top-3 right-3 w-7 h-7 bg-white rounded-full flex items-center justify-center text-brand shadow-sm">
               <svg class="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
                 <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
@@ -1331,18 +1328,34 @@
         });
       }
 
+      function activateCategoryCard(btn) {
+        categoryBtns.forEach(c => {
+          c.classList.remove(...activeClasses);
+          c.classList.add(...inactiveClasses);
+          c.setAttribute('aria-pressed', 'false');
+        });
+
+        btn.classList.remove(...inactiveClasses);
+        btn.classList.add(...activeClasses);
+        btn.setAttribute('aria-pressed', 'true');
+
+        const filterValue = btn.getAttribute('data-filter');
+        applyFilter(filterValue);
+      }
+
       categoryBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          categoryBtns.forEach(c => {
-            c.classList.remove(...activeClasses);
-            c.classList.add(...inactiveClasses);
-          });
-
-          btn.classList.remove(...inactiveClasses);
-          btn.classList.add(...activeClasses);
-
-          const filterValue = btn.getAttribute('data-filter');
-          applyFilter(filterValue);
+        btn.addEventListener('click', () => activateCategoryCard(btn));
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            activateCategoryCard(btn);
+          } else if (e.key === ' ') {
+            e.preventDefault();
+          }
+        });
+        btn.addEventListener('keyup', (e) => {
+          if (e.key === ' ') {
+            activateCategoryCard(btn);
+          }
         });
       });
 
@@ -1364,7 +1377,7 @@
             const nameKey = (card.querySelector('h3')?.textContent || '').toLowerCase().trim();
             const livePet = byName.get(nameKey);
             const liveStatus = (livePet?.status || '').toLowerCase();
-            if (!livePet || liveStatus === 'adopted' || liveStatus === 'draft') {
+            if (!livePet || liveStatus === 'adopted' || liveStatus === 'draft' || liveStatus === 'archived') {
               card.dataset.adopted = 'true';
               card.classList.remove('flex');
               card.classList.add('hidden');
@@ -1374,7 +1387,23 @@
               if (livePet.from_db) {
                 card.setAttribute('data-species', normalizeHomeSpecies(livePet.type));
                 const imgEl = card.querySelector('img');
-                if (imgEl && livePet.img) imgEl.src = resolveHomePetImg(livePet.img);
+                if (imgEl && livePet.img) {
+                  imgEl.src = resolveHomePetImg(livePet.img);
+                  imgEl.alt = `${livePet.name || ''} - ${livePet.breed || ''}`.trim();
+                }
+                const infoRows = card.querySelectorAll('p.flex');
+                if (infoRows[0] && livePet.location) {
+                  infoRows[0].innerHTML = `<span class="text-red-500">📍</span> ${escapeHtml(livePet.location)}`;
+                }
+                if (infoRows[1] && livePet.breed) {
+                  infoRows[1].innerHTML = `<span class="text-gray-500">🐾</span> ${escapeHtml(livePet.breed)}`;
+                }
+                if (infoRows[2]) {
+                  const isFemale = String(livePet.gender || '').toLowerCase() === 'female';
+                  const gIcon = isFemale ? '♀' : '♂';
+                  const gText = livePet.gender ? escapeHtml(livePet.gender) : (isFemale ? 'Female' : 'Male');
+                  infoRows[2].innerHTML = `<span>🎂 ${escapeHtml(livePet.age || 'Adult')}</span> <span>${gIcon} ${gText}</span>`;
+                }
               }
             }
           });
@@ -1383,7 +1412,7 @@
           const dbNewPets = data.pets.filter(p => {
             if (!p || !p.name || !p.db_added) return false;
             const st = (p.status || '').toLowerCase();
-            if (st === 'adopted' || st === 'draft') return false;
+            if (st === 'adopted' || st === 'draft' || st === 'archived') return false;
             return !existingCardsByName.has(String(p.name).toLowerCase().trim());
           });
           for (let i = dbNewPets.length - 1; i >= 0; i--) {
@@ -1516,7 +1545,7 @@
           }
 
           const qs = params.toString();
-          window.location.href = qs ? `Browse_page.html?${qs}` : 'Browse_page.html';
+          window.location.href = qs ? `../Html/Browse_page.html?${qs}` : '../Html/Browse_page.html';
         });
       }
       // Wire home page Favorite heart buttons with shared AdoptlyFavorites store

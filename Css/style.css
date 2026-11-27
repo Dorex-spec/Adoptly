@@ -25,9 +25,9 @@ section[id], .hero-card { scroll-margin-top: 90px; }
 .small { font-size: 14px; }
 .grow { flex-grow: 1; }
 
-h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.2; margin: 16px 0; }
-h2 { font-size: clamp(26px, 4vw, 36px); line-height: 1.25; }
-h3 { font-size: 17px; margin-bottom: 8px; }
+h1, main h1, .hero h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 700; line-height: 1.2; margin: 16px 0; }
+h2, main h2, .section h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 700; line-height: 1.25; }
+h3, main h3, .card h3 { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
 
 /* ---------- BUTTONS & PILLS ---------- */
 .btn { display: inline-block; padding: 12px 28px; border-radius: 999px; font-size: 14px; font-weight: 600; border: 2px solid transparent; transition: .2s; }
@@ -87,7 +87,7 @@ a.nav-link:hover { color: var(--coral); }
 
 .hero-card { background: linear-gradient(135deg, var(--beige), #fff); border: 1px solid var(--beige); border-radius: 28px; padding: 28px; min-height: 420px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
 .hero-card svg { width: 220px; height: 170px; margin: 0 auto; }
-.hero-card h2 { font-size: 24px; }
+.hero-card h2, main .hero-card h2 { font-size: 24px; font-weight: 700; }
 .hero-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
 .tag { display: inline-flex; align-items: center; background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .08); align-self: flex-start; }
 .hero-card-foot .tag { align-self: auto; }
@@ -113,7 +113,7 @@ a.nav-link:hover { color: var(--coral); }
 .req-head h2 { margin: 12px 0 0; }
 .req-head p {
   max-width: 520px;
-  text-align: flex-end;
+  text-align: right;
   margin-bottom: 6px;
 }
 
@@ -141,7 +141,7 @@ a.nav-link:hover { color: var(--coral); }
 
 /* ---------- FEES ---------- */
 .fee { border-radius: 24px; padding: 28px; justify-content: space-between; margin-bottom: 0; }
-.fee-title { font-size: 20px; margin: 14px 0 0; }
+.card .fee-title, .fee-title { font-size: 20px; font-weight: 700; margin: 14px 0 0; }
 .price { margin: 8px 0 20px; font-size: 30px; font-weight: 800; }
 .price small { font-size: 12px; font-weight: 400; }
 .checks li { font-size: 14px; color: rgba(31, 31, 31, .7); padding-left: 24px; position: relative; margin-bottom: 12px; }
@@ -156,7 +156,7 @@ a.nav-link:hover { color: var(--coral); }
   padding: 40px 12%;                  /* ito ang nagtutulak sa laman papasok, tulad ng wireframe */
 }
 .breakdown-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-bottom: 24px; border-bottom: 1px solid var(--gray); }
-.breakdown-head h3 { font-size: 20px; margin-bottom: 2px; }
+.breakdown-head h3 { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
 .services { margin-top: 24px; gap: 16px; }
 .service {
   position: relative;                 /* para sa check mark */
@@ -180,7 +180,7 @@ a.nav-link:hover { color: var(--coral); }
   color: var(--green);
 }
 
-.service h4 { font-size: 15px; }
+.service h4, main .service h4 { font-size: 15px; font-weight: 700; }
 .service p  { font-size: 13px; }
 .service:hover { border-color: var(--coral); background: var(--coral-soft); transform: translateY(-3px); }
 /* ---------- FEES (wireframe layout) ---------- */
