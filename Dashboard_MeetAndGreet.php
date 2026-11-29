@@ -127,6 +127,59 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         header('Location: Dashboard_MeetAndGreet.php?app=' . rawurlencode($appRef) . '#prep-checklist');
         exit;
     }
+
+    if ($postAction === 'log_video_checkin') {
+        $deviceStatus = trim((string)($_POST['device_status'] ?? 'Camera & Audio Ready'));
+        $roomCodePost = trim((string)($_POST['room_code'] ?? ''));
+        $formData['meet_greet_checkin'] = [
+            'checked_in_at' => date('Y-m-d H:i:s'),
+            'room_code' => $roomCodePost !== '' ? $roomCodePost : ('MGT-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $appRef), -4) ?: '9034')),
+            'device_status' => mb_substr($deviceStatus, 0, 120),
+        ];
+        $stmtUpd = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+        $ok = $stmtUpd->execute([
+            ':fd' => json_encode($formData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ':id' => (int)$userApp['id'],
+        ]);
+        $_SESSION['mg_flash'] = $ok
+            ? ['type' => 'success', 'text' => 'Video room check-in confirmed at ' . date('g:i A') . ' PHT! Your counselor has been notified that you are ready in the lobby.']
+            : ['type' => 'error', 'text' => 'Could not record video room check-in. Please try again.'];
+        header('Location: Dashboard_MeetAndGreet.php?app=' . rawurlencode($appRef));
+        exit;
+    }
+
+    if ($postAction === 'request_callback') {
+        $cbPhone = trim((string)($_POST['callback_phone'] ?? ''));
+        $cbWindow = trim((string)($_POST['callback_window'] ?? 'Afternoon (1:00 PM – 4:00 PM PHT)'));
+        $cbNote = trim((string)($_POST['callback_note'] ?? ''));
+        if ($cbPhone === '') {
+            $_SESSION['mg_flash'] = ['type' => 'error', 'text' => 'Please enter a reachable phone number for your counselor callback.'];
+            header('Location: Dashboard_MeetAndGreet.php?app=' . rawurlencode($appRef) . '#callback-desk');
+            exit;
+        }
+        $cbList = is_array($formData['callback_requests'] ?? null) ? $formData['callback_requests'] : [];
+        $ticketCode = 'CB-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $appRef), -4) ?: '1001') . '-' . (count($cbList) + 1);
+        $cbList[] = [
+            'ticket' => $ticketCode,
+            'stage' => 'Meet & Greet',
+            'phone' => mb_substr($cbPhone, 0, 40),
+            'window' => mb_substr($cbWindow, 0, 80),
+            'note' => mb_substr($cbNote, 0, 400),
+            'status' => 'Requested',
+            'created_at' => date('Y-m-d H:i:s'),
+        ];
+        $formData['callback_requests'] = $cbList;
+        $stmtUpd = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+        $ok = $stmtUpd->execute([
+            ':fd' => json_encode($formData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ':id' => (int)$userApp['id'],
+        ]);
+        $_SESSION['mg_flash'] = $ok
+            ? ['type' => 'success', 'text' => 'Counselor callback request (' . $ticketCode . ') logged for ' . $cbPhone . ' (' . $cbWindow . ').']
+            : ['type' => 'error', 'text' => 'Unable to submit callback request right now. Please try again.'];
+        header('Location: Dashboard_MeetAndGreet.php?app=' . rawurlencode($appRef) . '#callback-desk');
+        exit;
+    }
 }
 
 $mgFlash = $_SESSION['mg_flash'] ?? null;
@@ -245,6 +298,65 @@ if ($slotRaw === '' || strcasecmp($slotRaw, 'Not Scheduled') === 0 || strcasecmp
     $slotRaw = $allUpcomingDays[0]['slots'][0]['full'];
 }
 $interviewSlotDisplay = str_ireplace(['CST', 'EST'], 'PHT', $slotRaw);
+
+// Downloadable RFC 5545 .ics calendar invite (works 100% offline)
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['download_ics']) && (string)$_GET['download_ics'] === '1') {
+    $cleanSlotForParse = preg_replace('/\s*(?:PHT|PST|CST|EST|UTC|GMT)\b/i', '', $interviewSlotDisplay) ?? $interviewSlotDisplay;
+    $cleanSlotForParse = str_replace(',', '', $cleanSlotForParse);
+    $startTs = strtotime($cleanSlotForParse);
+    if ($startTs === false || $startTs < time() - 86400 * 365) {
+        $startTs = strtotime('+1 day 14:30:00');
+    }
+    $endTs = $startTs + (45 * 60);
+
+    $icsEsc = static function (string $s): string {
+        $s = str_replace(['\\', "\r\n", "\r", "\n", ';', ','], ['\\\\', '\\n', '\\n', '\\n', '\;', '\,'], $s);
+        return $s;
+    };
+    $dtStampUtc = gmdate('Ymd\THis\Z');
+    $dtStartUtc = gmdate('Ymd\THis\Z', $startTs);
+    $dtEndUtc = gmdate('Ymd\THis\Z', $endTs);
+    $uid = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $appRef) ?: 'adoptly') . '-' . $startTs . '@adoptly.ph';
+    $safePetSlug = preg_replace('/[^A-Za-z0-9_-]+/', '-', $petTarget) ?: 'Pet';
+
+    $summary = 'Adoptly Meet & Greet — ' . $petTarget;
+    $location = 'Adoptly Secure Video Room (' . $roomLinkSlug . ')';
+    $description = "Virtual Meet & Greet Session with {$petTarget} ({$petBreed})\n"
+        . "Application Ref: {$appRef}\n"
+        . "Session Ref: {$roomRefCode}\n"
+        . "Assigned Counselor: {$reviewerName} ({$reviewerPosition}, {$reviewerHub})\n"
+        . "Scheduled Window: {$interviewSlotDisplay}\n"
+        . "Room Link: {$roomLinkSlug}\n"
+        . "Direct Shelter Hotline: +63 (2) 8912-4567";
+
+    $icsLines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Adoptly Philippines//Meet and Greet Scheduler//EN',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        'UID:' . $uid,
+        'DTSTAMP:' . $dtStampUtc,
+        'DTSTART:' . $dtStartUtc,
+        'DTEND:' . $dtEndUtc,
+        'SUMMARY:' . $icsEsc($summary),
+        'DESCRIPTION:' . $icsEsc($description),
+        'LOCATION:' . $icsEsc($location),
+        'STATUS:CONFIRMED',
+        'END:VEVENT',
+        'END:VCALENDAR',
+    ];
+    header('Content-Type: text/calendar; charset=utf-8');
+    header('Content-Disposition: attachment; filename="Adoptly-Meet-And-Greet-' . $safePetSlug . '.ics"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    echo implode("\r\n", $icsLines) . "\r\n";
+    exit;
+}
+
+$savedCheckin = is_array($formData['meet_greet_checkin'] ?? null) ? $formData['meet_greet_checkin'] : null;
+$savedCallbacks = is_array($formData['callback_requests'] ?? null) ? array_reverse($formData['callback_requests']) : [];
+$adopterPhoneDefault = trim((string)($userApp['phone'] ?? ($adopter['phone'] ?? ($ans['phone'] ?? ''))));
 
 // Timestamps
 $createdTs = !empty($userApp['created_at']) ? (strtotime((string)$userApp['created_at']) ?: time()) : time();
@@ -418,16 +530,22 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
           </p>
 </div>
 <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-<button id="modifyScheduleBtn" class="flex-1 lg:flex-none px-4 py-2.5 rounded-lg border border-gray-700 bg-transparent hover:bg-gray-800 text-white text-xs font-semibold transition-colors" type="button">
+<button id="modifyScheduleBtn" class="flex-1 lg:flex-none px-4 py-2.5 rounded-lg border border-gray-700 bg-transparent hover:bg-gray-800 text-white text-xs font-semibold transition-colors cursor-pointer" type="button">
             Modify Schedule
           </button>
-<button class="flex-1 lg:flex-none px-5 py-2.5 rounded-lg bg-[#E05A4F] hover:bg-[#cd4f45] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors" type="button">
+<button id="joinVideoCallBtn" class="flex-1 lg:flex-none px-5 py-2.5 rounded-lg bg-[#E05A4F] hover:bg-[#cd4f45] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer" type="button">
 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
-            Join Video Call
+            <?= $savedCheckin ? 'Rejoin Video Call' : 'Join Video Call' ?>
           </button>
 </div>
+<?php if ($savedCheckin && !empty($savedCheckin['checked_in_at'])): ?>
+<div class="w-full mt-2 pt-2 border-t border-gray-800 flex items-center justify-between text-[11px] text-emerald-300">
+  <span>✓ Lobby check-in logged at <?= htmlspecialchars(date('M j, g:i A', strtotime((string)$savedCheckin['checked_in_at']))) ?> PHT (<?= htmlspecialchars((string)($savedCheckin['device_status'] ?? 'Ready')) ?>)</span>
+  <span class="font-mono text-gray-400">Room <?= htmlspecialchars((string)($savedCheckin['room_code'] ?? $roomRefCode)) ?></span>
+</div>
+<?php endif; ?>
 </div>
 </section>
 <!-- Sequential Pipeline Workflow Steps -->
@@ -710,13 +828,16 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">PLATFORM / ROOM LINK</span>
-<span class="text-xs font-bold text-gray-900 block mt-0.5 flex items-center gap-1">
-                  Secure Video Room
-                  <svg class="w-3 h-3 text-gray-500" fill="none" stroke="currentColor" viewbox="0 0 24 24">
-<path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-</svg>
-</span>
-<span class="text-[11px] text-gray-600 truncate block"><?= htmlspecialchars($roomLinkSlug) ?></span>
+<div class="mt-0.5 flex items-center justify-between gap-2">
+  <button type="button" id="openVideoRoomCardBtn" class="text-xs font-bold text-gray-900 hover:text-[#E05A4F] inline-flex items-center gap-1 transition-colors cursor-pointer">
+    Secure Video Room
+    <svg class="w-3 h-3 text-[#E05A4F]" fill="none" stroke="currentColor" viewbox="0 0 24 24" aria-hidden="true">
+      <path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+    </svg>
+  </button>
+  <button type="button" id="copyRoomLinkBtn" data-copy-room="<?= htmlspecialchars($roomLinkSlug) ?>" class="text-[10px] font-bold px-2 py-0.5 rounded border border-gray-200 bg-white hover:border-[#E05A4F] hover:text-[#E05A4F] text-gray-600 transition-colors cursor-pointer">Copy</button>
+</div>
+<span class="text-[11px] text-gray-600 truncate block mt-0.5 font-mono"><?= htmlspecialchars($roomLinkSlug) ?></span>
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">ASSIGNED COUNSELOR</span>
@@ -732,13 +853,13 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
 <!-- Action Buttons -->
 <div class="space-y-2 pt-2">
 <div class="flex flex-col sm:flex-row gap-2">
-<button class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-xs font-bold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-1.5 transition-colors" type="button">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<a href="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>&amp;download_ics=1" class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-xs font-bold text-gray-800 hover:bg-gray-50 hover:border-gray-900 flex items-center justify-center gap-1.5 transition-colors">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24" aria-hidden="true">
 <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
-                  Add to Calendar (.ics / Google)
-                </button>
-<button id="rescheduleSessionBtn" class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-xs font-bold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-1.5 transition-colors" type="button">
+                  Add to Calendar (.ics)
+                </a>
+<button id="rescheduleSessionBtn" class="flex-1 py-2 px-3 border border-gray-300 rounded-lg text-xs font-bold text-gray-800 hover:bg-gray-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer" type="button">
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24">
 <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
@@ -950,12 +1071,13 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
 </div>
 </section>
 <!-- Need to adjust plans footer box -->
-<div class="bg-white border border-gray-200 rounded-xl p-4 shadow-sm text-xs flex flex-col sm:flex-row items-center justify-between gap-2">
+<div id="callback-desk" class="bg-white border border-gray-200 rounded-xl p-4 shadow-sm text-xs space-y-3">
+<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
 <div>
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">NEED TO ADJUST YOUR PLANS?</span>
-<a class="font-bold text-gray-800 hover:text-[#E05A4F] transition-colors mt-0.5 inline-block" href="#">
-                Request Counselor Callback
-              </a>
+<button id="openMgCallbackBtn" type="button" class="font-bold text-[#E05A4F] hover:underline transition-colors mt-0.5 inline-flex items-center gap-1 cursor-pointer">
+                Request Counselor Callback →
+              </button>
 </div>
 <?php if (!$isFinalized): ?>
 <a class="text-[11px] font-semibold text-gray-500 hover:text-red-600 transition-colors" href="Dashboard_userProfile.php<?= htmlspecialchars($appQuery) ?>#withdraw">
@@ -965,9 +1087,145 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
 <span class="text-[11px] font-semibold text-emerald-700">Adoption Finalized</span>
 <?php endif; ?>
 </div>
+<?php if (!empty($savedCallbacks)): ?>
+<div class="pt-3 border-t border-gray-100 space-y-2">
+  <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">LOGGED CALLBACK REQUESTS (<?= count($savedCallbacks) ?>)</span>
+  <?php foreach (array_slice($savedCallbacks, 0, 3) as $cbItem): ?>
+  <div class="bg-gray-50 border border-gray-200/80 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <span class="font-bold text-gray-900 font-mono"><?= htmlspecialchars((string)($cbItem['ticket'] ?? 'CB')) ?></span>
+      <span class="text-gray-600">• <?= htmlspecialchars((string)($cbItem['phone'] ?? '')) ?> (<?= htmlspecialchars((string)($cbItem['window'] ?? '')) ?>)</span>
+      <?php if (!empty($cbItem['note'])): ?>
+        <p class="text-[11px] text-gray-500 mt-0.5">"<?= htmlspecialchars((string)$cbItem['note']) ?>"</p>
+      <?php endif; ?>
+    </div>
+    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 uppercase"><?= htmlspecialchars((string)($cbItem['status'] ?? 'Requested')) ?></span>
+  </div>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
 </div>
 </div>
 </div>
+</div>
+
+<!-- Native Video Meet & Greet Room Dialog (100% Offline-Safe Lobby + Live Local Webcam Preview) -->
+<dialog id="videoCallRoomDialog" closedby="any" aria-labelledby="videoCallTitle" class="p-0 rounded-2xl border border-gray-800 shadow-2xl w-[94vw] max-w-3xl bg-[#16171A] text-white m-auto overflow-hidden">
+  <div class="px-5 py-4 bg-[#1F2126] border-b border-gray-800 flex items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">ADOPTLY SECURE VIDEO LOBBY • <?= htmlspecialchars($roomRefCode) ?></span>
+      </div>
+      <h1 id="videoCallTitle" class="text-base font-bold text-white mt-0.5">Virtual Meet &amp; Greet with <?= htmlspecialchars($petTarget) ?></h1>
+    </div>
+    <form method="dialog" class="m-0">
+      <button type="submit" aria-label="Leave video room" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center cursor-pointer">✕</button>
+    </form>
+  </div>
+  <div class="p-5 space-y-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Adopter Local Camera Tile -->
+      <div class="relative rounded-xl overflow-hidden bg-[#0E0F12] border border-gray-800 aspect-video flex items-center justify-center">
+        <video id="mgLocalVideo" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
+        <div id="mgCameraPlaceholder" class="text-center px-4 space-y-2">
+          <div class="w-12 h-12 rounded-full bg-[#E05A4F]/20 text-[#E05A4F] mx-auto flex items-center justify-center font-bold text-lg">🎥</div>
+          <p class="text-xs font-bold text-white"><?= htmlspecialchars($applicantName) ?> (You)</p>
+          <p id="mgCameraStatusText" class="text-[11px] text-gray-400">Camera standby — click "Enable Camera Preview" to test your webcam locally.</p>
+        </div>
+        <span id="mgMicBadge" class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/70 text-[10px] font-semibold text-emerald-300 border border-white/10">Mic Active</span>
+      </div>
+      <!-- Shelter Counselor & Pet Tile -->
+      <div class="relative rounded-xl overflow-hidden bg-[#1F2126] border border-gray-800 aspect-video flex flex-col justify-between p-4">
+        <div class="flex items-center gap-3">
+          <img src="<?= htmlspecialchars($petPhotoUrl) ?>" onerror="this.onerror=null;this.src='<?= htmlspecialchars($fallbackPetPhoto) ?>';" alt="<?= htmlspecialchars($petTarget) ?>" class="w-14 h-14 rounded-xl object-cover border border-white/15 shrink-0">
+          <div class="min-w-0">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#FFE1DD] block">SHELTER HOST</span>
+            <p class="text-sm font-bold text-white truncate"><?= htmlspecialchars($reviewerName) ?></p>
+            <p class="text-[11px] text-gray-400 truncate"><?= htmlspecialchars($reviewerPosition) ?> • <?= htmlspecialchars($petTarget) ?></p>
+          </div>
+        </div>
+        <div class="bg-black/35 rounded-lg p-3 border border-white/10 text-[11px] space-y-1">
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Scheduled Slot:</span><span class="font-semibold text-white text-right"><?= htmlspecialchars($interviewSlotDisplay) ?></span></div>
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Room Address:</span><span class="font-mono text-[#FFE1DD]"><?= htmlspecialchars($roomLinkSlug) ?></span></div>
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Session Status:</span><span class="font-bold text-emerald-300"><?= $savedCheckin ? 'Adopter Checked In' : 'Ready for Check-In' ?></span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Video Controls Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-800">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="mgToggleCamBtn" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Enable Camera Preview</button>
+        <button type="button" id="mgToggleMicBtn" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Mute Mic</button>
+        <button type="button" id="mgCopyRoomModalBtn" data-copy-room="<?= htmlspecialchars($roomLinkSlug) ?>" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Copy Room Link</button>
+      </div>
+      <form method="POST" action="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>" class="flex items-center gap-2 m-0">
+        <input type="hidden" name="action" value="log_video_checkin">
+        <input type="hidden" name="app_ref" value="<?= htmlspecialchars($appRef) ?>">
+        <input type="hidden" name="room_code" value="<?= htmlspecialchars($roomRefCode) ?>">
+        <input type="hidden" id="mgDeviceStatusInput" name="device_status" value="Lobby Ready (Audio Active)">
+        <button type="submit" autofocus class="px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#cd4f45] text-xs font-bold text-white shadow-sm transition cursor-pointer">
+          <?= $savedCheckin ? 'Update Lobby Check-In' : 'Check In & Notify Counselor' ?>
+        </button>
+      </form>
+    </div>
+  </div>
+</dialog>
+
+<!-- Native Request Counselor Callback Dialog -->
+<dialog id="mgCallbackDialog" closedby="any" aria-labelledby="mgCallbackTitle" class="p-0 rounded-2xl border border-gray-200 shadow-2xl w-[94vw] max-w-lg bg-white text-gray-900 m-auto overflow-hidden">
+  <div class="px-6 py-4 bg-[#1F1F1F] text-white flex items-center justify-between gap-3">
+    <div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">MEET &amp; GREET COORDINATION DESK</span>
+      <h1 id="mgCallbackTitle" class="text-base font-bold text-white mt-0.5">Request Counselor Callback</h1>
+    </div>
+    <form method="dialog" class="m-0">
+      <button type="submit" aria-label="Close callback request dialog" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center cursor-pointer">✕</button>
+    </form>
+  </div>
+  <form method="POST" action="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>" class="p-6 space-y-4 text-xs">
+    <input type="hidden" name="action" value="request_callback">
+    <input type="hidden" name="app_ref" value="<?= htmlspecialchars($appRef) ?>">
+    <p class="text-gray-600 leading-relaxed">
+      Need to adjust your video Meet &amp; Greet for <strong><?= htmlspecialchars($petTarget) ?></strong> or ask <strong><?= htmlspecialchars($reviewerName) ?></strong> a question before your call? Leave your number below.
+    </p>
+    <div>
+      <label for="mgCallbackPhone" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Reachable Phone Number *</label>
+      <input id="mgCallbackPhone" name="callback_phone" type="tel" required autofocus value="<?= htmlspecialchars($adopterPhoneDefault) ?>" placeholder="+63 917 555 0199" class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#E05A4F]/30 focus:border-[#E05A4F]">
+    </div>
+    <div>
+      <label for="mgCallbackWindow" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Preferred Callback Window</label>
+      <select id="mgCallbackWindow" name="callback_window" class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#E05A4F]/30 focus:border-[#E05A4F]">
+        <option value="Morning (9:00 AM – 12:00 PM PHT)">Morning (9:00 AM – 12:00 PM PHT)</option>
+        <option value="Afternoon (1:00 PM – 4:00 PM PHT)" selected>Afternoon (1:00 PM – 4:00 PM PHT)</option>
+        <option value="Late Afternoon (4:00 PM – 6:00 PM PHT)">Late Afternoon (4:00 PM – 6:00 PM PHT)</option>
+      </select>
+    </div>
+    <div>
+      <label for="mgCallbackNote" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Brief Note / Question (Optional)</label>
+      <textarea id="mgCallbackNote" name="callback_note" rows="3" placeholder="e.g. Would like to include our family member or ask about pet temperament..." class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#E05A4F]/30 focus:border-[#E05A4F] resize-y"></textarea>
+    </div>
+    <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+      <button type="button" id="cancelMgCallbackBtn" class="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 cursor-pointer">Cancel</button>
+      <button type="submit" class="px-4 py-2 rounded-lg bg-[#E05A4F] hover:bg-[#cd4f45] text-xs font-bold text-white shadow-sm cursor-pointer">Submit Callback Request</button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  #videoCallRoomDialog:modal,
+  #mgCallbackDialog:modal {
+    overscroll-behavior: contain;
+  }
+  #videoCallRoomDialog::backdrop,
+  #mgCallbackDialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgba(17, 24, 39, 0.62);
+    backdrop-filter: blur(4px);
+  }
+</style>
 </main>
 <!-- END: MainContent -->
 <div id="footer-placeholder"></div>
@@ -1078,6 +1336,146 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
   checkInputs.forEach(function (inp) {
     inp.addEventListener('change', updateChecklistCounter);
   });
+
+  // Helper for closedby="any" fallback on older browsers
+  function attachOutsideClose(dlg, onCloseExtra) {
+    if (!dlg) return;
+    dlg.addEventListener('close', function () {
+      dlg.returnValue = '';
+      if (typeof onCloseExtra === 'function') onCloseExtra();
+    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = function (e) {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let downOut = false;
+      dlg.addEventListener('pointerdown', function (e) { downOut = outside(e); });
+      dlg.addEventListener('pointerup', function (e) { if (downOut && outside(e)) dlg.close(); });
+    }
+  }
+
+  // Copy Room Link controls
+  function copyText(text, btn) {
+    const done = function (ok) {
+      const orig = btn.textContent;
+      btn.textContent = ok ? 'Copied!' : text;
+      setTimeout(function () { btn.textContent = orig; }, 1700);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }).catch(function () { done(false); });
+      return;
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      done(ok);
+    } catch (err) {
+      done(false);
+    }
+  }
+  document.querySelectorAll('[data-copy-room]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      copyText(btn.getAttribute('data-copy-room') || '', btn);
+    });
+  });
+
+  // Video Meet & Greet Lobby Modal + Local Camera Preview
+  const videoDlg = document.getElementById('videoCallRoomDialog');
+  const joinBtn = document.getElementById('joinVideoCallBtn');
+  const openRoomCardBtn = document.getElementById('openVideoRoomCardBtn');
+  const toggleCamBtn = document.getElementById('mgToggleCamBtn');
+  const toggleMicBtn = document.getElementById('mgToggleMicBtn');
+  const localVideo = document.getElementById('mgLocalVideo');
+  const camPlaceholder = document.getElementById('mgCameraPlaceholder');
+  const camStatusText = document.getElementById('mgCameraStatusText');
+  const micBadge = document.getElementById('mgMicBadge');
+  const deviceStatusInput = document.getElementById('mgDeviceStatusInput');
+  let localStream = null;
+  let micMuted = false;
+
+  function updateDeviceStatusField() {
+    if (!deviceStatusInput) return;
+    const camState = localStream ? 'Camera Live' : 'Camera Standby';
+    const micState = micMuted ? 'Mic Muted' : 'Audio Active';
+    deviceStatusInput.value = camState + ' • ' + micState;
+  }
+
+  function stopLocalCamera() {
+    if (localStream) {
+      localStream.getTracks().forEach(function (t) { t.stop(); });
+      localStream = null;
+    }
+    if (localVideo) {
+      localVideo.srcObject = null;
+      localVideo.classList.add('hidden');
+    }
+    if (camPlaceholder) camPlaceholder.classList.remove('hidden');
+    if (toggleCamBtn) toggleCamBtn.textContent = 'Enable Camera Preview';
+    updateDeviceStatusField();
+  }
+
+  async function toggleLocalCamera() {
+    if (localStream) {
+      stopLocalCamera();
+      if (camStatusText) camStatusText.textContent = 'Camera turned off. Click "Enable Camera Preview" to turn back on.';
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (camStatusText) camStatusText.textContent = 'Local camera preview unavailable in this browser — you can still check in to the lobby.';
+      return;
+    }
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      if (localVideo) {
+        localVideo.srcObject = localStream;
+        localVideo.classList.remove('hidden');
+      }
+      if (camPlaceholder) camPlaceholder.classList.add('hidden');
+      if (toggleCamBtn) toggleCamBtn.textContent = 'Stop Camera';
+      updateDeviceStatusField();
+    } catch (err) {
+      if (camStatusText) camStatusText.textContent = 'No webcam detected or camera access declined — audio-only check-in is ready.';
+    }
+  }
+
+  function openVideoRoom() {
+    if (videoDlg && !videoDlg.open) videoDlg.showModal();
+  }
+  if (joinBtn) joinBtn.addEventListener('click', openVideoRoom);
+  if (openRoomCardBtn) openRoomCardBtn.addEventListener('click', openVideoRoom);
+  if (toggleCamBtn) toggleCamBtn.addEventListener('click', toggleLocalCamera);
+  if (toggleMicBtn) {
+    toggleMicBtn.addEventListener('click', function () {
+      micMuted = !micMuted;
+      toggleMicBtn.textContent = micMuted ? 'Unmute Mic' : 'Mute Mic';
+      if (micBadge) {
+        micBadge.textContent = micMuted ? 'Mic Muted' : 'Mic Active';
+        micBadge.className = 'absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/70 text-[10px] font-semibold border border-white/10 ' + (micMuted ? 'text-rose-300' : 'text-emerald-300');
+      }
+      updateDeviceStatusField();
+    });
+  }
+  attachOutsideClose(videoDlg, stopLocalCamera);
+
+  // Request Counselor Callback Dialog
+  const cbDlg = document.getElementById('mgCallbackDialog');
+  const openCbBtn = document.getElementById('openMgCallbackBtn');
+  const cancelCbBtn = document.getElementById('cancelMgCallbackBtn');
+  if (openCbBtn && cbDlg) {
+    openCbBtn.addEventListener('click', function () {
+      if (!cbDlg.open) cbDlg.showModal();
+    });
+  }
+  if (cancelCbBtn && cbDlg) {
+    cancelCbBtn.addEventListener('click', function () { cbDlg.close(); });
+  }
+  attachOutsideClose(cbDlg);
 })();
 </script>
 </body></html>

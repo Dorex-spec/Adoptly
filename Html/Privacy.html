@@ -263,8 +263,25 @@
               </div>
               <!-- Action Drawer: Policy Utilities -->
               <div
-                class="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-space-sm justify-end lg:items-end"
-              ></div>
+                class="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-space-sm justify-end lg:items-end print:hidden"
+              >
+                <button
+                  type="button"
+                  id="downloadPdfBtn"
+                  class="h-11 px-5 bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md font-semibold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+                >
+                  <span class="material-symbols-outlined text-[19px]">download</span>
+                  <span>Download Offline Policy</span>
+                </button>
+                <button
+                  type="button"
+                  onclick="window.print()"
+                  class="h-10 px-4 bg-surface-container-lowest hover:bg-surface-container-low text-on-surface border border-outline-variant/40 font-label-sm text-label-sm font-semibold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <span class="material-symbols-outlined text-[18px]">print</span>
+                  <span>Print / Save as PDF</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -349,6 +366,18 @@
                     >
                       <span class="truncate"
                         >5. Storage &amp; NPC Security</span
+                      >
+                      <span
+                        class="material-symbols-outlined text-[16px] text-tertiary"
+                        >chevron_right</span
+                      >
+                    </a>
+                    <a
+                      class="toc-link flex items-center justify-between px-space-sm py-2 rounded-lg hover:text-primary hover:bg-surface-container-low transition-all text-on-surface-variant"
+                      href="#section-6"
+                    >
+                      <span class="truncate"
+                        >6. DPO &amp; Privacy Inquiries</span
                       >
                       <span
                         class="material-symbols-outlined text-[16px] text-tertiary"
@@ -1090,16 +1119,119 @@
                   </div>
                 </div>
               </article>
-              <!-- SECTION 5 -->
+              <!-- SECTION 6: Data Protection Officer & RA 10173 Privacy Inquiries -->
+              <article
+                id="section-6"
+                class="scroll-mt-28 p-space-lg md:p-space-xl rounded-2xl bg-surface-container-lowest shadow-sm border border-outline-variant/20 space-y-space-md print:hidden"
+              >
+                <div class="flex items-start gap-space-md">
+                  <div
+                    class="w-11 h-11 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0 font-bold"
+                  >
+                    <span class="material-symbols-outlined text-[24px]">shield_person</span>
+                  </div>
+                  <div class="space-y-1">
+                    <span class="font-legal text-legal uppercase tracking-wider text-primary font-bold">Section 06 • RA 10173 Rights</span>
+                    <h2 class="font-headline-md text-headline-md text-on-surface tracking-tight">
+                      Data Protection Officer &amp; Privacy Inquiries
+                    </h2>
+                    <p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                      Submit a data access, correction, deletion, or consent inquiry directly to our Quezon City Data Protection Office. Requests are logged in our compliance database and reviewed within 72 hours.
+                    </p>
+                  </div>
+                </div>
 
-              <!-- SECTION 6 -->
-
-              <!-- SECTION 7 -->
-
-              <!-- SECTION 8 -->
+                <form
+                  id="privacyInquiryForm"
+                  onsubmit="return handleInquirySubmit(event)"
+                  class="space-y-4 pt-2"
+                >
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label for="dpoName" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1.5">Full Name *</label>
+                      <input
+                        id="dpoName"
+                        name="name"
+                        type="text"
+                        required
+                        placeholder="e.g. Juan Dela Cruz"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                      />
+                    </div>
+                    <div>
+                      <label for="dpoEmail" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1.5">Registered Email *</label>
+                      <input
+                        id="dpoEmail"
+                        name="email"
+                        type="email"
+                        required
+                        placeholder="you@example.com"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label for="dpoSubject" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1.5">Request Category</label>
+                    <select
+                      id="dpoSubject"
+                      name="subject"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    >
+                      <option value="Data Access Request (RA 10173)">Data Access Request (Copy of My Records)</option>
+                      <option value="Data Rectification / Correction">Data Rectification / Correction</option>
+                      <option value="Account & Document Erasure Request">Account &amp; Document Erasure Request</option>
+                      <option value="Shelter Sharing & Consent Question">Shelter Sharing &amp; Consent Question</option>
+                      <option value="General Privacy Inquiry">General Privacy Inquiry</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="dpoMessage" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-1.5">Inquiry Details *</label>
+                    <textarea
+                      id="dpoMessage"
+                      name="message"
+                      rows="3"
+                      required
+                      placeholder="Describe your privacy request or question for our Data Protection Officer..."
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    ></textarea>
+                  </div>
+                  <div
+                    id="inquiryErrorMessage"
+                    aria-live="polite"
+                    class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold"
+                  ></div>
+                  <div
+                    id="inquirySuccessMessage"
+                    aria-live="polite"
+                    class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold"
+                  >
+                    Your RA 10173 privacy inquiry has been received by our Quezon City DPO team.
+                  </div>
+                  <div class="flex items-center justify-between flex-wrap gap-3 pt-1">
+                    <span class="text-xs text-on-surface-variant">Direct DPO Contact: <strong>dpo@adoptly.ph</strong> • Quezon City HQ</span>
+                    <button
+                      id="submitInquiryBtn"
+                      type="submit"
+                      class="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold flex items-center gap-2 shadow-sm transition cursor-pointer"
+                    >
+                      <span class="material-symbols-outlined text-[18px]">send</span>
+                      <span>Submit Privacy Inquiry</span>
+                    </button>
+                  </div>
+                </form>
+              </article>
             </section>
           </div>
         </div>
+        <style>
+          @media print {
+            #navbar-placeholder, #footer-placeholder, aside, #pdfToast, .print\:hidden {
+              display: none !important;
+            }
+            body, main { background: #ffffff !important; color: #111827 !important; }
+            article { break-inside: avoid; box-shadow: none !important; border: 1px solid #e5e7eb !important; }
+          }
+        </style>
         <!-- Micro Toast for PDF generation feedback -->
         <div
           class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none p-space-md rounded-xl bg-inverse-surface text-inverse-on-surface shadow-2xl flex items-center gap-space-sm max-w-sm"
@@ -1155,13 +1287,29 @@
 
           sections.forEach((sec) => observer.observe(sec));
 
-          // Download PDF / Print legal notice
+          // Download clean offline policy copy
           const downloadBtn = document.getElementById("downloadPdfBtn");
           const toast = document.getElementById("pdfToast");
 
           if (downloadBtn) {
             downloadBtn.addEventListener("click", () => {
+              const articles = Array.from(document.querySelectorAll('article[id^="section-"]'))
+                .filter((a) => a.id !== "section-6");
+              const bodyHtml = articles.map((a) => `<section style="margin:0 0 24px;padding:18px;border:1px solid #e5e7eb;border-radius:12px;">${a.innerHTML}</section>`).join("\n");
+              const docHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Adoptly Privacy Policy v2.4</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#1f2937;line-height:1.65;}h1{color:#e05a4f;margin-bottom:4px;}h2,h3{color:#111827;} .material-symbols-outlined{display:none;}</style></head><body><h1>Adoptly Privacy Policy (v2.4)</h1><p style="color:#6b7280;font-size:13px;">NPC Registered • RA 10173 Compliant • Downloaded ${new Date().toLocaleString()}</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;">${bodyHtml}</body></html>`;
+              const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = "Adoptly-Privacy-Policy-v2.4.html";
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1500);
+
               if (toast) {
+                const titleEl = toast.querySelector("h5");
+                if (titleEl) titleEl.textContent = "Privacy Policy Downloaded";
                 toast.classList.remove("translate-y-24", "opacity-0");
                 toast.classList.add("translate-y-0", "opacity-100");
                 setTimeout(() => {
@@ -1169,7 +1317,6 @@
                   toast.classList.remove("translate-y-0", "opacity-100");
                 }, 3600);
               }
-              window.print();
             });
           }
         });
@@ -1179,8 +1326,11 @@
           if (event) event.preventDefault();
           const form = document.getElementById("privacyInquiryForm");
           const successMsg = document.getElementById("inquirySuccessMessage");
+          const errorMsg = document.getElementById("inquiryErrorMessage");
           const submitBtn = document.getElementById("submitInquiryBtn");
           if (!form) return false;
+          if (errorMsg) errorMsg.classList.add("hidden");
+          if (successMsg) successMsg.classList.add("hidden");
 
           const nameField = form.querySelector('input[name="name"], input[name="full_name"], input[type="text"]');
           const emailField = form.querySelector('input[type="email"]');
@@ -1196,7 +1346,10 @@
           };
 
           if (!payload.email || !payload.message) {
-            alert("Please enter your email address and inquiry details.");
+            if (errorMsg) {
+              errorMsg.textContent = "Please enter your email address and inquiry details.";
+              errorMsg.classList.remove("hidden");
+            }
             return false;
           }
 
@@ -1214,10 +1367,13 @@
             });
             const data = await res.json();
             if (!res.ok || !data.ok) {
-              alert(data.message || "Unable to submit your privacy inquiry. Please try again.");
+              if (errorMsg) {
+                errorMsg.textContent = data.message || "Unable to submit your privacy inquiry. Please try again.";
+                errorMsg.classList.remove("hidden");
+              }
               if (submitBtn) {
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">send</span> Submit Inquiry';
+                submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">send</span> Submit Privacy Inquiry';
               }
               return false;
             }
@@ -1229,13 +1385,19 @@
             if (submitBtn) {
               submitBtn.disabled = false;
               submitBtn.innerHTML =
-                '<span class="material-symbols-outlined text-[18px]">done</span> Sent';
+                '<span class="material-symbols-outlined text-[18px]">done</span> Submitted';
+              setTimeout(() => {
+                submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">send</span> Submit Privacy Inquiry';
+              }, 2600);
             }
           } catch (err) {
-            alert("Network error while submitting inquiry. Please try again.");
+            if (errorMsg) {
+              errorMsg.textContent = "Network error while submitting inquiry. Please try again.";
+              errorMsg.classList.remove("hidden");
+            }
             if (submitBtn) {
               submitBtn.disabled = false;
-              submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">send</span> Submit Inquiry';
+              submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">send</span> Submit Privacy Inquiry';
             }
           }
           return false;

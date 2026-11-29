@@ -183,7 +183,6 @@ $pickupHubs = [
         'hotline_tel' => '+63289124567',
         'landmarks' => '350 m south of LRT-2 Katipunan Station; across Blue Ridge Gate 1',
         'parking' => 'Free 2-hour adopter parking at Visitor Stalls 1–8 via East Bay Gate',
-        'maps_url' => 'https://maps.google.com/?q=114+Katipunan+Ave+Project+4+Quezon+City',
     ],
     'north_annex' => [
         'key' => 'north_annex',
@@ -199,7 +198,6 @@ $pickupHubs = [
         'hotline_tel' => '+63289241180',
         'landmarks' => 'Near Congressional Ave intersection; 5 mins from SM North / TriNoma',
         'parking' => 'Dedicated handover drop-off lane and Level B1 visitor parking',
-        'maps_url' => 'https://maps.google.com/?q=45+Mindanao+Ave+Bahay+Toro+Quezon+City',
     ],
     'makati_curbside' => [
         'key' => 'makati_curbside',
@@ -215,7 +213,6 @@ $pickupHubs = [
         'hotline_tel' => '+63288153409',
         'landmarks' => 'Beside Ayala Triangle Gardens; South Arcade drive-up via Villar St.',
         'parking' => '15-minute Curbside Express Bay directly outside the handover desk',
-        'maps_url' => 'https://maps.google.com/?q=88+Paseo+de+Roxas+Makati+City',
     ],
 ];
 
@@ -373,7 +370,47 @@ if ($postOverflow) {
         exit;
     }
     $logisticsErrorMsg = 'Could not save pickup preferences right now. Please try again.';
+} elseif ($isPostRequest && isset($_POST['action']) && $_POST['action'] === 'request_callback') {
+    $cbPhone = trim((string)($_POST['callback_phone'] ?? ''));
+    $cbWindow = trim((string)($_POST['callback_window'] ?? 'Afternoon (1:00 PM – 4:00 PM PHT)'));
+    $cbNote = trim((string)($_POST['callback_note'] ?? ''));
+    if ($cbPhone === '') {
+        $_SESSION['callback_saved_error'] = 'Please enter a reachable phone number for your handover counselor callback.';
+        header('Location: Dashboard_successfulApplication.php' . $appQuery . '#assistance-bar');
+        exit;
+    }
+    $cbList = is_array($formDataDecoded['callback_requests'] ?? null) ? $formDataDecoded['callback_requests'] : [];
+    $ticketCode = 'CB-' . strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $appRef), -4) ?: '8842') . '-' . (count($cbList) + 1);
+    $cbList[] = [
+        'ticket' => $ticketCode,
+        'stage' => 'Approval & Pickup Handover',
+        'phone' => mb_substr($cbPhone, 0, 40),
+        'window' => mb_substr($cbWindow, 0, 80),
+        'note' => mb_substr($cbNote, 0, 400),
+        'status' => 'Requested',
+        'created_at' => date('Y-m-d H:i:s'),
+    ];
+    $formDataDecoded['callback_requests'] = $cbList;
+    $pdo = db_get_connection();
+    $stmtCb = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $okCb = $stmtCb->execute([
+        ':fd' => json_encode($formDataDecoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ':id' => (int)$userApp['id'],
+    ]);
+    if ($okCb) {
+        $_SESSION['callback_saved_success'] = 'Handover callback request (' . $ticketCode . ') submitted for ' . $cbPhone . ' (' . $cbWindow . ').';
+    } else {
+        $_SESSION['callback_saved_error'] = 'Unable to log your callback request right now. Please try again.';
+    }
+    header('Location: Dashboard_successfulApplication.php' . $appQuery . '#assistance-bar');
+    exit;
 }
+
+$callbackSuccessMsg = (string)($_SESSION['callback_saved_success'] ?? '');
+$callbackErrorMsg = (string)($_SESSION['callback_saved_error'] ?? '');
+unset($_SESSION['callback_saved_success'], $_SESSION['callback_saved_error']);
+$handoverCallbacks = is_array($formDataDecoded['callback_requests'] ?? null) ? array_reverse($formDataDecoded['callback_requests']) : [];
+$handoverPhoneDefault = trim((string)($userApp['phone'] ?? ''));
 
 $rawHandoverSlot = trim((string)($userApp['interview_slot'] ?? ''));
 $estHandoverLabel = ($rawHandoverSlot !== '' && strcasecmp($rawHandoverSlot, 'Not Scheduled') !== 0)
@@ -1806,16 +1843,42 @@ $destLabelDisplay = $shelterLocationDisplay . ' Operations (' . $destChannelSuff
 </section>
 <!-- END: Section4Dossier -->
 <!-- BEGIN: AssistanceBar -->
-<div class="bg-white rounded-xl border border-gray-200 p-4 shadow-subtle flex flex-col sm:flex-row items-center justify-between text-xs gap-3">
+<div id="assistance-bar" class="bg-white rounded-xl border border-gray-200 p-4 shadow-subtle text-xs space-y-3">
+<?php if ($callbackSuccessMsg !== ''): ?>
+<div class="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+  ✓ <?= htmlspecialchars($callbackSuccessMsg) ?>
+</div>
+<?php elseif ($callbackErrorMsg !== ''): ?>
+<div class="px-3.5 py-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 font-semibold">
+  <?= htmlspecialchars($callbackErrorMsg) ?>
+</div>
+<?php endif; ?>
+<div class="flex flex-col sm:flex-row items-center justify-between gap-3">
 <span class="text-gray-600 font-medium text-center sm:text-left">Need to adjust plans or reschedule pickup?</span>
 <div class="flex items-center space-x-4">
-<a class="font-bold text-brand-coral hover:underline inline-flex items-center gap-1" href="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>">
-<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<button type="button" id="openHandoverCallbackBtn" class="font-bold text-brand-coral hover:underline inline-flex items-center gap-1 cursor-pointer">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
               Request Counselor Callback
-            </a>
+            </button>
 <span class="text-gray-300">|</span>
 <a class="text-gray-400 hover:text-red-600 transition-colors" href="Dashboard_userProfile.php<?= htmlspecialchars($appQuery) ?>">Back to Profile Dashboard</a>
 </div>
+</div>
+<?php if (!empty($handoverCallbacks)): ?>
+<div class="pt-3 border-t border-gray-100 space-y-1.5">
+  <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">LOGGED COUNSELOR CALLBACKS (<?= count($handoverCallbacks) ?>)</span>
+  <?php foreach (array_slice($handoverCallbacks, 0, 3) as $hcb): ?>
+  <div class="bg-stone-50 border border-gray-200/80 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <span class="font-bold text-brand-dark font-mono"><?= htmlspecialchars((string)($hcb['ticket'] ?? 'CB')) ?></span>
+      <span class="text-gray-600">• <?= htmlspecialchars((string)($hcb['phone'] ?? '')) ?> (<?= htmlspecialchars((string)($hcb['window'] ?? '')) ?>)</span>
+      <?php if (!empty($hcb['note'])): ?><p class="text-[11px] text-gray-500 mt-0.5">"<?= htmlspecialchars((string)$hcb['note']) ?>"</p><?php endif; ?>
+    </div>
+    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 uppercase"><?= htmlspecialchars((string)($hcb['status'] ?? 'Requested')) ?></span>
+  </div>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
 </div>
 <!-- END: AssistanceBar -->
 </div>
@@ -1878,15 +1941,54 @@ $destLabelDisplay = $shelterLocationDisplay . ' Operations (' . $destChannelSuff
       </div>
     </div>
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-      <a id="hubExternalMapsLink" href="<?= htmlspecialchars($selectedHub['maps_url']) ?>" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-gray-500 hover:text-brand-coral underline">
-        Open in Google Maps (requires internet) ↗
-      </a>
+      <button type="button" id="downloadHubDirectionsBtn" class="text-[11px] font-bold text-brand-coral hover:underline inline-flex items-center gap-1 cursor-pointer">
+        ↓ Save Offline Pickup Directions (.html)
+      </button>
       <div class="flex items-center justify-end gap-2">
         <button type="button" id="cancelFacilityMapBtn" class="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 transition cursor-pointer">Close</button>
         <button type="button" id="selectHubFromMapBtn" autofocus class="px-4 py-2 rounded-lg bg-brand-coral hover:bg-brand-coral-hover text-xs font-bold text-white shadow-sm transition cursor-pointer">Select This Pickup Hub</button>
       </div>
     </div>
   </div>
+</dialog>
+
+<!-- Handover Counselor Callback Request Modal -->
+<dialog id="handoverCallbackDialog" closedby="any" aria-labelledby="handoverCallbackTitle" class="p-0 rounded-2xl border border-gray-200 shadow-2xl w-[94vw] max-w-lg bg-white text-brand-dark m-auto overflow-hidden">
+  <div class="bg-brand-dark text-white px-6 py-4 flex items-center justify-between gap-4">
+    <div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">HANDOVER COORDINATION DESK</span>
+      <h1 id="handoverCallbackTitle" class="text-base font-bold text-white leading-snug">Request Counselor Callback</h1>
+    </div>
+    <form method="dialog" class="m-0">
+      <button type="submit" aria-label="Close callback request dialog" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold transition cursor-pointer">✕</button>
+    </form>
+  </div>
+  <form method="POST" action="Dashboard_successfulApplication.php<?= htmlspecialchars($appQuery) ?>" class="p-6 space-y-4 text-xs">
+    <input type="hidden" name="action" value="request_callback">
+    <p class="text-gray-600 leading-relaxed">
+      Need to adjust your pickup window, hub selection, or settlement details for <strong><?= htmlspecialchars($petTarget) ?></strong>? Our coordinator <strong><?= htmlspecialchars($reviewerName) ?></strong> will call you back.
+    </p>
+    <div>
+      <label for="handoverCbPhone" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Reachable Phone Number *</label>
+      <input id="handoverCbPhone" name="callback_phone" type="tel" required autofocus value="<?= htmlspecialchars($handoverPhoneDefault) ?>" placeholder="+63 917 555 0199" class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-brand-coral/30 focus:border-brand-coral">
+    </div>
+    <div>
+      <label for="handoverCbWindow" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Preferred Callback Window</label>
+      <select id="handoverCbWindow" name="callback_window" class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-brand-coral/30 focus:border-brand-coral">
+        <option value="Morning (9:00 AM – 12:00 PM PHT)">Morning (9:00 AM – 12:00 PM PHT)</option>
+        <option value="Afternoon (1:00 PM – 4:00 PM PHT)" selected>Afternoon (1:00 PM – 4:00 PM PHT)</option>
+        <option value="Late Afternoon (4:00 PM – 6:00 PM PHT)">Late Afternoon (4:00 PM – 6:00 PM PHT)</option>
+      </select>
+    </div>
+    <div>
+      <label for="handoverCbNote" class="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1">Message / Pickup Adjustment Note (Optional)</label>
+      <textarea id="handoverCbNote" name="callback_note" rows="3" placeholder="e.g. Requesting Saturday morning pickup or clarification on adoption fee..." class="w-full px-3.5 py-2.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-brand-coral/30 focus:border-brand-coral resize-y"></textarea>
+    </div>
+    <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+      <button type="button" id="cancelHandoverCallbackBtn" class="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 transition cursor-pointer">Cancel</button>
+      <button type="submit" class="px-4 py-2 rounded-lg bg-brand-coral hover:bg-brand-coral-hover text-xs font-bold text-white shadow-sm transition cursor-pointer">Submit Callback Request</button>
+    </div>
+  </form>
 </dialog>
 </main>
 <!-- END: MainContent -->
@@ -2200,7 +2302,7 @@ function handlePaymentProofSelected(inputEl) {
   const mapHotlineEl = document.getElementById('hubMapHotlineLink');
   const mapLandmarksEl = document.getElementById('hubMapLandmarksValue');
   const mapParkingEl = document.getElementById('hubMapParkingValue');
-  const mapExtLink = document.getElementById('hubExternalMapsLink');
+  const downloadHubDirBtn = document.getElementById('downloadHubDirectionsBtn');
   const mapTabs = Array.from(document.querySelectorAll('.map-hub-tab'));
   const closeMapBtn = document.getElementById('closeFacilityMapBtn');
   const cancelMapBtn = document.getElementById('cancelFacilityMapBtn');
@@ -2282,7 +2384,6 @@ function handlePaymentProofSelected(inputEl) {
     }
     if (mapLandmarksEl) mapLandmarksEl.textContent = meta.landmarks;
     if (mapParkingEl) mapParkingEl.textContent = meta.parking;
-    if (mapExtLink) mapExtLink.setAttribute('href', meta.maps_url);
 
     mapTabs.forEach(function(tab) {
       const isCurrent = tab.getAttribute('data-map-tab') === meta.key;
@@ -2326,6 +2427,28 @@ function handlePaymentProofSelected(inputEl) {
 
   if (closeMapBtn) closeMapBtn.addEventListener('click', closeFacilityMapModal);
   if (cancelMapBtn) cancelMapBtn.addEventListener('click', closeFacilityMapModal);
+  if (downloadHubDirBtn) {
+    downloadHubDirBtn.addEventListener('click', function() {
+      const meta = pickupHubsData[activeMapHubKey] || pickupHubsData.qc_primary;
+      const svgMarkup = buildHubMapSvg(meta.key);
+      const safeName = String(meta.tab_label || 'Hub').replace(/[^A-Za-z0-9]+/g, '-');
+      const slipHtml = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Adoptly Pickup Directions - ' + meta.name + '</title>' +
+        '<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:28px auto;padding:0 18px;color:#1F1F1F;line-height:1.6;}h1{color:#E05A4F;margin:0 0 6px;font-size:22px;}table{width:100%;border-collapse:collapse;margin-top:16px;}td{padding:10px 12px;border:1px solid #e5e7eb;font-size:13px;}td:first-child{font-weight:700;width:32%;background:#fafaf9;}</style></head><body>' +
+        '<h1>Adoptly Offline Pickup Directions</h1><p style="margin:0 0 14px;font-size:13px;color:#525252;">' + meta.name + ' • Ref ' + <?= json_encode($appRef) ?> + '</p>' +
+        '<div style="border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">' + svgMarkup + '</div>' +
+        '<table><tr><td>Street Address</td><td>' + meta.address + '</td></tr><tr><td>Hours &amp; Bay</td><td>' + meta.hours + ' • ' + meta.bay + '</td></tr><tr><td>Hotline</td><td>' + meta.hotline + '</td></tr><tr><td>Landmarks</td><td>' + meta.landmarks + '</td></tr><tr><td>Parking</td><td>' + meta.parking + '</td></tr></table>' +
+        '</body></html>';
+      const blob = new Blob([slipHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Adoptly-Pickup-Directions-' + safeName + '.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function() { URL.revokeObjectURL(url); }, 1500);
+    });
+  }
   if (selectHubBtn) {
     selectHubBtn.addEventListener('click', function() {
       const radioToSelect = hubRadios.find(function(r) { return r.value === activeMapHubKey; });
@@ -2335,6 +2458,37 @@ function handlePaymentProofSelected(inputEl) {
       }
       closeFacilityMapModal();
     });
+  }
+
+  if (mapDialog) {
+    mapDialog.addEventListener('close', function() { mapDialog.returnValue = ''; });
+  }
+  // Handover Counselor Callback Dialog
+  const handoverCbDialog = document.getElementById('handoverCallbackDialog');
+  const openHandoverCbBtn = document.getElementById('openHandoverCallbackBtn');
+  const cancelHandoverCbBtn = document.getElementById('cancelHandoverCallbackBtn');
+  if (openHandoverCbBtn && handoverCbDialog) {
+    openHandoverCbBtn.addEventListener('click', function() {
+      if (!handoverCbDialog.open) handoverCbDialog.showModal();
+    });
+  }
+  if (cancelHandoverCbBtn && handoverCbDialog) {
+    cancelHandoverCbBtn.addEventListener('click', function() { handoverCbDialog.close(); });
+  }
+  if (handoverCbDialog) {
+    handoverCbDialog.addEventListener('close', function() { handoverCbDialog.returnValue = ''; });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outsideCb = function(e) {
+        const r = handoverCbDialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let cbDownOutside = false;
+      handoverCbDialog.addEventListener('pointerdown', function(e) { cbDownOutside = outsideCb(e); });
+      handoverCbDialog.addEventListener('pointerup', function(e) {
+        if (cbDownOutside && outsideCb(e)) handoverCbDialog.close();
+        cbDownOutside = false;
+      });
+    }
   }
 
   // Fallback for browsers without native <dialog closedby="any"> light-dismiss

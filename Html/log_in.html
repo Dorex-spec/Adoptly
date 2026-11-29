@@ -116,9 +116,9 @@
                 <input checked name="remember_me" value="1" class="w-4 h-4 rounded text-brand border-charcoal-border focus:ring-brand focus:ring-offset-0 focus:ring-1 cursor-pointer" type="checkbox">
                 <span class="text-xs sm:text-sm text-charcoal-muted font-normal select-none">Remember me on this device</span>
               </label>
-              <a class="text-xs sm:text-sm font-semibold text-brand hover:text-brand-hover hover:underline" href="mailto:support@adoptly.ph?subject=Adoptly%20Password%20Reset" onclick="event.preventDefault(); showPopup('info', 'Password Reset', 'Please email support@adoptly.ph from your registered account email to request a password reset.');">
+              <button type="button" class="text-xs sm:text-sm font-semibold text-brand hover:text-brand-hover hover:underline cursor-pointer" onclick="openPasswordResetModal()">
                 Forgot password?
-              </a>
+              </button>
             </div>
 
             <!-- Primary Submission CTA -->
@@ -237,7 +237,80 @@
     </div>
   </div>
 
-  <!-- 2. Status Pop-up Notification Modal -->
+  <!-- 2. Admin-Verified Password Reset Modal -->
+  <dialog id="passwordResetDialog" closedby="any" aria-labelledby="pwrDialogTitle" class="adoptly-modal">
+    <div style="background:#FFFFFF;border:1px solid #EAE5E3;border-radius:22px;padding:24px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:left;color:#1c1917;font-family:'Poppins',sans-serif;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="width:38px;height:38px;border-radius:12px;background:#FFF5F4;border:1px solid #FFE1DD;color:#E05A4F;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🔑</span>
+          <div>
+            <h1 id="pwrDialogTitle" style="font-size:18px;font-weight:800;color:#1c1917;margin:0;line-height:1.25;">Admin-Verified Password Reset</h1>
+            <p style="font-size:12px;color:#6b7280;margin:2px 0 0;">Request a 6-digit verification code from Adoptly Admin.</p>
+          </div>
+        </div>
+        <form method="dialog" style="margin:0;">
+          <button type="submit" aria-label="Close password reset dialog" style="width:32px;height:32px;border-radius:9999px;border:1px solid #e5e7eb;background:#ffffff;color:#4b5563;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;">&times;</button>
+        </form>
+      </div>
+
+      <!-- Step Tabs -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#F6F3F2;padding:4px;border-radius:12px;margin-bottom:14px;">
+        <button type="button" id="pwrTabRequest" onclick="switchPasswordResetTab('request')" style="padding:8px 10px;border-radius:9px;font-size:12px;font-weight:700;border:none;cursor:pointer;transition:all .15s;">1. Request Admin Code</button>
+        <button type="button" id="pwrTabVerify" onclick="switchPasswordResetTab('verify')" style="padding:8px 10px;border-radius:9px;font-size:12px;font-weight:700;border:none;cursor:pointer;transition:all .15s;">2. Enter 6-Digit Code</button>
+      </div>
+
+      <div id="pwrBanner" style="display:none;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;margin-bottom:14px;font-weight:600;"></div>
+
+      <!-- Step 1: Request Code from Admin -->
+      <form id="pwrRequestForm" action="../php/log_in.php" method="POST" style="display:block;">
+        <input type="hidden" name="action" value="request_password_reset">
+        <p style="font-size:12px;color:#4b5563;margin:0 0 12px;line-height:1.55;">
+          Enter your registered Adoptly email. Your request will be sent to the <strong>Adoptly Admin Desk</strong> for verification, and an admin will issue your 6-digit reset code.
+        </p>
+        <label for="pwrRequestEmail" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin-bottom:5px;">Registered Account Email *</label>
+        <input type="email" id="pwrRequestEmail" name="reset_email" required autofocus class="prompt-input" placeholder="you@example.com">
+
+        <label for="pwrRequestReason" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin:8px 0 5px;">Note to Admin (Optional)</label>
+        <input type="text" id="pwrRequestReason" name="reset_reason" class="prompt-input" placeholder="e.g. Forgot password on new device">
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
+          <button type="button" class="popup-cancel-btn" onclick="closePasswordResetModal()">Cancel</button>
+          <button type="submit" class="popup-submit-btn">Send Request to Admin</button>
+        </div>
+      </form>
+
+      <!-- Step 2: Enter 6-Digit Admin Code & New Password -->
+      <form id="pwrVerifyForm" action="../php/log_in.php" method="POST" style="display:none;">
+        <input type="hidden" name="action" value="complete_password_reset">
+        <p style="font-size:12px;color:#4b5563;margin:0 0 12px;line-height:1.55;">
+          Once Adoptly Admin verifies your request and gives you your <strong>6-digit code</strong>, enter it below to update your password immediately.
+        </p>
+        <label for="pwrVerifyEmail" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin-bottom:5px;">Registered Account Email *</label>
+        <input type="email" id="pwrVerifyEmail" name="reset_email" required class="prompt-input" placeholder="you@example.com">
+
+        <label for="pwrResetCode" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin:8px 0 5px;">6-Digit Code from Admin *</label>
+        <input type="text" id="pwrResetCode" name="reset_code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="prompt-input" placeholder="000000" style="font-family:monospace;font-size:16px;font-weight:700;letter-spacing:0.22em;">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+          <div>
+            <label for="pwrNewPassword" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin-bottom:5px;">New Password *</label>
+            <input type="password" id="pwrNewPassword" name="new_password" required minlength="6" class="prompt-input" placeholder="Min. 6 chars">
+          </div>
+          <div>
+            <label for="pwrConfirmPassword" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#374151;margin-bottom:5px;">Confirm Password *</label>
+            <input type="password" id="pwrConfirmPassword" name="confirm_password" required minlength="6" class="prompt-input" placeholder="Re-enter">
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
+          <button type="button" class="popup-cancel-btn" onclick="closePasswordResetModal()">Cancel</button>
+          <button type="submit" class="popup-submit-btn">Verify Code &amp; Reset</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 3. Status Pop-up Notification Modal -->
   <div id="customPopup" class="popup-overlay">
     <div class="popup-card" style="text-align: center !important;">
       <div id="popupIcon" style="font-size: 42px; margin-bottom: 12px;"></div>
@@ -365,6 +438,81 @@
     function closePopup() {
       document.getElementById('customPopup').style.display = 'none';
     }
+
+    function switchPasswordResetTab(tab) {
+      var reqBtn = document.getElementById('pwrTabRequest');
+      var verBtn = document.getElementById('pwrTabVerify');
+      var reqForm = document.getElementById('pwrRequestForm');
+      var verForm = document.getElementById('pwrVerifyForm');
+      var isVerify = (tab === 'verify');
+      if (reqForm) reqForm.style.display = isVerify ? 'none' : 'block';
+      if (verForm) verForm.style.display = isVerify ? 'block' : 'none';
+      if (reqBtn) {
+        reqBtn.style.background = isVerify ? 'transparent' : '#FFFFFF';
+        reqBtn.style.color = isVerify ? '#6b7280' : '#E05A4F';
+        reqBtn.style.boxShadow = isVerify ? 'none' : '0 1px 3px rgba(0,0,0,0.08)';
+      }
+      if (verBtn) {
+        verBtn.style.background = isVerify ? '#FFFFFF' : 'transparent';
+        verBtn.style.color = isVerify ? '#E05A4F' : '#6b7280';
+        verBtn.style.boxShadow = isVerify ? '0 1px 3px rgba(0,0,0,0.08)' : 'none';
+      }
+    }
+
+    function openPasswordResetModal(state) {
+      var dlg = document.getElementById('passwordResetDialog');
+      if (!dlg) return;
+      var loginEmailEl = document.getElementById('email');
+      var seedEmail = (state && state.email) ? state.email : (loginEmailEl ? loginEmailEl.value.trim() : '');
+      var reqEm = document.getElementById('pwrRequestEmail');
+      var verEm = document.getElementById('pwrVerifyEmail');
+      if (reqEm && seedEmail) reqEm.value = seedEmail;
+      if (verEm && seedEmail) verEm.value = seedEmail;
+
+      var banner = document.getElementById('pwrBanner');
+      if (banner) {
+        if (state && state.message) {
+          banner.textContent = state.message;
+          banner.style.display = 'block';
+          banner.style.background = state.ok ? '#ecfdf5' : '#fef2f2';
+          banner.style.border = state.ok ? '1px solid #a7f3d0' : '1px solid #fecaca';
+          banner.style.color = state.ok ? '#065f46' : '#b91c1c';
+        } else {
+          banner.style.display = 'none';
+        }
+      }
+
+      switchPasswordResetTab((state && state.tab) ? state.tab : 'request');
+      if (!dlg.open) {
+        dlg.showModal();
+      }
+      if (state && state.tab === 'verify') {
+        var codeIn = document.getElementById('pwrResetCode');
+        if (codeIn) setTimeout(function () { codeIn.focus(); }, 40);
+      } else if (reqEm) {
+        setTimeout(function () { reqEm.focus(); }, 40);
+      }
+    }
+
+    function closePasswordResetModal() {
+      var dlg = document.getElementById('passwordResetDialog');
+      if (dlg && dlg.open) dlg.close();
+    }
+
+    (function () {
+      var dlg = document.getElementById('passwordResetDialog');
+      if (!dlg) return;
+      dlg.addEventListener('close', function () { dlg.returnValue = ''; });
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        var outside = function (e) {
+          var r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        var pressedOutside = false;
+        dlg.addEventListener('pointerdown', function (e) { pressedOutside = outside(e); });
+        dlg.addEventListener('pointerup', function (e) { if (pressedOutside && outside(e)) dlg.close(); });
+      }
+    })();
 
   </script>
 </body>

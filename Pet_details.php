@@ -134,6 +134,7 @@ $userDbApp = ($loggedInUser !== '') ? db_get_user_application($loggedInUser) : n
 $sessionTargetPet = trim((string)($_SESSION['adoptly']['answers']['target_pet'] ?? ($_SESSION['target_pet'] ?? '')));
 
 $hasAppliedForThisPet = false;
+$existingApplicationUrl = 'Dashboard_applicationReview.php';
 if ($isSubmitted) {
     if ($userDbApp && !empty($userDbApp['pet_name'])) {
         $hasAppliedForThisPet = (strcasecmp((string)$userDbApp['pet_name'], $petName) === 0);
@@ -142,6 +143,21 @@ if ($isSubmitted) {
     } else {
         // Fallback: If user submitted an application but target pet wasn't strictly filtered, treat as applied
         $hasAppliedForThisPet = true;
+    }
+    if ($hasAppliedForThisPet) {
+        $appRefParam = !empty($userDbApp['reference_id']) ? ('?app=' . rawurlencode((string)$userDbApp['reference_id'])) : '';
+        $mappedApp = $userDbApp ? db_map_application_to_user_milestone($userDbApp) : ['stage' => $milestoneStage, 'decision' => ($milestoneDecision ?? 'pending')];
+        $mStage = (int)($mappedApp['stage'] ?? 1);
+        $mDecision = (string)($mappedApp['decision'] ?? 'pending');
+        if ($mDecision === 'rejected') {
+            $existingApplicationUrl = 'Dashboard_Rejected.php' . $appRefParam;
+        } elseif ($mStage >= 3) {
+            $existingApplicationUrl = 'Dashboard_successfulApplication.php' . $appRefParam;
+        } elseif ($mStage === 2) {
+            $existingApplicationUrl = 'Dashboard_MeetAndGreet.php' . $appRefParam;
+        } else {
+            $existingApplicationUrl = 'Dashboard_applicationReview.php' . $appRefParam;
+        }
     }
 }
 
@@ -842,8 +858,8 @@ if (is_array($pet)) {
                   <?= $isPetAdopted ? 'Already Adopted' : 'Currently Unavailable' ?>
                 </span>
               <?php else: ?>
-                <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="block w-full py-3 rounded-xl bg-brand-primary text-white text-center font-bold text-sm tracking-wide hover:bg-brand-hover shadow transition-colors">
-                  <?= $hasAppliedForThisPet ? 'View / Update Application' : 'Start Application' ?>
+                <a href="<?= $hasAppliedForThisPet ? $escape($existingApplicationUrl) : ('Adoption_application_form.php?pet=' . rawurlencode($petName)) ?>" class="block w-full py-3 rounded-xl bg-brand-primary text-white text-center font-bold text-sm tracking-wide hover:bg-brand-hover shadow transition-colors">
+                  <?= $hasAppliedForThisPet ? 'Track Your Application →' : 'Start Application' ?>
                 </a>
               <?php endif; ?>
               <a href="mailto:helloadoptly@gmail.com?subject=Inquiry%20regarding%20<?= rawurlencode($petName) ?>%20(Ref:%20Adoptly)" class="block w-full py-2.5 rounded-xl bg-brand-subtle text-brand-primary text-center font-bold text-sm tracking-wide hover:bg-[#f6ded9] transition-colors">
@@ -1104,7 +1120,7 @@ if (is_array($pet)) {
               <span class="text-[10px] text-gray-500">Applications closed</span>
             </div>
           <?php else: ?>
-            <a href="Adoption_application_form.php?pet=<?= rawurlencode($petName) ?>" class="group flex flex-col items-center text-center relative z-10 transition-transform hover:scale-105" title="Click to fill or review adoption application for <?= $escape($petName) ?>">
+            <a href="<?= $hasAppliedForThisPet ? $escape($existingApplicationUrl) : ('Adoption_application_form.php?pet=' . rawurlencode($petName)) ?>" class="group flex flex-col items-center text-center relative z-10 transition-transform hover:scale-105" title="<?= $hasAppliedForThisPet ? ('Track your submitted adoption application for ' . $escape($petName)) : ('Click to fill adoption application for ' . $escape($petName)) ?>">
               <?php if ($hasAppliedForThisPet): ?>
                 <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center mb-2 ring-4 ring-[#fdf2ee] shadow-sm">
                   ✓

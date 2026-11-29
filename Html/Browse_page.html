@@ -24,6 +24,51 @@ tailwind.config = {
   }
 }
 </script>
+<style>
+  #filterForm input[type="radio"],
+  #filterForm input[type="checkbox"] {
+    accent-color: #D96552;
+  }
+  #filterForm input.type-filter {
+    border-radius: 9999px;
+  }
+  #filterForm input.type-filter:checked {
+    background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3ccircle cx='8' cy='8' r='3'/%3e%3c/svg%3e");
+    background-size: 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .adoptly-filter-scroll {
+    --scrollbar-thumb: rgba(217, 101, 82, 0.28);
+    --scrollbar-track: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-gutter: stable;
+  }
+  .adoptly-filter-scroll:hover {
+    --scrollbar-thumb: rgba(217, 101, 82, 0.52);
+  }
+  @supports not (scrollbar-color: auto) {
+    .adoptly-filter-scroll {
+      scrollbar-width: auto;
+    }
+    .adoptly-filter-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .adoptly-filter-scroll::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+      border-radius: 9999px;
+    }
+    .adoptly-filter-scroll::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 9999px;
+    }
+    .adoptly-filter-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(217, 101, 82, 0.55);
+    }
+  }
+</style>
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-rose-100 selection:text-brand">
 
@@ -44,7 +89,7 @@ tailwind.config = {
 
   <div class="flex flex-col lg:flex-row items-start gap-8">
     <!-- Filter Sidebar -->
-    <aside class="w-full lg:w-[310px] flex-shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+    <aside class="adoptly-filter-scroll w-full lg:w-[310px] flex-shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
       <div class="bg-white rounded-3xl p-6 shadow-sm border border-[#F3EBE7]">
         <div class="mb-5">
           <h2 class="text-xl font-bold text-brand tracking-tight">Filter Results</h2>
@@ -62,13 +107,12 @@ tailwind.config = {
               <i class="fa-solid fa-chevron-down text-brand text-xs chevron shrink-0" aria-hidden="true"></i>
             </div>
             <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600" id="typeFilterContainer">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="All" checked> All Animals</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Dog"> Dogs</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Cat"> Cats</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Rabbit"> Rabbits</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Bird"> Birds / Parrots</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Hamster"> Hamsters</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded text-brand focus:ring-brand" value="Other"> Other Pets</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="All" checked> All Animals</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="Dog"> Dogs</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="Cat"> Cats</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="Rabbit"> Rabbits</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="Bird"> Birds / Parrots</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="typeFilter" class="type-filter rounded-full text-brand focus:ring-brand" value="Hamster"> Hamsters</label>
             </div>
             <!-- Hidden native select for backwards compatibility / URL query handling -->
             <select id="filterType" class="hidden">
@@ -78,7 +122,6 @@ tailwind.config = {
               <option value="Rabbit">Rabbits</option>
               <option value="Bird">Birds</option>
               <option value="Hamster">Hamsters</option>
-              <option value="Other">Other Pets</option>
             </select>
           </div>
 
@@ -91,8 +134,8 @@ tailwind.config = {
               </div>
               <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600 max-h-52 overflow-y-auto" id="breedRadioContainer">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="All" checked> Any Breed</label>
+            <div class="adoptly-filter-scroll filter-content hidden mt-2 pl-2 pr-1.5 space-y-2 text-xs text-gray-600 max-h-52 overflow-y-auto" id="breedRadioContainer">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand focus:ring-brand" value="All" checked> Any Breed</label>
             </div>
             <!-- Hidden native select for backwards compatibility / URL query handling -->
             <select id="filterBreed" class="hidden">
@@ -123,13 +166,13 @@ tailwind.config = {
               </div>
               <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div id="ageFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="baby"> Baby</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="kitten"> Kitten</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="puppy"> Puppy</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="young"> Young</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="adult"> Adult</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand" value="senior"> Senior</label>
+            <div id="ageFilterContainer" class="adoptly-filter-scroll filter-content hidden mt-2 pl-2 pr-1.5 space-y-2 text-xs text-gray-600 max-h-52 overflow-y-auto">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="baby"> Baby</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="kitten"> Kitten</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="puppy"> Puppy</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="young"> Young</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="adult"> Adult</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="ageFilter" class="age-filter rounded-full text-brand focus:ring-brand" value="senior"> Senior</label>
             </div>
           </div>
 
@@ -173,11 +216,11 @@ tailwind.config = {
               </div>
               <i class="fa-solid fa-chevron-down text-brand text-xs chevron" aria-hidden="true"></i>
             </div>
-            <div id="colorFilterContainer" class="filter-content hidden mt-2 pl-2 space-y-2 text-xs text-gray-600">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="black"> Black</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="white"> White</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="brown"> Brown</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand" value="mixed"> Mixed</label>
+            <div id="colorFilterContainer" class="adoptly-filter-scroll filter-content hidden mt-2 pl-2 pr-1.5 space-y-2 text-xs text-gray-600 max-h-52 overflow-y-auto">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand focus:ring-brand" value="black"> Black</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand focus:ring-brand" value="white"> White</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand focus:ring-brand" value="brown"> Brown</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="colorFilter" class="color-filter rounded-full text-brand focus:ring-brand" value="mixed"> Mixed</label>
             </div>
           </div>
 
@@ -771,7 +814,6 @@ document.addEventListener('DOMContentLoaded', () => {
         normalizedSet.add('Bird');
         normalizedSet.add('Rabbit');
         normalizedSet.add('Hamster');
-        normalizedSet.add('Other');
       }
     });
 
@@ -990,7 +1032,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const allLabel = document.createElement('label');
       allLabel.className = 'flex items-center gap-2 cursor-pointer';
-      allLabel.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="All" ${newChecked === 'All' ? 'checked' : ''}> Any Breed`;
+      allLabel.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand focus:ring-brand" value="All" ${newChecked === 'All' ? 'checked' : ''}> Any Breed`;
       container.appendChild(allLabel);
 
       breeds.forEach(b => {
@@ -998,7 +1040,7 @@ document.addEventListener('DOMContentLoaded', () => {
         l.className = 'flex items-center gap-2 cursor-pointer';
         const isChecked = (newChecked && newChecked.toLowerCase() === b.toLowerCase()) ? 'checked' : '';
         const safeBreedOpt = escapeHtml(b);
-        l.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand" value="${safeBreedOpt}" ${isChecked}> ${safeBreedOpt}`;
+        l.innerHTML = `<input type="radio" name="breedFilter" class="breed-filter rounded-full text-brand focus:ring-brand" value="${safeBreedOpt}" ${isChecked}> ${safeBreedOpt}`;
         container.appendChild(l);
       });
 
@@ -1164,7 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const input = document.createElement('input');
         input.type = 'radio';
         input.name = name;
-        input.className = `${def.cls} rounded-full text-brand`;
+        input.className = `${def.cls} rounded-full text-brand focus:ring-brand`;
         input.value = value;
         input.checked = value === selection[name];
         const text = value === 'all' ? 'All' : (def.labels?.[value] || def.label?.(value) || value.charAt(0).toUpperCase() + value.slice(1));
@@ -1237,6 +1279,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const filterForm = document.getElementById('filterForm') || document.querySelector('aside form');
   if (filterForm) {
     filterForm.addEventListener('change', (e) => {
+      const radio = e.target.closest('input[type="radio"]');
+      if (radio && radio.name && radio.checked) {
+        if (activeFilterRadios.get(radio.name) !== radio) {
+          activeFilterRadios.set(radio.name, radio);
+          handleFilterSelect(radio);
+        }
+        return;
+      }
+
       const cb = e.target.closest('input[type="checkbox"][name="typeFilter"]');
       if (!cb) return;
 

@@ -1319,7 +1319,7 @@ if (!function_exists('labelFor')) {
       font-family: Poppins, sans-serif;
       font-weight: 400;
       color: var(--ink);
-      background: #332b27 url('https://images.unsplash.com/photo-1718885433034-908d5bca08cf?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=88&w=2000') center/cover fixed no-repeat
+      background: #332b27 url('photos/About us/about_as bg pic.webp') center/cover fixed no-repeat
     }
 
     body:before {

@@ -271,14 +271,134 @@
             <h3>Contact Support Team</h3>
             <p class="muted small">Have specific questions about requirements, veterinary care or special adoptions?</p>
           </div>
-          <a href="https://www.facebook.com/share/1GYJLEyYbJ/" target="_blank" rel="noopener noreferrer" class="btn btn-dark small">Contact Support Team</a>
+          <button type="button" id="openSupportModalBtn" class="btn btn-dark small" style="cursor:pointer;">Contact Support Team</button>
         </div>
       </div>
     </div>
   </section>
 </main>
 
+<!-- Offline Support Inquiry Dialog -->
+<dialog id="supportInquiryDialog" class="adoptly-modal" closedby="any" aria-labelledby="supportDialogTitle">
+  <div style="background:#FFFFFF;border:1px solid #EAE5E3;border-radius:22px;padding:24px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:left;color:#1F1F1F;font-family:'Poppins',system-ui,-apple-system,sans-serif;">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+      <div>
+        <span style="display:inline-block;padding:3px 10px;border-radius:9999px;background:#FFE1DD;color:#E05A4F;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:6px;">Adoptly Help Desk</span>
+        <h1 id="supportDialogTitle" style="margin:0;font-size:20px;font-weight:800;line-height:1.25;">Contact Adoption Support</h1>
+        <p style="margin:4px 0 0;font-size:12px;color:#6B7280;line-height:1.5;">Send a question directly to our Quezon City adoption counselors (works offline on XAMPP).</p>
+      </div>
+      <form method="dialog" style="margin:0;">
+        <button type="submit" aria-label="Close support dialog" style="width:32px;height:32px;border-radius:9999px;border:1px solid #E5E7EB;background:#FFFFFF;color:#4B5563;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;">&times;</button>
+      </form>
+    </div>
+
+    <div style="background:#FAF7F5;border:1px solid #EAE5E3;border-radius:12px;padding:10px 12px;font-size:12px;color:#4B5563;margin-bottom:14px;">
+      <strong style="color:#1F1F1F;">Direct Shelter Desk:</strong> support@adoptly.ph &bull; +63 917 555 0199 &bull; Daily 9:00 AM – 6:00 PM PHT
+    </div>
+
+    <form id="supportInquiryForm" style="display:flex;flex-direction:column;gap:10px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="supportName" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#374151;margin-bottom:4px;">Full Name *</label>
+          <input id="supportName" name="name" type="text" required autofocus placeholder="Your name" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid #D1D5DB;font-size:13px;box-sizing:border-box;">
+        </div>
+        <div>
+          <label for="supportEmail" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#374151;margin-bottom:4px;">Email Address *</label>
+          <input id="supportEmail" name="email" type="email" required placeholder="you@example.com" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid #D1D5DB;font-size:13px;box-sizing:border-box;">
+        </div>
+      </div>
+      <div>
+        <label for="supportTopic" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#374151;margin-bottom:4px;">Topic</label>
+        <select id="supportTopic" name="topic" style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid #D1D5DB;font-size:13px;background:#FFFFFF;box-sizing:border-box;">
+          <option value="Adoption Requirements">Adoption Requirements &amp; Documents</option>
+          <option value="Application Status">Application Status &amp; Timeline</option>
+          <option value="Veterinary & Health Records">Veterinary &amp; Health Records</option>
+          <option value="Meet & Greet / Home Check">Meet &amp; Greet / Home Check</option>
+          <option value="Special Needs Adoptions">Special Needs Adoptions</option>
+          <option value="General Adoption Question">General Adoption Question</option>
+        </select>
+      </div>
+      <div>
+        <label for="supportMessage" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#374151;margin-bottom:4px;">Your Question *</label>
+        <textarea id="supportMessage" name="message" rows="3" required placeholder="Tell our counselors how we can help..." style="width:100%;padding:9px 12px;border-radius:10px;border:1px solid #D1D5DB;font-size:13px;box-sizing:border-box;resize:vertical;"></textarea>
+      </div>
+      <div id="supportFeedback" aria-live="polite" style="display:none;padding:10px 12px;border-radius:10px;font-size:12px;font-weight:600;line-height:1.5;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
+        <button type="button" id="cancelSupportDialogBtn" style="padding:9px 16px;border-radius:9999px;border:1px solid #D1D5DB;background:#FFFFFF;color:#374151;font-size:13px;font-weight:600;cursor:pointer;">Close</button>
+        <button type="submit" id="submitSupportBtn" style="padding:9px 18px;border-radius:9999px;border:none;background:#E05A4F;color:#FFFFFF;font-size:13px;font-weight:700;cursor:pointer;">Send Support Inquiry</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <div id="footer-placeholder"></div>
 <script src="../Js/Components.js"></script>
+<script>
+  (function () {
+    var openBtn = document.getElementById('openSupportModalBtn');
+    var dlg = document.getElementById('supportInquiryDialog');
+    var cancelBtn = document.getElementById('cancelSupportDialogBtn');
+    var form = document.getElementById('supportInquiryForm');
+    var fb = document.getElementById('supportFeedback');
+    var submitBtn = document.getElementById('submitSupportBtn');
+    if (!openBtn || !dlg) return;
+
+    openBtn.addEventListener('click', function () {
+      if (fb) fb.style.display = 'none';
+      if (!dlg.open) dlg.showModal();
+    });
+    if (cancelBtn) cancelBtn.addEventListener('click', function () { dlg.close(); });
+    dlg.addEventListener('close', function () { dlg.returnValue = ''; });
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      var outside = function (e) {
+        var r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      var pressedOutside = false;
+      dlg.addEventListener('pointerdown', function (e) { pressedOutside = outside(e); });
+      dlg.addEventListener('pointerup', function (e) { if (pressedOutside && outside(e)) dlg.close(); });
+    }
+
+    if (form) {
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          var res = await fetch('../php/public_actions.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'support_inquiry',
+              name: (document.getElementById('supportName') || {}).value || '',
+              email: (document.getElementById('supportEmail') || {}).value || '',
+              topic: (document.getElementById('supportTopic') || {}).value || '',
+              message: (document.getElementById('supportMessage') || {}).value || ''
+            })
+          });
+          var data = await res.json();
+          if (fb) {
+            fb.style.display = 'block';
+            fb.textContent = data.message || (data.ok ? 'Support inquiry submitted!' : 'Failed to submit.');
+            fb.style.background = data.ok ? '#ECFDF5' : '#FEF2F2';
+            fb.style.border = data.ok ? '1px solid #A7F3D0' : '1px solid #FECACA';
+            fb.style.color = data.ok ? '#065F46' : '#B91C1C';
+          }
+          if (data.ok) form.reset();
+        } catch (err) {
+          if (fb) {
+            fb.style.display = 'block';
+            fb.textContent = 'Could not reach local XAMPP server. Please try again.';
+            fb.style.background = '#FEF2F2';
+            fb.style.border = '1px solid #FECACA';
+            fb.style.color = '#B91C1C';
+          }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+  })();
+</script>
 </body>
 </html>

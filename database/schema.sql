@@ -1,7 +1,7 @@
 -- ========================================================
 -- Adoptly Animal Shelter System - Unified Database Schema
 -- Local XAMPP MySQL / MariaDB (phpMyAdmin)
--- Matches all 9 live tables used by database/db.php
+-- Matches all 12 live tables used by database/db.php
 -- ========================================================
 
 CREATE DATABASE IF NOT EXISTS `adoptly_db`
@@ -195,4 +195,52 @@ CREATE TABLE IF NOT EXISTS `alert_states` (
     `note` TEXT NULL,
     `snoozed_until` DATETIME NULL DEFAULT NULL,
     `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- 10. Table structure for `password_reset_requests`
+-- --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `password_reset_requests` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `user_email` VARCHAR(150) NOT NULL,
+    `user_name` VARCHAR(150) DEFAULT '',
+    `reason` TEXT NULL,
+    `status` VARCHAR(30) NOT NULL DEFAULT 'pending',
+    `reset_code` VARCHAR(12) DEFAULT '',
+    `issued_by` VARCHAR(150) DEFAULT '',
+    `admin_note` TEXT NULL,
+    `expires_at` DATETIME NULL DEFAULT NULL,
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_pwr_email` (`user_email`),
+    INDEX `idx_pwr_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- 11. Table structure for `donation_pledges`
+-- --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `donation_pledges` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `donor_name` VARCHAR(150) NOT NULL,
+    `donor_email` VARCHAR(150) NOT NULL,
+    `channel` VARCHAR(40) NOT NULL,
+    `amount_php` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `reference_no` VARCHAR(120) DEFAULT '',
+    `message` TEXT NULL,
+    `status` VARCHAR(40) DEFAULT 'recorded',
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_don_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+-- 12. Table structure for `support_inquiries`
+-- --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `support_inquiries` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `name` VARCHAR(150) DEFAULT '',
+    `email` VARCHAR(150) NOT NULL,
+    `topic` VARCHAR(100) DEFAULT 'General Adoption Question',
+    `message` TEXT NOT NULL,
+    `status` VARCHAR(40) DEFAULT 'open',
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

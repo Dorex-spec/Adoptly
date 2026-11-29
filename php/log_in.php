@@ -10,6 +10,8 @@ $popupTitle = '';
 $popupMessage = '';
 $showTwoFactorModal = false;
 $twoFactorError = '';
+$passwordResetModalState = null;
+$prefillLoginEmail = '';
 
 // Capture target pet if redirected from adoption attempt
 if (!empty($_GET['pet'])) {
@@ -105,7 +107,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if ($postAction === 'verify_2fa') {
+    if ($postAction === 'request_password_reset') {
+        $resetEmail = strtolower(trim((string)($_POST['reset_email'] ?? '')));
+        $resetReason = trim((string)($_POST['reset_reason'] ?? ''));
+        $res = db_create_password_reset_request($resetEmail, $resetReason);
+        $passwordResetModalState = [
+            'tab' => !empty($res['ok']) ? 'verify' : 'request',
+            'email' => $resetEmail,
+            'ok' => !empty($res['ok']),
+            'message' => (string)($res['message'] ?? ''),
+        ];
+    } elseif ($postAction === 'complete_password_reset') {
+        $resetEmail = strtolower(trim((string)($_POST['reset_email'] ?? '')));
+        $resetCode = trim((string)($_POST['reset_code'] ?? ''));
+        $newPass = (string)($_POST['new_password'] ?? '');
+        $confirmPass = (string)($_POST['confirm_password'] ?? '');
+
+        if ($newPass !== $confirmPass) {
+            $passwordResetModalState = [
+                'tab' => 'verify',
+                'email' => $resetEmail,
+                'ok' => false,
+                'message' => 'New password and confirmation do not match. Please re-enter them.',
+            ];
+        } else {
+            $res = db_complete_password_reset_with_code($resetEmail, $resetCode, $newPass);
+            if (!empty($res['ok'])) {
+                $popupType = 'success';
+                $popupTitle = 'Password Reset Complete';
+                $popupMessage = (string)$res['message'];
+                $prefillLoginEmail = $resetEmail;
+            } else {
+                $passwordResetModalState = [
+                    'tab' => 'verify',
+                    'email' => $resetEmail,
+                    'ok' => false,
+                    'message' => (string)($res['message'] ?? 'Unable to reset password.'),
+                ];
+            }
+        }
+    } elseif ($postAction === 'verify_2fa') {
         $pending = is_array($_SESSION['pending_2fa'] ?? null) ? $_SESSION['pending_2fa'] : null;
         $submittedCode = trim((string)($_POST['two_factor_code'] ?? ''));
         if (!$pending || empty($pending['email']) || time() > (int)($pending['expires'] ?? 0)) {
@@ -232,9 +273,19 @@ include __DIR__ . '/../Html/log_in.html';
       );
     });
   </script>
+<?php elseif (is_array($passwordResetModalState)): ?>
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      openPasswordResetModal(<?= json_encode($passwordResetModalState, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+    });
+  </script>
 <?php elseif (!empty($popupType)): ?>
   <script>
     document.addEventListener('DOMContentLoaded', function() {
+      <?php if ($prefillLoginEmail !== ''): ?>
+      var emField = document.getElementById('email');
+      if (emField) { emField.value = <?= json_encode($prefillLoginEmail, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>; handleEmailInput(); }
+      <?php endif; ?>
       showPopup(
         <?= json_encode($popupType, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         <?= json_encode($popupTitle, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,

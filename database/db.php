@@ -115,7 +115,7 @@ function db_initialize_tables(PDO $pdo, string $driver = 'mysql'): void
     }
     $initialized = true;
 
-    // Fast check: skip heavy DDL & migrations if all 9 tables & latest columns already exist
+    // Fast check: skip heavy DDL & migrations if all 12 tables & latest columns already exist
     try {
         $existingTables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN) ?: [];
         $requiredTables = [
@@ -128,6 +128,9 @@ function db_initialize_tables(PDO $pdo, string $driver = 'mysql'): void
             'newsletter_subscribers',
             'privacy_inquiries',
             'alert_states',
+            'password_reset_requests',
+            'donation_pledges',
+            'support_inquiries',
         ];
         $allPresent = count(array_diff($requiredTables, $existingTables)) === 0;
         if ($allPresent) {
@@ -320,6 +323,45 @@ function db_initialize_tables(PDO $pdo, string $driver = 'mysql'): void
         `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
         INDEX `idx_staff_audit_email` (`staff_email`),
         INDEX `idx_staff_audit_created` (`created_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `password_reset_requests` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `user_email` VARCHAR(150) NOT NULL,
+        `user_name` VARCHAR(150) DEFAULT '',
+        `reason` TEXT NULL,
+        `status` VARCHAR(30) NOT NULL DEFAULT 'pending',
+        `reset_code` VARCHAR(12) DEFAULT '',
+        `issued_by` VARCHAR(150) DEFAULT '',
+        `admin_note` TEXT NULL,
+        `expires_at` DATETIME NULL DEFAULT NULL,
+        `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+        `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX `idx_pwr_email` (`user_email`),
+        INDEX `idx_pwr_status` (`status`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `donation_pledges` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `donor_name` VARCHAR(150) NOT NULL,
+        `donor_email` VARCHAR(150) NOT NULL,
+        `channel` VARCHAR(40) NOT NULL,
+        `amount_php` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        `reference_no` VARCHAR(120) DEFAULT '',
+        `message` TEXT NULL,
+        `status` VARCHAR(40) DEFAULT 'recorded',
+        `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX `idx_don_created` (`created_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `support_inquiries` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `name` VARCHAR(150) DEFAULT '',
+        `email` VARCHAR(150) NOT NULL,
+        `topic` VARCHAR(100) DEFAULT 'General Adoption Question',
+        `message` TEXT NOT NULL,
+        `status` VARCHAR(40) DEFAULT 'open',
+        `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
     // Ensure newly added pet_listings columns exist on pre-existing local XAMPP databases
@@ -3181,6 +3223,52 @@ function db_get_operational_alerts(): array
         }
     }
 
+    // Surface pending adopter password-reset requests needing Admin 6-digit verification code
+    try {
+        $pwrStmt = $pdo->query("SELECT * FROM password_reset_requests WHERE status = 'pending' ORDER BY id DESC");
+        $pwrRows = $pwrStmt ? $pwrStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        foreach ($pwrRows as $pwr) {
+            $pwrId = (int)($pwr['id'] ?? 0);
+            if ($pwrId <= 0) continue;
+            $alertId = 'PWR-' . $pwrId;
+            $dbStateRow = $dbStates[$alertId] ?? null;
+            $dbState = (string)($dbStateRow['state'] ?? '');
+            $isSessionResolved = isset($resolvedIds[$alertId]) || in_array($alertId, $resolvedIds, true);
+            if ($dbState === 'resolved' || $isSessionResolved) continue;
+
+            $createdTs = !empty($pwr['created_at']) ? (strtotime((string)$pwr['created_at']) ?: time()) : time();
+            $ageSec = max(0, time() - $createdTs);
+            $isSessionRead = isset($readIds[$alertId]) || in_array($alertId, $readIds, true);
+            $isUnread = !in_array($dbState, ['read', 'snoozed', 'assigned'], true) && !$isSessionRead;
+            $alertStatus = ($dbState === 'snoozed') ? 'snoozed' : ($dbState === 'assigned' ? 'assigned' : ($isUnread ? 'unread' : 'read'));
+            $uName = trim((string)($pwr['user_name'] ?? '')) ?: 'Adoptly Member';
+            $uEmail = strtolower(trim((string)($pwr['user_email'] ?? '')));
+            $reasonTxt = trim((string)($pwr['reason'] ?? ''));
+
+            array_unshift($alerts, [
+                'id' => $alertId,
+                'app_id' => 0,
+                'type' => 'doc_verification',
+                'category_label' => 'Password Reset Request',
+                'severity' => 'critical',
+                'time_ago' => db_human_time_ago($ageSec),
+                'pet_name' => 'Account Recovery',
+                'pet_meta' => 'Adopter Password Reset (#' . $pwrId . ')',
+                'pet_bay' => 'Quezon City HQ Security Desk',
+                'applicant_name' => $uName,
+                'applicant_email' => $uEmail,
+                'applicant_phone' => 'Adopter Login Portal',
+                'stage' => 'Admin Verification',
+                'sla_status' => 'Awaiting Admin 6-Digit Reset Code',
+                'details' => $uName . ' (' . $uEmail . ') requested a password reset code.' . ($reasonTxt !== '' ? ' Note: ' . $reasonTxt : ''),
+                'status' => $alertStatus,
+                'assigned_to' => !empty($dbStateRow['assigned_to']) ? $dbStateRow['assigned_to'] : '',
+                'primary_action' => 'Verify & Issue 6-Digit Code',
+                'action_link' => 'Adopters_and_User_Management_V1.php?q=' . rawurlencode($uEmail) . '#password-resets',
+            ]);
+        }
+    } catch (Throwable $_) {}
+
     return $alerts;
 }
 
@@ -4634,4 +4722,254 @@ function db_consume_user_2fa_backup_code(string $email, string $inputCode): bool
         $_SESSION['security_settings'] = $sec;
     }
     return true;
+}
+
+/**
+ * Create an adopter password reset request pending Admin verification & 6-digit code issuance.
+ */
+function db_create_password_reset_request(string $email, string $reason = ''): array
+{
+    $email = strtolower(trim($email));
+    $reason = trim($reason);
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'message' => 'Please enter a valid registered email address.'];
+    }
+    $user = db_get_user($email);
+    if (!$user) {
+        return ['ok' => false, 'message' => 'No Adoptly adopter account was found for that email address.'];
+    }
+    $susp = db_is_user_suspended($email);
+    if (!empty($susp['blocked'])) {
+        return ['ok' => false, 'message' => 'This account is currently suspended or blacklisted. Please contact shelter administration directly.'];
+    }
+
+    $pdo = db_get_connection();
+    $userName = trim((string)($user['full_name'] ?? 'Adoptly Member'));
+    // Supersede older uncompleted pending requests for the same email so admin sees one clean open request
+    $pdo->prepare("UPDATE password_reset_requests SET status = 'superseded', updated_at = CURRENT_TIMESTAMP WHERE LOWER(TRIM(user_email)) = :em AND status = 'pending'")
+        ->execute([':em' => $email]);
+
+    $stmt = $pdo->prepare("INSERT INTO password_reset_requests (user_email, user_name, reason, status) VALUES (:em, :nm, :rsn, 'pending')");
+    $stmt->execute([
+        ':em' => $email,
+        ':nm' => $userName,
+        ':rsn' => $reason !== '' ? $reason : 'Requested password reset from login page',
+    ]);
+    $reqId = (int)$pdo->lastInsertId();
+    return [
+        'ok' => true,
+        'id' => $reqId,
+        'email' => $email,
+        'user_name' => $userName,
+        'message' => 'Password reset request #' . $reqId . ' has been sent to the Adoptly Admin team. Once an admin verifies your account and gives you your 6-digit code, enter it below to set a new password.',
+    ];
+}
+
+/**
+ * Fetch adopter password reset requests (most recent first).
+ */
+function db_get_password_reset_requests(?string $status = null, int $limit = 50): array
+{
+    try {
+        $pdo = db_get_connection();
+        $limit = max(1, min(200, $limit));
+        if ($status !== null && trim($status) !== '') {
+            $stmt = $pdo->prepare("SELECT * FROM password_reset_requests WHERE status = :st ORDER BY id DESC LIMIT {$limit}");
+            $stmt->execute([':st' => trim($status)]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+        return $pdo->query("SELECT * FROM password_reset_requests WHERE status <> 'superseded' ORDER BY FIELD(status, 'pending', 'code_issued', 'completed', 'rejected'), id DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $_) {
+        return [];
+    }
+}
+
+/**
+ * Admin verifies a password reset request and generates a single-use 6-digit verification code (valid 30 minutes).
+ */
+function db_issue_password_reset_code(int $requestId, string $adminActor, string $adminNote = ''): array
+{
+    if ($requestId <= 0) {
+        return ['ok' => false, 'message' => 'Invalid password reset request ID.'];
+    }
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("SELECT * FROM password_reset_requests WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $requestId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        return ['ok' => false, 'message' => 'Password reset request not found.'];
+    }
+    $code = sprintf('%06d', random_int(0, 999999));
+    $expiresAt = date('Y-m-d H:i:s', time() + 30 * 60);
+    $upd = $pdo->prepare("UPDATE password_reset_requests SET status = 'code_issued', reset_code = :code, issued_by = :by, admin_note = :note, expires_at = :exp, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $upd->execute([
+        ':code' => $code,
+        ':by' => trim($adminActor) !== '' ? trim($adminActor) : 'Shelter Admin',
+        ':note' => trim($adminNote),
+        ':exp' => $expiresAt,
+        ':id' => $requestId,
+    ]);
+
+    if (function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'action_type' => 'password_reset_code_issued',
+            'target_ref' => (string)$row['user_email'],
+            'summary' => 'Verified password reset request #' . $requestId . ' for ' . $row['user_email'] . ' and issued 6-digit reset code (expires ' . date('g:i A', strtotime($expiresAt)) . ').',
+            'actor_name' => trim($adminActor),
+        ]);
+    }
+    if (function_exists('db_set_alert_state')) {
+        db_set_alert_state('PWR-' . $requestId, 'resolved', trim($adminActor), 'Issued 6-digit reset code');
+    }
+
+    return [
+        'ok' => true,
+        'id' => $requestId,
+        'code' => $code,
+        'email' => (string)$row['user_email'],
+        'user_name' => (string)$row['user_name'],
+        'expires_at' => $expiresAt,
+        'message' => '6-digit reset code generated for ' . $row['user_email'] . ': ' . $code . ' (valid for 30 minutes). Share this code with the adopter.',
+    ];
+}
+
+/**
+ * Admin declines/rejects an adopter password reset request.
+ */
+function db_reject_password_reset_request(int $requestId, string $adminActor, string $adminNote = ''): bool
+{
+    if ($requestId <= 0) return false;
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("SELECT * FROM password_reset_requests WHERE id = :id LIMIT 1");
+    $stmt->execute([':id' => $requestId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return false;
+
+    $ok = $pdo->prepare("UPDATE password_reset_requests SET status = 'rejected', reset_code = '', issued_by = :by, admin_note = :note, updated_at = CURRENT_TIMESTAMP WHERE id = :id")
+        ->execute([
+            ':by' => trim($adminActor) !== '' ? trim($adminActor) : 'Shelter Admin',
+            ':note' => trim($adminNote),
+            ':id' => $requestId,
+        ]);
+    if ($ok && function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'action_type' => 'password_reset_rejected',
+            'target_ref' => (string)$row['user_email'],
+            'summary' => 'Declined password reset request #' . $requestId . ' for ' . $row['user_email'] . '.',
+            'actor_name' => trim($adminActor),
+        ]);
+    }
+    if ($ok && function_exists('db_set_alert_state')) {
+        db_set_alert_state('PWR-' . $requestId, 'resolved', trim($adminActor), 'Declined reset request');
+    }
+    return $ok;
+}
+
+/**
+ * Verify an admin-issued 6-digit reset code and update the adopter's MySQL password hash.
+ */
+function db_complete_password_reset_with_code(string $email, string $code, string $newPassword): array
+{
+    $email = strtolower(trim($email));
+    $digits = preg_replace('/\D+/', '', trim($code)) ?? '';
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'message' => 'Please enter your registered account email address.'];
+    }
+    if (strlen($digits) !== 6) {
+        return ['ok' => false, 'message' => 'Please enter the exact 6-digit verification code sent by Adoptly Admin.'];
+    }
+    if (strlen($newPassword) < 6) {
+        return ['ok' => false, 'message' => 'Your new password must be at least 6 characters long.'];
+    }
+
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("SELECT * FROM password_reset_requests WHERE LOWER(TRIM(user_email)) = :em AND status = 'code_issued' ORDER BY id DESC LIMIT 1");
+    $stmt->execute([':em' => $email]);
+    $req = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$req) {
+        return ['ok' => false, 'message' => 'No admin-approved reset code is active for that email. Please submit a reset request and wait for an admin to issue your 6-digit code.'];
+    }
+    if (!empty($req['expires_at']) && strtotime((string)$req['expires_at']) < time()) {
+        $pdo->prepare("UPDATE password_reset_requests SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = :id")->execute([':id' => (int)$req['id']]);
+        return ['ok' => false, 'message' => 'That 6-digit reset code has expired. Please request a fresh code from Adoptly Admin.'];
+    }
+    if (!hash_equals((string)($req['reset_code'] ?? ''), $digits)) {
+        return ['ok' => false, 'message' => 'The 6-digit code does not match the code issued by Adoptly Admin. Please check and try again.'];
+    }
+
+    if (!db_update_user_password($email, $newPassword)) {
+        return ['ok' => false, 'message' => 'Could not update your password in the database. Please try again.'];
+    }
+
+    $pdo->prepare("UPDATE password_reset_requests SET status = 'completed', reset_code = '', updated_at = CURRENT_TIMESTAMP WHERE id = :id")
+        ->execute([':id' => (int)$req['id']]);
+    db_clear_remember_user_cookie($email);
+
+    return [
+        'ok' => true,
+        'message' => 'Your password has been reset! You can now log in with your new password.',
+    ];
+}
+
+/**
+ * Save a community donation pledge / receipt record from Html/donation.html.
+ */
+function db_save_donation_pledge(array $data): int
+{
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("INSERT INTO donation_pledges (donor_name, donor_email, channel, amount_php, reference_no, message, status) VALUES (:n, :e, :ch, :amt, :ref, :msg, 'recorded')");
+    $stmt->execute([
+        ':n' => trim((string)($data['donor_name'] ?? 'Anonymous Supporter')),
+        ':e' => strtolower(trim((string)($data['donor_email'] ?? ''))),
+        ':ch' => trim((string)($data['channel'] ?? 'GCash')),
+        ':amt' => round((float)($data['amount_php'] ?? 0), 2),
+        ':ref' => trim((string)($data['reference_no'] ?? '')),
+        ':msg' => trim((string)($data['message'] ?? '')),
+    ]);
+    return (int)$pdo->lastInsertId();
+}
+
+/**
+ * Load recent recorded donation pledges (safe public summary without exposing private emails).
+ */
+function db_get_recent_donation_pledges(int $limit = 5): array
+{
+    try {
+        $pdo = db_get_connection();
+        $limit = max(1, min(20, $limit));
+        $rows = $pdo->query("SELECT id, donor_name, channel, amount_php, reference_no, message, created_at FROM donation_pledges ORDER BY id DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        return array_map(static function (array $r): array {
+            $id = (int)($r['id'] ?? 0);
+            $ts = !empty($r['created_at']) ? strtotime((string)$r['created_at']) : time();
+            return [
+                'id' => $id,
+                'receipt_code' => 'DON-' . date('Y', $ts ?: time()) . '-' . str_pad((string)$id, 4, '0', STR_PAD_LEFT),
+                'donor_name' => (string)($r['donor_name'] ?? 'Supporter'),
+                'channel' => (string)($r['channel'] ?? 'GCash'),
+                'amount_php' => (float)($r['amount_php'] ?? 0),
+                'amount_formatted' => '₱' . number_format((float)($r['amount_php'] ?? 0), 2),
+                'message' => (string)($r['message'] ?? ''),
+                'created_label' => date('M j, Y • g:i A', $ts ?: time()),
+            ];
+        }, $rows);
+    } catch (Throwable $_) {
+        return [];
+    }
+}
+
+/**
+ * Save a general adoption support inquiry submitted from Html/Adoption_process.html.
+ */
+function db_save_support_inquiry(array $data): int
+{
+    $pdo = db_get_connection();
+    $stmt = $pdo->prepare("INSERT INTO support_inquiries (name, email, topic, message) VALUES (:n, :e, :t, :m)");
+    $stmt->execute([
+        ':n' => trim((string)($data['name'] ?? 'Adoptly Visitor')),
+        ':e' => strtolower(trim((string)($data['email'] ?? ''))),
+        ':t' => trim((string)($data['topic'] ?? 'General Adoption Question')),
+        ':m' => trim((string)($data['message'] ?? '')),
+    ]);
+    return (int)$pdo->lastInsertId();
 }

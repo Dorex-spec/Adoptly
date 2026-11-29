@@ -172,6 +172,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         return array_merge($qs, $extra);
     };
 
+    if ($action === 'issue_reset_code' && function_exists('db_issue_password_reset_code')) {
+        $reqId = (int)($_POST['reset_request_id'] ?? 0);
+        $adminNote = trim((string)($_POST['admin_note'] ?? 'Verified identity by Adoptly Admin'));
+        $issued = db_issue_password_reset_code($reqId, $adminName, $adminNote);
+        if (!empty($issued['ok'])) {
+            $_SESSION['last_issued_reset_code'] = [
+                'id' => $reqId,
+                'email' => (string)($issued['email'] ?? ''),
+                'user_name' => (string)($issued['user_name'] ?? ''),
+                'code' => (string)($issued['code'] ?? ''),
+                'expires_at' => (string)($issued['expires_at'] ?? ''),
+            ];
+            $qs = $buildKeepQs(['notice' => 'reset_code_issued']);
+            header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#password-resets');
+            exit;
+        }
+        $qs = $buildKeepQs(['error' => 'reset_code_failed']);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#password-resets');
+        exit;
+    }
+
+    if ($action === 'reject_reset_request' && function_exists('db_reject_password_reset_request')) {
+        $reqId = (int)($_POST['reset_request_id'] ?? 0);
+        $adminNote = trim((string)($_POST['admin_note'] ?? 'Declined after admin review'));
+        db_reject_password_reset_request($reqId, $adminName, $adminNote);
+        $qs = $buildKeepQs(['notice' => 'reset_rejected']);
+        header('Location: Adopters_and_User_Management_V1.php?' . http_build_query($qs) . '#password-resets');
+        exit;
+    }
+
     if ($action === 'batch_verify' && function_exists('db_save_user_profile_section')) {
         $allForBatch = $buildUserDirectory();
         $verifiedBatchCount = 0;
@@ -583,7 +613,7 @@ foreach ($allUsers as $u) {
 $verifiedRate = $totalUsers > 0 ? round(($verifiedCount / $totalUsers) * 100, 1) : 0;
 
 // Filters
-$searchQ = trim((string)($_GET['q'] ?? ''));
+$searchQ = trim((string)($_GET['q'] ?? ($_GET['search'] ?? '')));
 $roleFilter = trim((string)($_GET['role'] ?? ''));
 $verifFilter = trim((string)($_GET['verification'] ?? ''));
 $housingFilter = trim((string)($_GET['housing'] ?? 'all'));
@@ -638,10 +668,21 @@ if ($inspectedUser === null) {
     $inspectedUser = $pagedUsers[0] ?? ($allUsers[0] ?? null);
 }
 $alertBadgeCount = function_exists('get_admin_alert_badge_count') ? get_admin_alert_badge_count() : 0;
+$passwordResetRequests = function_exists('db_get_password_reset_requests') ? db_get_password_reset_requests(null, 25) : [];
+$pendingResetCount = count(array_filter($passwordResetRequests, static fn($r) => ($r['status'] ?? '') === 'pending'));
+$activeResetQueue = array_values(array_filter($passwordResetRequests, static fn($r) => in_array((string)($r['status'] ?? ''), ['pending', 'code_issued'], true)));
+$lastIssuedReset = is_array($_SESSION['last_issued_reset_code'] ?? null) ? $_SESSION['last_issued_reset_code'] : null;
+unset($_SESSION['last_issued_reset_code']);
 $noticeMsg = '';
 if (isset($_GET['notice'])) {
     $n = (string)$_GET['notice'];
-    if ($n === 'batch_done') {
+    if ($n === 'reset_code_issued') {
+        $noticeMsg = $lastIssuedReset
+            ? ('Verified password reset for ' . $lastIssuedReset['email'] . ' — 6-digit code issued: ' . $lastIssuedReset['code'] . ' (valid for 30 minutes). Share this code with the adopter.')
+            : '6-digit password reset code generated and saved. Share the code below with the adopter.';
+    } elseif ($n === 'reset_rejected') {
+        $noticeMsg = 'Password reset request has been declined and closed.';
+    } elseif ($n === 'batch_done') {
         $noticeMsg = 'Batch ID verification completed (' . (int)($_GET['count'] ?? 0) . ' pending user(s) verified).';
     } elseif ($n === 'bulk_done') {
         $opLabel = match ((string)($_GET['op'] ?? '')) {
@@ -876,6 +917,91 @@ $dismissUrl = 'Adopters_and_User_Management_V1.php' . (!empty($dismissParams) ? 
   <span><?= htmlspecialchars($errorMsg) ?></span>
   <a href="<?= htmlspecialchars($dismissUrl) ?>" class="text-rose-700 underline">Dismiss</a>
 </div>
+<?php endif; ?>
+<?php if (!empty($activeResetQueue) || $lastIssuedReset): ?>
+<!-- BEGIN: Admin-Verified Password Reset Queue -->
+<section id="password-resets" class="bg-white border border-amber-200 rounded-xl shadow-sm overflow-hidden">
+  <div class="px-5 py-3.5 bg-amber-50/80 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <span class="w-8 h-8 rounded-lg bg-[#E05A4F] text-white flex items-center justify-center font-bold text-sm">🔑</span>
+      <div>
+        <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          Adopter Password Reset Verification Desk
+          <?php if ($pendingResetCount > 0): ?>
+          <span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase tracking-wider"><?= $pendingResetCount ?> Pending</span>
+          <?php endif; ?>
+        </h2>
+        <p class="text-[11px] text-slate-600">Verify adopter password recovery requests and generate a single-use 6-digit verification code to send back to the user.</p>
+      </div>
+    </div>
+  </div>
+  <div class="divide-y divide-slate-100">
+    <?php foreach ($activeResetQueue as $pwr): ?>
+      <?php
+        $pwrId = (int)($pwr['id'] ?? 0);
+        $pwrStatus = (string)($pwr['status'] ?? 'pending');
+        $pwrEmail = (string)($pwr['user_email'] ?? '');
+        $pwrName = trim((string)($pwr['user_name'] ?? '')) ?: 'Adoptly Member';
+        $pwrCode = (string)($pwr['reset_code'] ?? '');
+        $pwrExpires = !empty($pwr['expires_at']) ? date('M j, g:i A', strtotime((string)$pwr['expires_at'])) : '';
+        $pwrCreated = !empty($pwr['created_at']) ? date('M j, Y • g:i A', strtotime((string)$pwr['created_at'])) : '';
+      ?>
+      <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-slate-900"><?= htmlspecialchars($pwrName) ?></span>
+            <span class="text-xs text-slate-500 font-mono"><?= htmlspecialchars($pwrEmail) ?></span>
+            <?php if ($pwrStatus === 'pending'): ?>
+              <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">Awaiting Admin Verification</span>
+            <?php else: ?>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">6-Digit Code Active</span>
+            <?php endif; ?>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1">
+            Request #<?= $pwrId ?> • Submitted <?= htmlspecialchars($pwrCreated) ?>
+            <?php if (!empty($pwr['reason'])): ?> — <span class="text-slate-700">"<?= htmlspecialchars((string)$pwr['reason']) ?>"</span><?php endif; ?>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <?php if ($pwrStatus === 'code_issued' && $pwrCode !== ''): ?>
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">6-Digit Code:</span>
+              <strong class="font-mono text-base font-extrabold tracking-[0.22em] text-emerald-900"><?= htmlspecialchars($pwrCode) ?></strong>
+              <button type="button" onclick="(function(b,c){if(navigator.clipboard){navigator.clipboard.writeText(c);}b.textContent='Copied!';setTimeout(function(){b.textContent='Copy';},1600);})(this, <?= htmlspecialchars(json_encode($pwrCode), ENT_QUOTES, 'UTF-8') ?>)" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer">Copy</button>
+              <?php if ($pwrExpires !== ''): ?><span class="text-[10px] text-emerald-700">exp <?= htmlspecialchars($pwrExpires) ?></span><?php endif; ?>
+            </div>
+          <?php endif; ?>
+          <form method="POST" action="Adopters_and_User_Management_V1.php" class="inline">
+            <input type="hidden" name="action" value="issue_reset_code">
+            <input type="hidden" name="reset_request_id" value="<?= $pwrId ?>">
+            <input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+            <input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+            <input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+            <input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+            <input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#E05A4F] hover:bg-[#CA483D] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer">
+              <?= $pwrStatus === 'code_issued' ? 'Regenerate 6-Digit Code' : 'Verify &amp; Issue 6-Digit Code' ?>
+            </button>
+          </form>
+          <form method="POST" action="Adopters_and_User_Management_V1.php" class="inline" onsubmit="return confirm('Decline this password reset request?');">
+            <input type="hidden" name="action" value="reject_reset_request">
+            <input type="hidden" name="reset_request_id" value="<?= $pwrId ?>">
+            <input type="hidden" name="keep_q" value="<?= htmlspecialchars($searchQ) ?>">
+            <input type="hidden" name="keep_role" value="<?= htmlspecialchars($roleFilter) ?>">
+            <input type="hidden" name="keep_verification" value="<?= htmlspecialchars($verifFilter) ?>">
+            <input type="hidden" name="keep_housing" value="<?= htmlspecialchars($housingFilter) ?>">
+            <input type="hidden" name="keep_page" value="<?= (int)$currentPage ?>">
+            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-600 text-xs font-semibold transition-colors cursor-pointer">
+              Decline
+            </button>
+          </form>
+        </div>
+      </div>
+    <?php endforeach; ?>
+  </div>
+</section>
+<!-- END: Admin-Verified Password Reset Queue -->
 <?php endif; ?>
 <!-- BEGIN: TopKPIs (1. Summary Overview Bar) -->
 <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" data-purpose="kpi-metrics-grid">

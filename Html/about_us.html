@@ -113,6 +113,45 @@
         display: block;
         background-color: #ffffff;
       }
+      .founder-note-card {
+        container-type: inline-size;
+      }
+      .founder-note-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2rem;
+        align-items: center;
+      }
+      .founder-note-media {
+        display: flex;
+        justify-content: center;
+      }
+      .founder-note-photo {
+        width: min(100%, 270px);
+      }
+      .founder-note-photo img {
+        aspect-ratio: 1 / 1;
+        height: auto;
+        object-fit: cover;
+        object-position: center;
+      }
+      @container (min-width: 36rem) {
+        .founder-note-layout {
+          grid-template-columns: minmax(0, 1fr) clamp(190px, 30cqi, 270px);
+          gap: 2rem;
+        }
+        .founder-note-media {
+          justify-content: flex-end;
+        }
+        .founder-note-photo {
+          width: 100%;
+        }
+      }
+      @container (min-width: 48rem) {
+        .founder-note-layout {
+          gap: 2.5rem;
+        }
+      }
       #teamLightboxModal.is-open {
         display: flex;
       }
@@ -501,33 +540,50 @@
             </p>
           </div>
           <!-- Team Quote Feature Card -->
-          <div
-            class="bg-white rounded-3xl p-8 sm:p-12 border border-neutral-200 shadow-sm mb-12 relative overflow-hidden"
+          <article
+            class="founder-note-card bg-white rounded-3xl p-8 sm:p-12 border border-neutral-200 shadow-sm mb-12 relative overflow-hidden"
           >
-            <div
-              class="absolute top-6 right-8 text-neutral-100 select-none text-9xl font-serif font-black leading-none pointer-events-none"
-            >
-              “
-            </div>
-            <div class="relative z-10 max-w-3xl space-y-6">
-              <div
-                class="inline-flex items-center gap-2 px-3 py-1 bg-[#FFE1DD] text-[#E05A4F] text-xs font-bold rounded-md"
-              >
-                Founder's Note
+            <div class="founder-note-layout relative z-10">
+              <div class="relative space-y-6">
+                <div
+                  aria-hidden="true"
+                  class="absolute -top-4 right-0 text-neutral-100 select-none text-8xl sm:text-9xl font-serif font-black leading-none pointer-events-none"
+                >
+                  “
+                </div>
+                <div
+                  class="relative z-10 inline-flex items-center gap-2 px-3 py-1 bg-[#FFE1DD] text-[#E05A4F] text-xs font-bold rounded-md"
+                >
+                  Founder's Note
+                </div>
+                <blockquote
+                  class="relative z-10 text-xl sm:text-2xl font-medium text-neutral-900 leading-relaxed italic"
+                >
+                  "We founded Adoptly because we witnessed shelter directors
+                  working 16-hour shifts handling paperwork when their true
+                  passion was caring for animals. By providing intuitive,
+                  trustworthy digital tools, we give shelters their time back and
+                  help every pet find their forever lap."
+                </blockquote>
+                <div class="relative z-10 flex items-center gap-3.5 pt-2">
+                  <span
+                    aria-hidden="true"
+                    class="w-1 h-10 rounded-full bg-[#E05A4F] flex-shrink-0"
+                  ></span>
+                  <div>
+                    <div class="font-bold text-neutral-900 text-base">
+                      Mariel Jasmine S. Florido
+                    </div>
+                    <div class="text-xs text-neutral-500">
+                      Founder, Adoptly Animal Welfare Initiative
+                    </div>
+                  </div>
+                </div>
               </div>
-              <blockquote
-                class="text-xl sm:text-2xl font-medium text-neutral-900 leading-relaxed italic"
-              >
-                "We founded Adoptly because we witnessed shelter directors
-                working 16-hour shifts handling paperwork when their true
-                passion was caring for animals. By providing intuitive,
-                trustworthy digital tools, we give shelters their time back and
-                help every pet find their forever lap."
-              </blockquote>
-              <div class="flex items-center gap-4 pt-2">
+              <div class="founder-note-media">
                 <button
                   type="button"
-                  class="team-photo-ring w-16 h-16 rounded-full flex-shrink-0"
+                  class="team-photo-ring founder-note-photo rounded-2xl shadow-sm"
                   data-team-photo="../photos/Dev%20image/Florido.jpg"
                   data-name="Mariel Jasmine S. Florido"
                   data-role="Founder, Adoptly Animal Welfare Initiative"
@@ -536,24 +592,16 @@
                 >
                   <img
                     src="../photos/Dev%20image/Florido.jpg"
-                    alt="Mariel Jasmine S. Florido"
-                    class="rounded-full object-cover object-center"
+                    alt="Mariel Jasmine S. Florido, Founder of Adoptly Animal Welfare Initiative"
+                    class="rounded-[13px] object-cover object-center"
                     style="image-orientation: from-image;"
                     loading="lazy"
                     decoding="async"
                   />
                 </button>
-                <div>
-                  <div class="font-bold text-neutral-900 text-base">
-                    Mariel Jasmine S. Florido
-                  </div>
-                  <div class="text-xs text-neutral-500">
-                    Founder, Adoptly Animal Welfare Initiative
-                  </div>
-                </div>
               </div>
             </div>
-          </div>
+          </article>
           <!-- Leadership & Key Team Grid -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             <!-- Team Member 1 -->

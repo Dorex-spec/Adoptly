@@ -5,6 +5,34 @@
   box-sizing: border-box;
 }
 
+html {
+  color-scheme: light;
+  --adoptly-scroll-thumb: rgba(217, 101, 82, 0.34);
+  --adoptly-scroll-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--adoptly-scroll-thumb) var(--adoptly-scroll-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  html {
+    scrollbar-width: auto;
+  }
+  html::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  html::-webkit-scrollbar-track {
+    background: var(--adoptly-scroll-track);
+  }
+  html::-webkit-scrollbar-thumb {
+    background: var(--adoptly-scroll-thumb);
+    border-radius: 9999px;
+  }
+  html::-webkit-scrollbar-thumb:hover {
+    background: rgba(217, 101, 82, 0.58);
+  }
+}
+
 body,
 html {
   width: 100%;

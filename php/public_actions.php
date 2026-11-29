@@ -98,6 +98,112 @@ if ($action === 'privacy_inquiry') {
     ]);
 }
 
+if ($action === 'support_inquiry') {
+    $name = trim((string)($input['name'] ?? $input['full_name'] ?? ''));
+    $email = strtolower(trim((string)($input['email'] ?? '')));
+    $topic = trim((string)($input['topic'] ?? 'General Adoption Question'));
+    $message = trim((string)($input['message'] ?? ''));
+
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Please enter a valid email address so our adoption support team can respond.',
+        ], 422);
+    }
+    if ($message === '') {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Please tell us how our team can help you.',
+        ], 422);
+    }
+
+    $ticketId = db_save_support_inquiry([
+        'name' => $name !== '' ? $name : 'Adoptly Visitor',
+        'email' => $email,
+        'topic' => $topic !== '' ? $topic : 'General Adoption Question',
+        'message' => $message,
+    ]);
+    if ($ticketId <= 0) {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Could not record your support request right now. Please try again.',
+        ], 500);
+    }
+
+    public_json_response([
+        'ok' => true,
+        'id' => $ticketId,
+        'reference' => 'SUP-' . str_pad((string)$ticketId, 4, '0', STR_PAD_LEFT),
+        'message' => 'Support ticket #SUP-' . str_pad((string)$ticketId, 4, '0', STR_PAD_LEFT) . ' has been logged with our Quezon City Adoption Support Team.',
+    ]);
+}
+
+if ($action === 'donation_pledge') {
+    $donorName = trim((string)($input['donor_name'] ?? $input['name'] ?? ''));
+    $donorEmail = strtolower(trim((string)($input['donor_email'] ?? $input['email'] ?? '')));
+    $channel = trim((string)($input['channel'] ?? 'GCash'));
+    $allowedChannels = ['GCash', 'Maya', 'Maya / PayMaya', 'BDO'];
+    if (!in_array($channel, $allowedChannels, true)) {
+        $channel = 'GCash';
+    }
+    $amountRaw = preg_replace('/[^0-9.]/', '', (string)($input['amount_php'] ?? $input['amount'] ?? '0')) ?? '0';
+    $amount = round((float)$amountRaw, 2);
+    $refNo = trim((string)($input['reference_no'] ?? $input['reference'] ?? ''));
+    $message = trim((string)($input['message'] ?? ''));
+
+    if ($donorName === '') {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Please enter your name (or "Anonymous Supporter") for our shelter receipt log.',
+        ], 422);
+    }
+    if ($donorEmail === '' || !filter_var($donorEmail, FILTER_VALIDATE_EMAIL)) {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Please enter a valid email address for your donation acknowledgement.',
+        ], 422);
+    }
+    if ($amount < 20) {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Please enter a donation amount of at least ₱20.00.',
+        ], 422);
+    }
+
+    $pledgeId = db_save_donation_pledge([
+        'donor_name' => $donorName,
+        'donor_email' => $donorEmail,
+        'channel' => $channel,
+        'amount_php' => $amount,
+        'reference_no' => $refNo,
+        'message' => $message,
+    ]);
+    if ($pledgeId <= 0) {
+        public_json_response([
+            'ok' => false,
+            'message' => 'Unable to record your donation pledge right now. Please try again.',
+        ], 500);
+    }
+
+    $receiptCode = 'DON-' . date('Y') . '-' . str_pad((string)$pledgeId, 4, '0', STR_PAD_LEFT);
+    public_json_response([
+        'ok' => true,
+        'id' => $pledgeId,
+        'receipt_code' => $receiptCode,
+        'amount_formatted' => '₱' . number_format($amount, 2),
+        'channel' => $channel,
+        'recent' => db_get_recent_donation_pledges(5),
+        'message' => 'Salamat, ' . $donorName . '! Donation receipt ' . $receiptCode . ' (₱' . number_format($amount, 2) . ' via ' . $channel . ') has been recorded.',
+    ]);
+}
+
+if ($action === 'get_recent_donations') {
+    public_json_response([
+        'ok' => true,
+        'recent' => db_get_recent_donation_pledges(5),
+    ]);
+}
+
 /**
  * Normalize favorite pet identifiers (accepting name strings or snapshot objects) deduplicated case-insensitively.
  */

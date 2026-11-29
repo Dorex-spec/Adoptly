@@ -60,16 +60,41 @@ const navbarHTML = (headerPlaceholder) => {
           </svg>
         </a>
         ${isLoggedIn ? `
-        <a href="${appPath("Resume_profile.php")}" class="user-pill flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full border border-[#EAE5E3] bg-white hover:border-[#E05A4F] transition-all shadow-sm text-left group" aria-label="Adopter profile: ${escapeHTML(name)}">
-          <span id="hdr-avatar" class="avatar ${hasPhoto ? "has-photo " : ""}flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-xs font-bold text-[#E05A4F] flex-shrink-0">${hasPhoto ? `<img class="h-full w-full object-cover" src="${escapeHTML(appPath(userPhoto))}" alt="${escapeHTML(name)} profile photo" loading="lazy" decoding="async">` : escapeHTML(initials)}</span>
-          <span class="user-pill__text hidden sm:flex flex-col text-left">
-            <strong id="hdr-name" class="font-bold text-gray-900 leading-tight text-xs group-hover:text-[#E05A4F] transition-colors">${escapeHTML(name)}</strong>
-            <small class="text-gray-500 font-medium text-[11px] leading-tight mt-0.5">${escapeHTML(role)}</small>
-          </span>
-          <svg class="w-3.5 h-3.5 text-gray-400 group-hover:text-[#E05A4F] transition-colors shrink-0 ml-0.5 hidden sm:inline-block" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
-          </svg>
-        </a>
+        <div class="relative flex items-center" id="adoptly-user-menu-wrap">
+          <button type="button" id="adoptly-user-menu-btn" aria-expanded="false" aria-controls="adoptly-user-menu" class="user-pill flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full border border-[#EAE5E3] bg-white hover:border-[#E05A4F] transition-all shadow-sm text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E05A4F] focus-visible:ring-offset-2" aria-label="Account menu for ${escapeHTML(name)}">
+            <span id="hdr-avatar" class="avatar ${hasPhoto ? "has-photo " : ""}flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#F8B7B0] bg-[#FFE1DD] text-xs font-bold text-[#E05A4F] flex-shrink-0">${hasPhoto ? `<img class="h-full w-full object-cover" src="${escapeHTML(appPath(userPhoto))}" alt="${escapeHTML(name)} profile photo" loading="lazy" decoding="async">` : escapeHTML(initials)}</span>
+            <span class="user-pill__text hidden sm:flex flex-col text-left">
+              <strong id="hdr-name" class="font-bold text-gray-900 leading-tight text-xs group-hover:text-[#E05A4F] transition-colors">${escapeHTML(name)}</strong>
+              <small class="text-gray-500 font-medium text-[11px] leading-tight mt-0.5">${escapeHTML(role)}</small>
+            </span>
+            <svg id="adoptly-user-menu-caret" class="w-3.5 h-3.5 text-gray-400 group-hover:text-[#E05A4F] transition-transform duration-150 shrink-0 ml-0.5 hidden sm:inline-block" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          <div id="adoptly-user-menu" popover="auto" aria-label="Account navigation" class="adoptly-user-popover w-56 rounded-2xl border border-[#EAE5E3] bg-white p-1.5 shadow-xl text-sm text-gray-700">
+            <div class="px-3 py-2 border-b border-gray-100 mb-1">
+              <p class="text-xs font-bold text-gray-900 truncate">${escapeHTML(name)}</p>
+              <p class="text-[11px] text-gray-500 truncate">${escapeHTML(role)}</p>
+            </div>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Resume_profile.php")}">
+              <span>My Profile</span>
+              <span aria-hidden="true" class="text-gray-400">&rarr;</span>
+            </a>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Dashboard_userProfile.php")}">
+              <span>Adopter Dashboard</span>
+              <span aria-hidden="true" class="text-gray-400">&rarr;</span>
+            </a>
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 hover:bg-[#FFF5F4] hover:text-[#E05A4F] transition-colors" href="${appPath("Html/heart.html")}">
+              <span>Saved Pets</span>
+              <span aria-hidden="true" class="text-gray-400">&rarr;</span>
+            </a>
+            <hr class="my-1.5 border-gray-100" />
+            <a class="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition-colors" href="${appPath("php/sign_out.php")}">
+              <span>Log out</span>
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+          </div>
+        </div>
         ` : `
         <a class="hidden sm:inline-flex h-10 items-center text-sm font-semibold text-gray-700 hover:text-[#E05A4F] transition-colors" href="${appPath("php/log_in.php")}">Login</a>
         <a class="inline-flex h-10 items-center px-4 sm:px-5 rounded-full text-xs font-bold bg-[#E05A4F] text-white hover:bg-red-500 shadow-sm transition" href="${appPath("php/sign_in.php")}">Sign up</a>
@@ -122,23 +147,23 @@ const footerHTML = `
           <p class="text-xs text-gray-400 max-w-xs leading-relaxed">
             Helping rescue pets find safe, loving homes and lifelong companionship. Partnered with certified animal shelters across the Philippines.
           </p>
-          <!-- Social Media Links -->
+          <!-- Social Media Channels (Offline-Safe Directory Modal) -->
           <div class="flex items-center gap-2.5 pt-2">
-            <a href="https://www.facebook.com/share/1GYJLEyYbJ/" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Facebook" aria-label="Facebook">
-              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-            </a>
-            <a href="https://x.com/yka_syy" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Twitter / X" aria-label="Twitter">
-              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-            </a>
-            <a href="https://www.instagram.com/adoptly_2026?mdxt=MXJ2Z2U4NTI4bHRtNw==" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="Instagram" aria-label="Instagram">
-              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-            </a>
-            <a href="https://www.linkedin.com" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="LinkedIn" aria-label="LinkedIn">
-              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
-            </a>
-            <a href="https://youtube.com/@adoptly_2026?si=8xIdk6oKWuvZ1n2U" target="_blank" rel="noopener noreferrer" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs" title="YouTube" aria-label="YouTube">
-              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-            </a>
+            <button type="button" data-adoptly-social="facebook" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer" title="Adoptly on Facebook" aria-label="View Adoptly Facebook channel">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+            </button>
+            <button type="button" data-adoptly-social="x" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer" title="Adoptly on X (Twitter)" aria-label="View Adoptly X channel">
+              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+            </button>
+            <button type="button" data-adoptly-social="instagram" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer" title="Adoptly on Instagram" aria-label="View Adoptly Instagram channel">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+            </button>
+            <button type="button" data-adoptly-social="linkedin" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer" title="Adoptly on LinkedIn" aria-label="View Adoptly LinkedIn channel">
+              <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
+            </button>
+            <button type="button" data-adoptly-social="youtube" class="w-8 h-8 rounded-full bg-[#262626] hover:bg-[#E05A4F] text-gray-300 hover:text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer" title="Adoptly on YouTube" aria-label="View Adoptly YouTube channel">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            </button>
           </div>
         </div>
         <div class="hidden md:block md:col-span-1"></div>
@@ -182,7 +207,232 @@ const footerHTML = `
 let adoptlyActiveAdoption = null;
 let adoptlySessionLoaded = false;
 
+function ensureAdoptlySharedStyles() {
+  if (document.getElementById("adoptly-shared-ui-styles")) return;
+  const style = document.createElement("style");
+  style.id = "adoptly-shared-ui-styles";
+  style.textContent = `
+    html {
+      color-scheme: light;
+      --adoptly-scroll-thumb: rgba(217, 101, 82, 0.34);
+      --adoptly-scroll-track: transparent;
+      scrollbar-width: thin;
+      scrollbar-color: var(--adoptly-scroll-thumb) var(--adoptly-scroll-track);
+    }
+    @supports not (scrollbar-color: auto) {
+      html {
+        scrollbar-width: auto;
+      }
+      html::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      html::-webkit-scrollbar-track {
+        background: var(--adoptly-scroll-track);
+      }
+      html::-webkit-scrollbar-thumb {
+        background: var(--adoptly-scroll-thumb);
+        border-radius: 9999px;
+      }
+      html::-webkit-scrollbar-thumb:hover {
+        background: rgba(217, 101, 82, 0.58);
+      }
+    }
+    dialog.adoptly-modal {
+      margin: auto;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      max-width: min(92vw, 480px);
+      width: 100%;
+      overflow: visible;
+    }
+    dialog.adoptly-modal:modal {
+      overscroll-behavior: contain;
+    }
+    dialog.adoptly-modal::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(17, 24, 39, 0.58);
+      backdrop-filter: blur(4px);
+    }
+    .adoptly-user-popover {
+      margin: 0;
+      padding: 0.375rem;
+      inset: auto;
+      z-index: 60;
+    }
+    @supports (position-area: block-end) {
+      #adoptly-user-menu[popover] {
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        margin-top: 8px;
+      }
+    }
+    @supports not (position-area: block-end) {
+      #adoptly-user-menu[popover] {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+      }
+    }
+    .adoptly-user-popover.is-fallback-hidden {
+      display: none !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function attachDialogBackdropFallback(dialog) {
+  if (!dialog || ("closedBy" in HTMLDialogElement.prototype)) return;
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
+  dialog.addEventListener("pointerup", (e) => {
+    if (pressedOutside && outside(e)) dialog.close();
+  });
+}
+
+function copyTextWithFallback(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return Promise.resolve(ok);
+  } catch (e) {
+    return Promise.resolve(false);
+  }
+}
+
+const ADOPTLY_SOCIAL_CHANNELS = [
+  {
+    key: "facebook",
+    name: "Facebook",
+    handle: "fb.com/AdoptlyPhilippines",
+    copyValue: "https://fb.com/AdoptlyPhilippines",
+    summary: "Daily rescue intakes, adoption drives, and Quezon City shelter announcements."
+  },
+  {
+    key: "x",
+    name: "X (Twitter)",
+    handle: "@adoptly_ph",
+    copyValue: "@adoptly_ph",
+    summary: "Real-time shelter alerts, urgent foster calls, and event reminders."
+  },
+  {
+    key: "instagram",
+    name: "Instagram",
+    handle: "@adoptly_2026",
+    copyValue: "@adoptly_2026",
+    summary: "Adoption Day spotlights, pet portraits, and happy forever-home stories."
+  },
+  {
+    key: "linkedin",
+    name: "LinkedIn",
+    handle: "linkedin.com/company/adoptly-ph",
+    copyValue: "https://linkedin.com/company/adoptly-ph",
+    summary: "Partner shelter collaborations, veterinary volunteers, and animal welfare initiatives."
+  },
+  {
+    key: "youtube",
+    name: "YouTube",
+    handle: "youtube.com/@adoptly_2026",
+    copyValue: "https://youtube.com/@adoptly_2026",
+    summary: "Pet care walkthroughs, shelter tours, and meet-and-greet preparation guides."
+  }
+];
+
+function openAdoptlySocialModal(selectedKey) {
+  ensureAdoptlySharedStyles();
+  const existing = document.getElementById("adoptly-social-dialog");
+  if (existing) existing.remove();
+
+  const dialog = document.createElement("dialog");
+  dialog.id = "adoptly-social-dialog";
+  dialog.className = "adoptly-modal";
+  dialog.setAttribute("closedby", "any");
+  dialog.setAttribute("aria-labelledby", "adoptly-social-title");
+
+  const rowsHtml = ADOPTLY_SOCIAL_CHANNELS.map((ch) => {
+    const isSelected = ch.key === selectedKey;
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid ${isSelected ? "#E05A4F" : "#EAE5E3"};background:${isSelected ? "#FFF5F4" : "#FAF8F7"};">
+        <div style="min-width:0;text-align:left;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="font-size:13px;color:#1F1F1F;">${escapeHTML(ch.name)}</strong>
+            ${isSelected ? `<span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding:2px 8px;border-radius:9999px;background:#FFE1DD;color:#E05A4F;">Selected</span>` : ""}
+          </div>
+          <div style="font-size:12px;font-weight:600;color:#E05A4F;margin-top:2px;word-break:break-all;">${escapeHTML(ch.handle)}</div>
+          <p style="margin:3px 0 0;font-size:11px;color:#6B7280;line-height:1.45;">${escapeHTML(ch.summary)}</p>
+        </div>
+        <button type="button" data-copy-social="${escapeHTML(ch.copyValue)}" style="flex-shrink:0;padding:7px 12px;border-radius:9999px;border:1px solid #EAE5E3;background:#FFFFFF;color:#1F1F1F;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">Copy</button>
+      </div>
+    `;
+  }).join("");
+
+  dialog.innerHTML = `
+    <div style="background:#FFFFFF;border:1px solid #EAE5E3;border-radius:24px;padding:24px;box-shadow:0 24px 60px rgba(31,31,31,0.24);font-family:'Poppins',system-ui,-apple-system,sans-serif;color:#1F1F1F;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+        <div style="text-align:left;">
+          <span style="display:inline-block;padding:3px 10px;border-radius:9999px;background:#FFE1DD;color:#E05A4F;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:6px;">Offline Directory</span>
+          <h1 id="adoptly-social-title" style="margin:0;font-size:20px;font-weight:800;line-height:1.25;color:#1F1F1F;">Connect with Adoptly Philippines</h1>
+          <p style="margin:4px 0 0;font-size:12px;color:#6B7280;line-height:1.5;">Official community handles &amp; direct shelter desk contacts (accessible offline).</p>
+        </div>
+        <form method="dialog" style="margin:0;">
+          <button type="submit" aria-label="Close social channels dialog" style="width:32px;height:32px;border-radius:9999px;border:1px solid #EAE5E3;background:#FFFFFF;color:#4B5563;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;">&times;</button>
+        </form>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;padding-right:2px;">
+        ${rowsHtml}
+      </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid #F1ECEA;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:#4B5563;">
+        <div>Direct desk: <strong style="color:#1F1F1F;">support@adoptly.ph</strong> &bull; <strong style="color:#1F1F1F;">+63 917 555 0199</strong></div>
+        <a href="${appPath("Html/Adoption_process.html")}#next-steps" style="font-weight:700;color:#E05A4F;text-decoration:none;">Message Support &rarr;</a>
+      </div>
+    </div>
+  `;
+
+  dialog.addEventListener("click", (e) => {
+    const copyBtn = e.target instanceof Element ? e.target.closest("[data-copy-social]") : null;
+    if (!copyBtn) return;
+    const val = copyBtn.getAttribute("data-copy-social") || "";
+    copyTextWithFallback(val).then((ok) => {
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = ok ? "Copied!" : val;
+      copyBtn.style.background = "#E05A4F";
+      copyBtn.style.color = "#FFFFFF";
+      copyBtn.style.borderColor = "#E05A4F";
+      setTimeout(() => {
+        copyBtn.textContent = orig;
+        copyBtn.style.background = "#FFFFFF";
+        copyBtn.style.color = "#1F1F1F";
+        copyBtn.style.borderColor = "#EAE5E3";
+      }, 1800);
+    });
+  });
+  dialog.addEventListener("close", () => {
+    dialog.returnValue = "";
+    dialog.remove();
+  });
+  attachDialogBackdropFallback(dialog);
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
+window.openAdoptlySocialModal = openAdoptlySocialModal;
+
 function showActiveAdoptionModal(info) {
+  ensureAdoptlySharedStyles();
   const existing = document.getElementById("adoptly-active-adoption-modal");
   if (existing) existing.remove();
 
@@ -191,31 +441,19 @@ function showActiveAdoptionModal(info) {
   const refId = info && info.referenceId ? info.referenceId : "";
   const dashboardHref = appPath((info && info.dashboardUrl) ? info.dashboardUrl : "Dashboard_userProfile.php");
 
-  const overlay = document.createElement("div");
-  overlay.id = "adoptly-active-adoption-modal";
-  overlay.setAttribute("role", "dialog");
-  overlay.setAttribute("aria-modal", "true");
-  overlay.setAttribute("aria-labelledby", "adoptly-modal-title");
-  overlay.style.cssText = [
-    "position:fixed",
-    "inset:0",
-    "z-index:99999",
-    "display:flex",
-    "align-items:center",
-    "justify-content:center",
-    "padding:20px",
-    "background:rgba(17,24,39,0.58)",
-    "backdrop-filter:blur(4px)",
-    "font-family:'Poppins',system-ui,-apple-system,sans-serif"
-  ].join(";");
+  const dialog = document.createElement("dialog");
+  dialog.id = "adoptly-active-adoption-modal";
+  dialog.className = "adoptly-modal";
+  dialog.setAttribute("closedby", "any");
+  dialog.setAttribute("aria-labelledby", "adoptly-modal-title");
 
   const summaryBits = [];
   if (petName) summaryBits.push(`Pet: <strong>${escapeHTML(petName)}</strong>`);
   if (refId) summaryBits.push(`Ref: <strong>${escapeHTML(refId)}</strong>`);
   summaryBits.push(`Status: <strong style="color:#E05A4F;">${escapeHTML(statusLabel)}</strong>`);
 
-  overlay.innerHTML = `
-    <div style="width:100%;max-width:440px;background:#FFFFFF;border:1px solid #EAE5E3;border-radius:24px;padding:30px 28px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:center;position:relative;color:#1F1F1F;">
+  dialog.innerHTML = `
+    <div style="width:100%;max-width:440px;margin:0 auto;background:#FFFFFF;border:1px solid #EAE5E3;border-radius:24px;padding:30px 28px;box-shadow:0 24px 60px rgba(31,31,31,0.24);text-align:center;position:relative;color:#1F1F1F;font-family:'Poppins',system-ui,-apple-system,sans-serif;">
       <div style="width:58px;height:58px;margin:0 auto 14px;border-radius:9999px;background:#FFE1DD;color:#E05A4F;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 2px 6px rgba(224,90,79,0.12);">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
           <circle cx="5.5" cy="8.5" r="2.1"></circle>
@@ -226,7 +464,7 @@ function showActiveAdoptionModal(info) {
         </svg>
       </div>
       <span style="display:inline-block;padding:4px 12px;border-radius:9999px;background:#FDF2F0;color:#E05A4F;border:1px solid #F6D2CF;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:10px;">Active Adoption In Progress</span>
-      <h3 id="adoptly-modal-title" style="margin:0 0 8px;font-size:21px;font-weight:800;line-height:1.25;color:#1F1F1F;">You Already Made an Adoption</h3>
+      <h1 id="adoptly-modal-title" style="margin:0 0 8px;font-size:21px;font-weight:800;line-height:1.25;color:#1F1F1F;">You Already Made an Adoption</h1>
       <p style="margin:0 0 16px;font-size:13px;line-height:1.65;color:#4B5563;">
         ${petName
           ? `You already submitted an adoption application for <strong style="color:#1F1F1F;">${escapeHTML(petName)}</strong>. While your current form is still under process, you cannot start another adoption until it has been accepted or rejected.`
@@ -235,28 +473,20 @@ function showActiveAdoptionModal(info) {
       <div style="background:#FDF6F5;border:1px solid #F6D2CF;border-radius:14px;padding:10px 14px;font-size:12px;color:#374151;line-height:1.6;margin-bottom:20px;">
         ${summaryBits.join(" &bull; ")}
       </div>
-      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <form method="dialog" style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:0;">
         <a href="${dashboardHref}" style="flex:1;min-width:165px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:9999px;background:#E05A4F;color:#FFFFFF;font-size:13px;font-weight:700;text-decoration:none;box-shadow:0 6px 16px rgba(224,90,79,0.28);">View My Application &rarr;</a>
-        <button type="button" id="adoptly-modal-close" style="padding:11px 20px;border-radius:9999px;background:#FFFFFF;color:#374151;border:1px solid #D1D5DB;font-size:13px;font-weight:600;cursor:pointer;">Close</button>
-      </div>
+        <button type="submit" value="close" id="adoptly-modal-close" autofocus style="padding:11px 20px;border-radius:9999px;background:#FFFFFF;color:#374151;border:1px solid #D1D5DB;font-size:13px;font-weight:600;cursor:pointer;">Close</button>
+      </form>
     </div>
   `;
 
-  const closeModal = () => {
-    overlay.remove();
-    document.removeEventListener("keydown", onKeyDown);
-  };
-  const onKeyDown = (e) => {
-    if (e.key === "Escape") closeModal();
-  };
-
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay || (e.target instanceof Element && e.target.closest("#adoptly-modal-close"))) {
-      closeModal();
-    }
+  dialog.addEventListener("close", () => {
+    dialog.returnValue = "";
+    dialog.remove();
   });
-  document.addEventListener("keydown", onKeyDown);
-  document.body.appendChild(overlay);
+  attachDialogBackdropFallback(dialog);
+  document.body.appendChild(dialog);
+  dialog.showModal();
 }
 
 window.showAdoptlyActiveAdoptionModal = showActiveAdoptionModal;
@@ -340,8 +570,8 @@ function syncAccountFavoritesFromNav(account) {
                 })
                 .filter(Boolean);
               window.localStorage.setItem(FAV_KEY, JSON.stringify(mergedFavs));
-              window.dispatchEvent(new CustomEvent("adoptly:favorites-updated", { detail: { favorites: mergedFavs } }));
-              document.dispatchEvent(new CustomEvent("adoptly:favorites-updated", { detail: { favorites: mergedFavs } }));
+              window.dispatchEvent(new CustomEvent("adoptly:favorites-changed", { detail: { favorites: mergedFavs } }));
+              document.dispatchEvent(new CustomEvent("adoptly:favorites-changed", { detail: { favorites: mergedFavs } }));
             }
             window.localStorage.removeItem(GUEST_KEY);
             window.localStorage.setItem(OWNER_KEY, account.userHash);
@@ -389,6 +619,7 @@ document.addEventListener("click", (event) => {
 
 // Inject the components into the DOM when the page loads
 document.addEventListener("DOMContentLoaded", () => {
+  ensureAdoptlySharedStyles();
   const headerPlaceholder = document.getElementById("navbar-placeholder");
   const footerPlaceholder = document.getElementById("footer-placeholder");
 
@@ -400,6 +631,82 @@ document.addEventListener("DOMContentLoaded", () => {
       headerPlaceholder.dataset.userPhoto = account.photo || "";
       headerPlaceholder.dataset.userRole = account.role || "New Adopter";
       headerPlaceholder.innerHTML = navbarHTML(headerPlaceholder);
+
+      // Desktop account popover navigation menu
+      const userMenuBtn = document.getElementById("adoptly-user-menu-btn");
+      const userMenu = document.getElementById("adoptly-user-menu");
+      const userMenuCaret = document.getElementById("adoptly-user-menu-caret");
+      if (userMenuBtn && userMenu) {
+        const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+        const supportsAnchor = typeof CSS !== "undefined" && CSS.supports && CSS.supports("position-area: block-end");
+
+        const positionFallbackMenu = () => {
+          const rect = userMenuBtn.getBoundingClientRect();
+          const menuW = userMenu.offsetWidth || 224;
+          const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
+          const top = Math.min(window.innerHeight - 16, rect.bottom + 8);
+          userMenu.style.left = `${left}px`;
+          userMenu.style.top = `${top}px`;
+        };
+
+        const syncUserMenuUI = (isOpen) => {
+          userMenuBtn.setAttribute("aria-expanded", String(isOpen));
+          if (userMenuCaret) {
+            userMenuCaret.style.transform = isOpen ? "rotate(180deg)" : "";
+          }
+        };
+
+        if (supportsPopover) {
+          userMenuBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (userMenu.matches(":popover-open")) {
+              userMenu.hidePopover();
+            } else {
+              try {
+                userMenu.showPopover({ source: userMenuBtn });
+              } catch (_) {
+                userMenu.showPopover();
+              }
+            }
+          });
+          userMenu.addEventListener("toggle", (e) => {
+            const isOpen = e.newState === "open";
+            syncUserMenuUI(isOpen);
+            if (isOpen && !supportsAnchor) {
+              positionFallbackMenu();
+            }
+          });
+          window.addEventListener("resize", () => {
+            if (!supportsAnchor && userMenu.matches(":popover-open")) {
+              positionFallbackMenu();
+            }
+          });
+        } else {
+          userMenu.removeAttribute("popover");
+          userMenu.classList.add("is-fallback-hidden");
+          userMenu.style.position = "fixed";
+          const setFallbackOpen = (open) => {
+            userMenu.classList.toggle("is-fallback-hidden", !open);
+            syncUserMenuUI(open);
+            if (open) positionFallbackMenu();
+          };
+          userMenuBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            setFallbackOpen(userMenu.classList.contains("is-fallback-hidden"));
+          });
+          document.addEventListener("click", (e) => {
+            if (!userMenu.classList.contains("is-fallback-hidden") && e.target instanceof Element && !userMenu.contains(e.target) && !userMenuBtn.contains(e.target)) {
+              setFallbackOpen(false);
+            }
+          });
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && !userMenu.classList.contains("is-fallback-hidden")) {
+              setFallbackOpen(false);
+              userMenuBtn.focus();
+            }
+          });
+        }
+      }
 
       const mobileBtn = document.getElementById("adoptly-mobile-menu-btn");
       const mobileMenu = document.getElementById("adoptly-mobile-menu");
@@ -437,5 +744,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (footerPlaceholder) {
     footerPlaceholder.innerHTML = footerHTML;
+    footerPlaceholder.addEventListener("click", (e) => {
+      const btn = e.target instanceof Element ? e.target.closest("[data-adoptly-social]") : null;
+      if (!btn) return;
+      openAdoptlySocialModal(btn.getAttribute("data-adoptly-social") || "facebook");
+    });
   }
 });

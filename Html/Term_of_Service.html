@@ -239,6 +239,7 @@
                 <span
                   class="w-2 h-2 rounded-full bg-primary animate-pulse"
                 ></span>
+                <span class="font-semibold">Version 2.4 • Effective 2026</span>
               </div>
               <h1
                 class="font-headline-xl text-headline-xl text-on-surface tracking-tight mb-space-sm"
@@ -291,16 +292,26 @@
                 </div>
               </div>
               <!-- Action CTAs -->
-              <div class="flex flex-wrap items-center gap-space-sm pt-space-xs">
+              <div class="flex flex-wrap items-center gap-space-sm pt-space-xs print:hidden">
                 <button
-                  class="h-12 px-space-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md rounded-lg flex items-center gap-space-xs shadow-md transition-all active:scale-[0.98]"
-                  onclick="window.print()"
+                  id="downloadTermsBtn"
+                  class="h-12 px-space-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md rounded-lg flex items-center gap-space-xs shadow-md transition-all active:scale-[0.98] cursor-pointer"
                   type="button"
                 >
                   <span class="material-symbols-outlined text-[20px]"
                     >download</span
                   >
-                  <span class="">Download PDF Terms</span>
+                  <span>Download Offline Terms</span>
+                </button>
+                <button
+                  class="h-12 px-5 bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 font-label-md text-label-md rounded-lg flex items-center gap-space-xs transition-all cursor-pointer"
+                  onclick="window.print()"
+                  type="button"
+                >
+                  <span class="material-symbols-outlined text-[20px]"
+                    >print</span
+                  >
+                  <span>Print / Save as PDF</span>
                 </button>
               </div>
             </div>
@@ -330,7 +341,7 @@
                     </h2>
                   </div>
                   <span class="font-legal text-legal text-on-surface-variant"
-                    >10 Clauses</span
+                    >5 Clauses</span
                   >
                 </div>
                 <nav class="space-y-1" id="terms-toc">
@@ -804,22 +815,60 @@
                   </p>
                 </div>
               </article>
-              <!-- SECTION 6 -->
-              <!-- SECTION 7 --><!-- SECTION 8 --><!-- SECTION 9 --><!-- SECTION 10 -->
-              <!-- SECTION 7 -->
-
-              <!-- SECTION 8 -->
-
-              <!-- SECTION 9 -->
-
-              <!-- SECTION 10 -->
             </section>
           </div>
         </div>
       </div>
+      <div
+        id="termsDownloadToast"
+        class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none px-5 py-3.5 rounded-xl bg-inverse-surface text-inverse-on-surface shadow-2xl flex items-center gap-3 max-w-sm print:hidden"
+      >
+        <span class="material-symbols-outlined text-primary text-[22px]">download_done</span>
+        <div>
+          <div class="text-xs font-bold">Terms of Service Downloaded</div>
+          <div class="text-[11px] opacity-80">Saved offline copy (Adoptly-Terms-of-Service-v2.4.html).</div>
+        </div>
+      </div>
+      <style>
+        @media print {
+          #navbar-placeholder, #footer-placeholder, aside, #termsDownloadToast, .print\:hidden {
+            display: none !important;
+          }
+          body, main { background: #ffffff !important; color: #111827 !important; }
+          article { break-inside: avoid; box-shadow: none !important; border: 1px solid #e5e7eb !important; }
+        }
+      </style>
       <script>
-        // Highlight active TOC item based on scroll position
+        // Highlight active TOC item based on scroll position & offline terms download
         (function () {
+          const downloadBtn = document.getElementById("downloadTermsBtn");
+          const toast = document.getElementById("termsDownloadToast");
+          if (downloadBtn) {
+            downloadBtn.addEventListener("click", () => {
+              const clauses = Array.from(document.querySelectorAll('article[id^="section-"]'));
+              const bodyHtml = clauses.map((a) => `<section style="margin:0 0 24px;padding:18px;border:1px solid #e5e7eb;border-radius:12px;">${a.innerHTML}</section>`).join("\n");
+              const docHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Adoptly Terms of Service v2.4</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#1f2937;line-height:1.65;}h1{color:#e05a4f;margin-bottom:4px;}h2,h3{color:#111827;} .material-symbols-outlined{display:none;}</style></head><body><h1>Adoptly Terms of Service (v2.4)</h1><p style="color:#6b7280;font-size:13px;">Jurisdiction: Philippines (NCR / Metro Manila) • Downloaded ${new Date().toLocaleString()}</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;">${bodyHtml}</body></html>`;
+              const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = "Adoptly-Terms-of-Service-v2.4.html";
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+              if (toast) {
+                toast.classList.remove("translate-y-24", "opacity-0");
+                toast.classList.add("translate-y-0", "opacity-100");
+                setTimeout(() => {
+                  toast.classList.add("translate-y-24", "opacity-0");
+                  toast.classList.remove("translate-y-0", "opacity-100");
+                }, 3600);
+              }
+            });
+          }
+
           const sections = document.querySelectorAll('article[id^="section-"]');
           const tocLinks = document.querySelectorAll("#terms-toc .toc-link");
 
