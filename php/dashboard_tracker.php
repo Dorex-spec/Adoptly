@@ -803,18 +803,23 @@ function adoptly_tracker_build_notifications(array $userApps, array $profileData
 
         $rawStatus = strtolower(trim((string)($app['status'] ?? '')));
         $isFinalized = in_array($rawStatus, ['finalized', 'adopted', 'completed'], true);
+        $isContractPending = ($rawStatus === 'contract_pending' && !db_is_contract_signed($app));
 
         if ($decision === 'approved') {
             $items[] = [
                 'title' => $isFinalized
                     ? ($pet . ' (' . $ref . ') Adoption Finalized')
-                    : ($pet . ' (' . $ref . ') Ready for Adoption'),
+                    : ($isContractPending
+                        ? ($pet . ' (' . $ref . ') Contract Ready to Sign')
+                        : ($pet . ' (' . $ref . ') Ready for Adoption')),
                 'body' => $isFinalized
                     ? ('Congratulations! Shelter administrators finalized your adoption for ' . $pet . '.')
-                    : ('Congratulations! Your application for ' . $pet . ' is approved — sign your contract and settle the adoption fee.'),
+                    : ($isContractPending
+                        ? ('Meet & Greet passed! Step 3 is unlocked — review and sign your digital adoption contract for ' . $pet . '.')
+                        : ('Congratulations! Your application for ' . $pet . ' is approved — sign your contract and settle the adoption fee.')),
                 'time' => adoptly_tracker_time_ago($app),
                 'tone' => 'emerald',
-                'href' => 'Dashboard_successfulApplication.php?app=' . rawurlencode($ref),
+                'href' => 'Dashboard_successfulApplication.php?app=' . rawurlencode($ref) . ($isContractPending ? '#step-contract' : ''),
                 'unread' => $isUnread,
             ];
         } elseif ($decision === 'rejected') {
@@ -1746,7 +1751,7 @@ function adoptly_tracker_output_template(array $vm): void
                 </div>
               <?php else: ?>
                 <?php $s2Complete = ($stage >= 3 || $decision === 'approved'); ?>
-                <a href="Dashboard_MeetAndGreet.php?app=<?= rawurlencode($vm['app_ref']) ?>"
+                <a href="Dashboard_MeetAndGreet.php?app=<?= rawurlencode($vm['app_ref']) ?><?= $s2Complete ? '&amp;view=history' : '' ?>"
                    class="group rounded-xl p-4 flex flex-col justify-between transition-colors <?= $s2Complete ? 'border border-emerald-200 bg-emerald-50/25 hover:border-emerald-300' : 'border border-[#dc4c3f] bg-red-50/20 hover:bg-red-50/40' ?>">
                   <div>
                     <div class="flex items-center justify-between gap-2">
@@ -2521,6 +2526,25 @@ function adoptly_tracker_output_template(array $vm): void
           openModal('docPreviewModal');
         });
       });
+
+      // Live poll for remote Admin Tablet Sign-off dispatch so the adopter gets the popup even from Overview
+      const trackerAppRef = <?= json_encode((string)($vm['app_ref'] ?? '')) ?>;
+      let trackerSignoffRedirecting = false;
+      if (trackerAppRef) {
+        setInterval(async function () {
+          if (trackerSignoffRedirecting || document.hidden) return;
+          try {
+            const res = await fetch('php/contract_signoff_sync.php?role=adopter&app=' + encodeURIComponent(trackerAppRef), { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data && data.ok && data.signoff_request && data.signoff_request.active && !data.is_contract_signed) {
+              trackerSignoffRedirecting = true;
+              const dest = (data.step3_url || ('Dashboard_successfulApplication.php?app=' + encodeURIComponent(trackerAppRef))) + '&signoff=1';
+              window.location.href = dest;
+            }
+          } catch (e) {}
+        }, 3000);
+      }
     })();
   </script>
 </body>

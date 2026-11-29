@@ -66,6 +66,23 @@ if ($stage < 2) {
     exit;
 }
 
+$viewMeetHistory = isset($_GET['view']) && strtolower(trim((string)$_GET['view'])) === 'history';
+$activeSignoffReq = function_exists('db_get_signoff_request') ? db_get_signoff_request($userApp) : ['active' => false];
+if (
+    $stage >= 3
+    && $decision === 'approved'
+    && !$viewMeetHistory
+    && (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET')
+    && empty($_GET['download_ics'])
+) {
+    $destUrl = 'Dashboard_successfulApplication.php?app=' . rawurlencode($appRef);
+    if (!empty($activeSignoffReq['active'])) {
+        $destUrl .= '&signoff=1';
+    }
+    header('Location: ' . $destUrl);
+    exit;
+}
+
 // Decode form_data JSON safely
 $formData = [];
 if (!empty($userApp['form_data'])) {
@@ -299,6 +316,28 @@ if ($slotRaw === '' || strcasecmp($slotRaw, 'Not Scheduled') === 0 || strcasecmp
 }
 $interviewSlotDisplay = str_ireplace(['CST', 'EST'], 'PHT', $slotRaw);
 
+// Hydrate real admin-configured conferencing links (locked until Admin adds a link for Google Meet / Zoom / WhatsApp-Viber)
+$adopterMeetingLinks = function_exists('db_get_application_meeting_links')
+    ? db_get_application_meeting_links($userApp)
+    : [
+        'meet' => ['url' => '', 'display' => '', 'unlocked' => false],
+        'zoom' => ['url' => '', 'display' => '', 'passcode' => '', 'unlocked' => false],
+        'viber' => ['url' => '', 'viber_url' => '', 'display' => '', 'unlocked' => false],
+        'active_platform' => 'meet',
+        'any_unlocked' => false,
+        'unlocked_count' => 0,
+        'unlocked_platforms' => [],
+    ];
+$anyMeetingUnlocked = !empty($adopterMeetingLinks['any_unlocked']);
+$activeMeetPlat = (string)($adopterMeetingLinks['active_platform'] ?? 'meet');
+$activeMeetEntry = is_array($adopterMeetingLinks[$activeMeetPlat] ?? null)
+    ? $adopterMeetingLinks[$activeMeetPlat]
+    : ['url' => '', 'display' => '', 'unlocked' => false];
+$platLabelMap = ['meet' => 'Google Meet', 'zoom' => 'Zoom Video', 'viber' => 'WhatsApp / Viber'];
+$activePlatformLabel = $platLabelMap[$activeMeetPlat] ?? 'Video Call';
+$activeRoomUrl = !empty($activeMeetEntry['unlocked']) ? (string)$activeMeetEntry['url'] : '';
+$activeRoomDisplay = !empty($activeMeetEntry['unlocked']) ? (string)$activeMeetEntry['display'] : 'Locked — awaiting shelter coordinator link';
+
 // Downloadable RFC 5545 .ics calendar invite (works 100% offline)
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['download_ics']) && (string)$_GET['download_ics'] === '1') {
     $cleanSlotForParse = preg_replace('/\s*(?:PHT|PST|CST|EST|UTC|GMT)\b/i', '', $interviewSlotDisplay) ?? $interviewSlotDisplay;
@@ -320,13 +359,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['download_ics
     $safePetSlug = preg_replace('/[^A-Za-z0-9_-]+/', '-', $petTarget) ?: 'Pet';
 
     $summary = 'Adoptly Meet & Greet — ' . $petTarget;
-    $location = 'Adoptly Secure Video Room (' . $roomLinkSlug . ')';
+    $location = $anyMeetingUnlocked
+        ? ($activePlatformLabel . ' (' . $activeRoomUrl . ')')
+        : 'Adoptly Video Meet & Greet (Awaiting Shelter Link)';
     $description = "Virtual Meet & Greet Session with {$petTarget} ({$petBreed})\n"
         . "Application Ref: {$appRef}\n"
         . "Session Ref: {$roomRefCode}\n"
         . "Assigned Counselor: {$reviewerName} ({$reviewerPosition}, {$reviewerHub})\n"
         . "Scheduled Window: {$interviewSlotDisplay}\n"
-        . "Room Link: {$roomLinkSlug}\n"
+        . "Conferencing Platform: {$activePlatformLabel}\n"
+        . "Meeting Link: " . ($anyMeetingUnlocked ? $activeRoomUrl : 'Pending shelter coordinator link') . "\n"
         . "Direct Shelter Hotline: +63 (2) 8912-4567";
 
     $icsLines = [
@@ -533,14 +575,28 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
 <button id="modifyScheduleBtn" class="flex-1 lg:flex-none px-4 py-2.5 rounded-lg border border-gray-700 bg-transparent hover:bg-gray-800 text-white text-xs font-semibold transition-colors cursor-pointer" type="button">
             Modify Schedule
           </button>
+<?php if ($anyMeetingUnlocked): ?>
 <button id="joinVideoCallBtn" class="flex-1 lg:flex-none px-5 py-2.5 rounded-lg bg-[#E05A4F] hover:bg-[#cd4f45] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer" type="button">
-<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24" aria-hidden="true">
 <path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
 </svg>
-            <?= $savedCheckin ? 'Rejoin Video Call' : 'Join Video Call' ?>
+            <?= $savedCheckin ? ('Rejoin ' . htmlspecialchars($activePlatformLabel)) : ('Join ' . htmlspecialchars($activePlatformLabel)) ?>
           </button>
+<?php else: ?>
+<button id="joinVideoCallBtn" disabled title="Locked until your shelter coordinator posts a Google Meet, Zoom, or WhatsApp / Viber link" class="flex-1 lg:flex-none px-5 py-2.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24" aria-hidden="true">
+<path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+            Video Call Locked (Awaiting Link)
+          </button>
+<?php endif; ?>
 </div>
-<?php if ($savedCheckin && !empty($savedCheckin['checked_in_at'])): ?>
+<?php if (!$anyMeetingUnlocked): ?>
+<div class="w-full mt-2 pt-2 border-t border-gray-800 text-[11px] text-amber-300 flex items-center justify-between gap-2 flex-wrap">
+  <span>🔒 Awaiting shelter coordinator to add your Google Meet, Zoom, or WhatsApp / Viber link — this unlocks automatically once added.</span>
+  <span class="font-mono text-gray-400">Ref <?= htmlspecialchars($roomRefCode) ?></span>
+</div>
+<?php elseif ($savedCheckin && !empty($savedCheckin['checked_in_at'])): ?>
 <div class="w-full mt-2 pt-2 border-t border-gray-800 flex items-center justify-between text-[11px] text-emerald-300">
   <span>✓ Lobby check-in logged at <?= htmlspecialchars(date('M j, g:i A', strtotime((string)$savedCheckin['checked_in_at']))) ?> PHT (<?= htmlspecialchars((string)($savedCheckin['device_status'] ?? 'Ready')) ?>)</span>
   <span class="font-mono text-gray-400">Room <?= htmlspecialchars((string)($savedCheckin['room_code'] ?? $roomRefCode)) ?></span>
@@ -826,18 +882,45 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
 <span class="text-xs font-bold text-gray-900 block mt-0.5"><?= htmlspecialchars($interviewSlotDisplay) ?></span>
 <span class="text-[11px] text-gray-600 block">45-minute virtual consultation</span>
 </div>
-<div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
-<span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">PLATFORM / ROOM LINK</span>
-<div class="mt-0.5 flex items-center justify-between gap-2">
-  <button type="button" id="openVideoRoomCardBtn" class="text-xs font-bold text-gray-900 hover:text-[#E05A4F] inline-flex items-center gap-1 transition-colors cursor-pointer">
-    Secure Video Room
-    <svg class="w-3 h-3 text-[#E05A4F]" fill="none" stroke="currentColor" viewbox="0 0 24 24" aria-hidden="true">
-      <path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
-    </svg>
-  </button>
-  <button type="button" id="copyRoomLinkBtn" data-copy-room="<?= htmlspecialchars($roomLinkSlug) ?>" class="text-[10px] font-bold px-2 py-0.5 rounded border border-gray-200 bg-white hover:border-[#E05A4F] hover:text-[#E05A4F] text-gray-600 transition-colors cursor-pointer">Copy</button>
+<div class="bg-gray-50 rounded-lg p-3 border border-gray-100 space-y-2">
+<div class="flex items-center justify-between gap-2">
+  <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">CONFERENCING PLATFORMS</span>
+  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full <?= $anyMeetingUnlocked ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' ?>">
+    <?= $anyMeetingUnlocked ? ((int)$adopterMeetingLinks['unlocked_count'] . ' Unlocked') : 'Locked' ?>
+  </span>
 </div>
-<span class="text-[11px] text-gray-600 truncate block mt-0.5 font-mono"><?= htmlspecialchars($roomLinkSlug) ?></span>
+<div class="flex flex-wrap gap-1.5">
+  <?php
+    $adopterPlats = [
+      'meet' => ['label' => 'Google Meet', 'unlockedCls' => 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'],
+      'zoom' => ['label' => 'Zoom Video', 'unlockedCls' => 'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100'],
+      'viber' => ['label' => 'WhatsApp / Viber', 'unlockedCls' => 'bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100'],
+    ];
+    foreach ($adopterPlats as $pKey => $pMeta):
+      $pRow = $adopterMeetingLinks[$pKey] ?? ['unlocked' => false, 'url' => '', 'display' => ''];
+      $pUnlocked = !empty($pRow['unlocked']);
+  ?>
+    <?php if ($pUnlocked): ?>
+      <button type="button" data-adopter-platform="<?= $pKey ?>" class="adopter-plat-pill px-2 py-1 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer <?= $pMeta['unlockedCls'] ?>">
+        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+        <span><?= htmlspecialchars($pMeta['label']) ?></span>
+      </button>
+    <?php else: ?>
+      <span class="px-2 py-1 rounded-md border border-gray-200 bg-white text-gray-400 text-[10px] font-semibold inline-flex items-center gap-1" title="Locked until shelter coordinator adds link">
+        <span>🔒</span>
+        <span><?= htmlspecialchars($pMeta['label']) ?></span>
+      </span>
+    <?php endif; ?>
+  <?php endforeach; ?>
+</div>
+<?php if ($anyMeetingUnlocked): ?>
+<div class="flex items-center justify-between gap-2 pt-0.5">
+  <button type="button" id="openVideoRoomCardBtn" class="text-[11px] font-mono font-bold text-[#E05A4F] hover:underline truncate text-left cursor-pointer" title="Open Video Lobby"><?= htmlspecialchars($activeRoomDisplay) ?></button>
+  <button type="button" id="copyRoomLinkBtn" data-copy-room="<?= htmlspecialchars($activeRoomUrl) ?>" class="text-[10px] font-bold px-2 py-0.5 rounded border border-gray-200 bg-white hover:border-[#E05A4F] hover:text-[#E05A4F] text-gray-600 transition-colors shrink-0 cursor-pointer">Copy</button>
+</div>
+<?php else: ?>
+<span class="text-[11px] text-amber-700 block">Awaiting coordinator link to unlock room access.</span>
+<?php endif; ?>
 </div>
 <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
 <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">ASSIGNED COUNSELOR</span>
@@ -1147,18 +1230,37 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
         </div>
         <div class="bg-black/35 rounded-lg p-3 border border-white/10 text-[11px] space-y-1">
           <div class="flex justify-between gap-2"><span class="text-gray-400">Scheduled Slot:</span><span class="font-semibold text-white text-right"><?= htmlspecialchars($interviewSlotDisplay) ?></span></div>
-          <div class="flex justify-between gap-2"><span class="text-gray-400">Room Address:</span><span class="font-mono text-[#FFE1DD]"><?= htmlspecialchars($roomLinkSlug) ?></span></div>
-          <div class="flex justify-between gap-2"><span class="text-gray-400">Session Status:</span><span class="font-bold text-emerald-300"><?= $savedCheckin ? 'Adopter Checked In' : 'Ready for Check-In' ?></span></div>
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Active Platform:</span><span id="mgModalPlatformLabel" class="font-bold text-emerald-300"><?= htmlspecialchars($activePlatformLabel) ?></span></div>
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Meeting Link:</span><span id="mgModalRoomDisplay" class="font-mono text-[#FFE1DD] truncate"><?= htmlspecialchars($activeRoomDisplay) ?></span></div>
+          <div class="flex justify-between gap-2"><span class="text-gray-400">Session Status:</span><span class="font-bold text-emerald-300"><?= $savedCheckin ? 'Adopter Checked In' : 'Unlocked • Ready to Join' ?></span></div>
         </div>
       </div>
     </div>
+
+    <?php if ($anyMeetingUnlocked): ?>
+    <!-- Direct Launch Links for Every Admin-Unlocked Platform -->
+    <div class="bg-white/5 border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] font-semibold text-gray-300">Unlocked Meeting Channels:</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <?php if (!empty($adopterMeetingLinks['meet']['unlocked'])): ?>
+          <a href="<?= htmlspecialchars((string)$adopterMeetingLinks['meet']['url']) ?>" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">Open Google Meet ↗</a>
+        <?php endif; ?>
+        <?php if (!empty($adopterMeetingLinks['zoom']['unlocked'])): ?>
+          <a href="<?= htmlspecialchars((string)$adopterMeetingLinks['zoom']['url']) ?>" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">Open Zoom Video ↗</a>
+        <?php endif; ?>
+        <?php if (!empty($adopterMeetingLinks['viber']['unlocked'])): ?>
+          <a href="<?= htmlspecialchars((string)$adopterMeetingLinks['viber']['url']) ?>" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">Open WhatsApp / Viber ↗</a>
+        <?php endif; ?>
+      </div>
+    </div>
+    <?php endif; ?>
 
     <!-- Video Controls Bar -->
     <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-800">
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" id="mgToggleCamBtn" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Enable Camera Preview</button>
         <button type="button" id="mgToggleMicBtn" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Mute Mic</button>
-        <button type="button" id="mgCopyRoomModalBtn" data-copy-room="<?= htmlspecialchars($roomLinkSlug) ?>" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Copy Room Link</button>
+        <button type="button" id="mgCopyRoomModalBtn" data-copy-room="<?= htmlspecialchars($activeRoomUrl) ?>" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition cursor-pointer">Copy Meeting Link</button>
       </div>
       <form method="POST" action="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>" class="flex items-center gap-2 m-0">
         <input type="hidden" name="action" value="log_video_checkin">
@@ -1444,11 +1546,31 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
     }
   }
 
-  function openVideoRoom() {
+  function openVideoRoom(preferredPlat) {
+    const unlockedLinks = <?= json_encode($adopterMeetingLinks, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    if (!unlockedLinks || !unlockedLinks.any_unlocked) return;
+    if (preferredPlat && unlockedLinks[preferredPlat] && unlockedLinks[preferredPlat].unlocked) {
+      const lblMap = { meet: 'Google Meet', zoom: 'Zoom Video', viber: 'WhatsApp / Viber' };
+      const modalPlatEl = document.getElementById('mgModalPlatformLabel');
+      const modalDispEl = document.getElementById('mgModalRoomDisplay');
+      const modalCopyEl = document.getElementById('mgCopyRoomModalBtn');
+      const cardLinkEl = document.getElementById('openVideoRoomCardBtn');
+      const cardCopyEl = document.getElementById('copyRoomLinkBtn');
+      if (modalPlatEl) modalPlatEl.textContent = lblMap[preferredPlat] || 'Video Call';
+      if (modalDispEl) modalDispEl.textContent = unlockedLinks[preferredPlat].display || unlockedLinks[preferredPlat].url;
+      if (modalCopyEl) modalCopyEl.setAttribute('data-copy-room', unlockedLinks[preferredPlat].url);
+      if (cardLinkEl) cardLinkEl.textContent = unlockedLinks[preferredPlat].display || unlockedLinks[preferredPlat].url;
+      if (cardCopyEl) cardCopyEl.setAttribute('data-copy-room', unlockedLinks[preferredPlat].url);
+    }
     if (videoDlg && !videoDlg.open) videoDlg.showModal();
   }
-  if (joinBtn) joinBtn.addEventListener('click', openVideoRoom);
-  if (openRoomCardBtn) openRoomCardBtn.addEventListener('click', openVideoRoom);
+  if (joinBtn && !joinBtn.disabled) joinBtn.addEventListener('click', function () { openVideoRoom(); });
+  if (openRoomCardBtn) openRoomCardBtn.addEventListener('click', function () { openVideoRoom(); });
+  document.querySelectorAll('.adopter-plat-pill').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      openVideoRoom(pill.getAttribute('data-adopter-platform') || '');
+    });
+  });
   if (toggleCamBtn) toggleCamBtn.addEventListener('click', toggleLocalCamera);
   if (toggleMicBtn) {
     toggleMicBtn.addEventListener('click', function () {
@@ -1476,6 +1598,36 @@ Meet &amp; Greet approved! Stage 03 (Contract &amp; Fee Settlement) is unlocked 
     cancelCbBtn.addEventListener('click', function () { cbDlg.close(); });
   }
   attachOutsideClose(cbDlg);
+
+  // Live poll: auto-advance adopter into Step 3 as soon as Admin finishes Meet & Greet or clicks Tablet Sign-off
+  const pollAppRef = <?= json_encode($appRef) ?>;
+  const viewingHistory = <?= $viewMeetHistory ? 'true' : 'false' ?>;
+  let stageAdvanceTriggered = false;
+  if (pollAppRef) {
+    async function pollMeetAndGreetProgression() {
+      if (stageAdvanceTriggered || document.hidden) return;
+      try {
+        const res = await fetch('php/contract_signoff_sync.php?role=adopter&app=' + encodeURIComponent(pollAppRef), { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok || !data.has_app) return;
+        const signoffActive = Boolean(data.signoff_request && data.signoff_request.active && !data.is_contract_signed);
+        if (signoffActive || (!viewingHistory && data.stage3_unlocked)) {
+          stageAdvanceTriggered = true;
+          const dest = (data.step3_url || ('Dashboard_successfulApplication.php?app=' + encodeURIComponent(pollAppRef)))
+            + (signoffActive ? '&signoff=1' : '');
+          const banner = document.createElement('div');
+          banner.className = 'fixed bottom-5 right-5 z-50 max-w-sm rounded-xl bg-emerald-600 text-white px-4 py-3 shadow-2xl border border-emerald-400 text-xs font-semibold flex items-center gap-2.5';
+          banner.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-white animate-ping shrink-0"></span><span>'
+            + (signoffActive ? 'Live contract sign-off requested by shelter! Opening Step 3 sign-off popup...' : 'Meet & Greet completed! Advancing you to Step 3: Adoption Contract...')
+            + '</span>';
+          document.body.appendChild(banner);
+          setTimeout(function () { window.location.href = dest; }, 650);
+        }
+      } catch (e) {}
+    }
+    setInterval(pollMeetAndGreetProgression, 2500);
+  }
 })();
 </script>
 </body></html>

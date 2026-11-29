@@ -1529,6 +1529,11 @@ function db_save_adopter_signature(int|string|array $appOrRef, array $sigData): 
     $formData['adopter_signature'] = $signatureRecord;
     $formData['contract_signed'] = true;
     $formData['contract_signed_at'] = $signedAt;
+    if (isset($formData['signoff_request']) && is_array($formData['signoff_request'])) {
+        $formData['signoff_request']['active'] = false;
+        $formData['signoff_request']['completed_at'] = $signedAt;
+        $formData['signoff_request']['completed_method'] = $sigType;
+    }
 
     $updatedJson = json_encode($formData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
@@ -1582,6 +1587,115 @@ function db_is_contract_signed(int|string|array|null $appOrRef): bool
 }
 
 /**
+ * Read remote Tablet Sign-off popup dispatch state for an application.
+ */
+function db_get_signoff_request(?array $appRow): array
+{
+    $fd = [];
+    if (is_array($appRow) && !empty($appRow['form_data'])) {
+        $dec = is_array($appRow['form_data']) ? $appRow['form_data'] : json_decode((string)$appRow['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+    $req = is_array($fd['signoff_request'] ?? null) ? $fd['signoff_request'] : [];
+    $isSigned = db_is_contract_signed($appRow);
+    $active = !$isSigned && !empty($req['active']);
+    $refClean = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)($appRow['reference_id'] ?? ('APP' . ($appRow['id'] ?? '0000')))), -4));
+    return [
+        'active' => $active,
+        'token' => (string)($req['token'] ?? ''),
+        'requested_at' => (string)($req['requested_at'] ?? ''),
+        'requested_by' => (string)($req['requested_by'] ?? 'Shelter Administrator'),
+        'contract_num' => (string)($req['contract_num'] ?? ('#AC-' . $refClean)),
+        'completed_at' => (string)($req['completed_at'] ?? ''),
+        'completed_method' => (string)($req['completed_method'] ?? ''),
+    ];
+}
+
+/**
+ * Dispatch or cancel a live Remote Tablet Sign-off popup on the adopter's dashboard.
+ */
+function db_set_signoff_request(int|string $appIdOrRef, bool $active, string $adminActor = ''): array
+{
+    $app = db_get_application($appIdOrRef);
+    if (!$app) {
+        return ['ok' => false, 'message' => 'Application record could not be found.'];
+    }
+    $curStatus = strtolower(trim((string)($app['status'] ?? '')));
+    if (in_array($curStatus, ['rejected', 'withdrawn'], true)) {
+        return ['ok' => false, 'message' => 'Cannot dispatch sign-off for a closed application.'];
+    }
+    if ($active && db_is_contract_signed($app)) {
+        return ['ok' => false, 'message' => 'This contract has already been signed by the adopter.'];
+    }
+
+    $fd = [];
+    if (!empty($app['form_data'])) {
+        $dec = is_array($app['form_data']) ? $app['form_data'] : json_decode((string)$app['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+
+    $actor = trim($adminActor) !== '' ? trim($adminActor) : 'Shelter Administrator';
+    $now = date('Y-m-d H:i:s');
+    $refClean = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string)($app['reference_id'] ?? ('APP' . ($app['id'] ?? '0000')))), -4));
+    $contractNum = '#AC-' . $refClean;
+
+    if ($active) {
+        try {
+            $token = bin2hex(random_bytes(8));
+        } catch (Throwable $_) {
+            $token = substr(md5($now . (string)$app['id'] . mt_rand()), 0, 16);
+        }
+        $fd['signoff_request'] = [
+            'active' => true,
+            'token' => $token,
+            'requested_at' => $now,
+            'requested_by' => $actor,
+            'contract_num' => $contractNum,
+            'completed_at' => '',
+            'completed_method' => '',
+        ];
+    } else {
+        $existingReq = is_array($fd['signoff_request'] ?? null) ? $fd['signoff_request'] : [];
+        $existingReq['active'] = false;
+        $existingReq['cancelled_at'] = $now;
+        $existingReq['cancelled_by'] = $actor;
+        $fd['signoff_request'] = $existingReq;
+    }
+
+    $pdo = db_get_connection();
+    $jsonFd = json_encode($fd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $ok = $stmt->execute([':fd' => $jsonFd, ':id' => (int)$app['id']]);
+    if (!$ok) {
+        return ['ok' => false, 'message' => 'Database error while updating sign-off dispatch state.'];
+    }
+
+    $app['form_data'] = $jsonFd;
+    if (function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'action_type' => $active ? 'remote_signoff_dispatched' : 'remote_signoff_cancelled',
+            'target_ref' => (string)($app['reference_id'] ?? ('APP-' . $app['id'])),
+            'summary' => $active
+                ? ("Dispatched live Tablet Sign-off popup ({$contractNum}) to {$app['applicant_name']} for {$app['pet_name']}.")
+                : ("Cancelled live Tablet Sign-off popup ({$contractNum}) for {$app['applicant_name']}."),
+            'actor_name' => $actor,
+        ]);
+    }
+
+    return [
+        'ok' => true,
+        'message' => $active
+            ? "Live sign-off popup sent to {$app['applicant_name']}'s dashboard!"
+            : 'Remote sign-off popup recalled.',
+        'signoff_request' => db_get_signoff_request($app),
+    ];
+}
+
+/**
  * Restores user session, profile, and active adoption milestone state from SQL database.
  */
 /**
@@ -1589,8 +1703,9 @@ function db_is_contract_signed(int|string|array|null $appOrRef): bool
  *
  * Admin stage 1 (pending_review) and stage 2 (verify_docs) remain in User Stage 1 (Application Review)
  * so Virtual Meet & Greet does not unlock until Admin approves to Meet & Greet (stage 3).
- * Admin stage 3 (interview_scheduled / contract_pending) maps to User Stage 2 (pending decision)
- * so Ready for Adoption (User Stage 3) never unlocks until Admin approves to Ready for Adoption.
+ * Admin interview_scheduled maps to User Stage 2 (Meet & Greet).
+ * Once Admin finishes Meet & Greet (contract_pending) or advances to approved/finalized/adopted,
+ * User Stage 3 (Contract Signing & Ready for Adoption) unlocks immediately so the adopter can sign.
  */
 function db_map_application_to_user_milestone(array $app): array
 {
@@ -1604,10 +1719,10 @@ function db_map_application_to_user_milestone(array $app): array
     if ($status === 'rejected') {
         return ['stage' => 3, 'decision' => 'rejected'];
     }
-    if (in_array($status, ['approved', 'finalized', 'adopted'], true)) {
+    if (in_array($status, ['contract_pending', 'approved', 'finalized', 'adopted', 'completed'], true)) {
         return ['stage' => 3, 'decision' => 'approved'];
     }
-    if (in_array($status, ['interview_scheduled', 'contract_pending'], true)) {
+    if ($status === 'interview_scheduled') {
         return ['stage' => 2, 'decision' => 'pending'];
     }
     if (in_array($status, ['pending_review', 'verify_docs', 'pending'], true)) {
@@ -4972,4 +5087,445 @@ function db_save_support_inquiry(array $data): int
         ':m' => trim((string)($data['message'] ?? '')),
     ]);
     return (int)$pdo->lastInsertId();
+}
+
+/**
+ * Normalize conferencing platform key to canonical 'meet' | 'zoom' | 'viber'.
+ */
+function db_normalize_meeting_platform(string $raw): string
+{
+    $low = strtolower(trim($raw));
+    if (str_contains($low, 'zoom')) {
+        return 'zoom';
+    }
+    if (str_contains($low, 'viber') || str_contains($low, 'whatsapp') || $low === 'wa') {
+        return 'viber';
+    }
+    return 'meet';
+}
+
+/**
+ * Validate and normalize an admin-entered link/ID/number for Google Meet, Zoom, or WhatsApp/Viber.
+ */
+function db_normalize_meeting_link_input(string $platform, string $rawUrl, string $passcode = ''): array
+{
+    $plat = db_normalize_meeting_platform($platform);
+    $raw = trim($rawUrl);
+    $passcode = trim($passcode);
+
+    if ($raw === '') {
+        return ['ok' => true, 'clearing' => true, 'url' => '', 'viber_url' => '', 'display' => '', 'raw_input' => '', 'passcode' => ''];
+    }
+    if (preg_match('/^\s*(javascript|data|vbscript):/i', $raw)) {
+        return ['ok' => false, 'message' => 'Unsafe link protocol rejected. Please enter a valid meeting link or phone number.'];
+    }
+
+    if ($plat === 'meet') {
+        if (preg_match('/^https?:\/\//i', $raw)) {
+            $url = $raw;
+        } elseif (stripos($raw, 'meet.google.com/') !== false || str_contains($raw, '.')) {
+            $url = 'https://' . ltrim($raw, '/');
+        } else {
+            $cleanCode = preg_replace('/[^A-Za-z0-9\-]/', '', $raw) ?? '';
+            if (strlen($cleanCode) < 3) {
+                return ['ok' => false, 'message' => 'Please enter a valid Google Meet link (e.g. https://meet.google.com/abc-defg-hij) or room code.'];
+            }
+            $url = 'https://meet.google.com/' . $cleanCode;
+        }
+        $display = preg_replace('/^https?:\/\//i', '', $url) ?? $url;
+        return ['ok' => true, 'clearing' => false, 'url' => $url, 'viber_url' => '', 'display' => $display, 'raw_input' => $raw, 'passcode' => ''];
+    }
+
+    if ($plat === 'zoom') {
+        if (preg_match('/^https?:\/\//i', $raw)) {
+            $url = $raw;
+        } elseif (stripos($raw, 'zoom.us') !== false || str_contains($raw, '.')) {
+            $url = 'https://' . ltrim($raw, '/');
+        } else {
+            $digits = preg_replace('/\D+/', '', $raw) ?? '';
+            if (strlen($digits) < 6) {
+                return ['ok' => false, 'message' => 'Please enter a valid Zoom link (e.g. https://zoom.us/j/1234567890) or numeric Zoom Meeting ID.'];
+            }
+            $url = 'https://zoom.us/j/' . $digits . ($passcode !== '' ? ('?pwd=' . rawurlencode($passcode)) : '');
+        }
+        if ($passcode !== '' && !str_contains($url, 'pwd=')) {
+            $url .= (str_contains($url, '?') ? '&' : '?') . 'pwd=' . rawurlencode($passcode);
+        }
+        $display = preg_replace('/^https?:\/\//i', '', $url) ?? $url;
+        return ['ok' => true, 'clearing' => false, 'url' => $url, 'viber_url' => '', 'display' => $display, 'raw_input' => $raw, 'passcode' => $passcode];
+    }
+
+    // WhatsApp / Viber
+    if (preg_match('/^viber:\/\//i', $raw)) {
+        return ['ok' => true, 'clearing' => false, 'url' => $raw, 'viber_url' => $raw, 'display' => $raw, 'raw_input' => $raw, 'passcode' => ''];
+    }
+    if (preg_match('/^https?:\/\//i', $raw)) {
+        $display = preg_replace('/^https?:\/\//i', '', $raw) ?? $raw;
+        return ['ok' => true, 'clearing' => false, 'url' => $raw, 'viber_url' => $raw, 'display' => $display, 'raw_input' => $raw, 'passcode' => ''];
+    }
+    if (preg_match('/^(?:wa\.me|api\.whatsapp\.com|invite\.viber\.com)\//i', $raw)) {
+        $url = 'https://' . ltrim($raw, '/');
+        return ['ok' => true, 'clearing' => false, 'url' => $url, 'viber_url' => $url, 'display' => $raw, 'raw_input' => $raw, 'passcode' => ''];
+    }
+    // Treat as mobile number
+    $digits = preg_replace('/\D+/', '', $raw) ?? '';
+    if (strlen($digits) < 7) {
+        return ['ok' => false, 'message' => 'Please enter a WhatsApp/Viber link (https://wa.me/...) or valid mobile number (e.g. +63 917 555 0199).'];
+    }
+    if (str_starts_with($digits, '09') && strlen($digits) === 11) {
+        $digits = '63' . substr($digits, 1);
+    } elseif (strlen($digits) === 10 && str_starts_with($digits, '9')) {
+        $digits = '63' . $digits;
+    }
+    $waUrl = 'https://wa.me/' . $digits;
+    $viberUrl = 'viber://chat?number=%2B' . $digits;
+    return [
+        'ok' => true,
+        'clearing' => false,
+        'url' => $waUrl,
+        'viber_url' => $viberUrl,
+        'display' => '+' . $digits . ' (WhatsApp / Viber)',
+        'raw_input' => $raw,
+        'passcode' => '',
+    ];
+}
+
+/**
+ * Read real admin-configured meeting links (strictly locked when empty) from an application row.
+ */
+function db_get_application_meeting_links(?array $appRow): array
+{
+    $fd = [];
+    if (is_array($appRow) && !empty($appRow['form_data'])) {
+        $dec = is_array($appRow['form_data']) ? $appRow['form_data'] : json_decode((string)$appRow['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+    $saved = is_array($fd['meeting_links'] ?? null) ? $fd['meeting_links'] : [];
+
+    // Adopter's preferred platform from application answers (used only as default tab selection)
+    $prefRaw = (string)($fd['platform'] ?? ($fd['answers']['platform'] ?? 'meet'));
+    $defaultPref = db_normalize_meeting_platform($prefRaw);
+
+    $buildEntry = static function (string $key) use ($saved): array {
+        $row = is_array($saved[$key] ?? null) ? $saved[$key] : [];
+        $url = trim((string)($row['url'] ?? ''));
+        $unlocked = ($url !== '');
+        $display = trim((string)($row['display'] ?? ''));
+        if ($display === '' && $url !== '') {
+            $display = preg_replace('/^https?:\/\//i', '', $url) ?? $url;
+        }
+        return [
+            'url' => $url,
+            'viber_url' => trim((string)($row['viber_url'] ?? $url)),
+            'display' => $display,
+            'raw_input' => trim((string)($row['raw_input'] ?? $url)),
+            'passcode' => trim((string)($row['passcode'] ?? '')),
+            'unlocked' => $unlocked,
+            'updated_by' => trim((string)($row['updated_by'] ?? '')),
+            'updated_at' => trim((string)($row['updated_at'] ?? '')),
+        ];
+    };
+
+    $meet = $buildEntry('meet');
+    $zoom = $buildEntry('zoom');
+    $viber = $buildEntry('viber');
+
+    $unlockedPlatforms = [];
+    if ($meet['unlocked']) $unlockedPlatforms[] = 'meet';
+    if ($zoom['unlocked']) $unlockedPlatforms[] = 'zoom';
+    if ($viber['unlocked']) $unlockedPlatforms[] = 'viber';
+
+    $savedActive = isset($saved['active_platform']) ? db_normalize_meeting_platform((string)$saved['active_platform']) : '';
+    if ($savedActive !== '' && in_array($savedActive, $unlockedPlatforms, true)) {
+        $activePlatform = $savedActive;
+    } elseif (!empty($unlockedPlatforms)) {
+        $activePlatform = $unlockedPlatforms[0];
+    } else {
+        $activePlatform = $defaultPref;
+    }
+
+    return [
+        'meet' => $meet,
+        'zoom' => $zoom,
+        'viber' => $viber,
+        'active_platform' => $activePlatform,
+        'adopter_preference' => $defaultPref,
+        'any_unlocked' => !empty($unlockedPlatforms),
+        'unlocked_count' => count($unlockedPlatforms),
+        'unlocked_platforms' => $unlockedPlatforms,
+    ];
+}
+
+/**
+ * Save or clear an admin conferencing link for Google Meet, Zoom, or WhatsApp/Viber on an application.
+ * Syncs immediately across Adoption Review, Admin Meet & Greet, and Adopter Dashboard_MeetAndGreet.php.
+ */
+function db_save_application_meeting_link(int|string $appIdOrRef, string $platform, string $rawUrl, string $adminActor = '', string $passcode = ''): array
+{
+    $app = db_get_application($appIdOrRef);
+    if (!$app) {
+        return ['ok' => false, 'message' => 'Application record could not be found in the database.'];
+    }
+
+    $plat = db_normalize_meeting_platform($platform);
+    $norm = db_normalize_meeting_link_input($plat, $rawUrl, $passcode);
+    if (empty($norm['ok'])) {
+        return ['ok' => false, 'message' => (string)($norm['message'] ?? 'Invalid meeting link.')];
+    }
+
+    $fd = [];
+    if (!empty($app['form_data'])) {
+        $dec = is_array($app['form_data']) ? $app['form_data'] : json_decode((string)$app['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+    if (!isset($fd['meeting_links']) || !is_array($fd['meeting_links'])) {
+        $fd['meeting_links'] = [];
+    }
+
+    $actor = trim($adminActor) !== '' ? trim($adminActor) : 'Shelter Admin';
+    $now = date('Y-m-d H:i:s');
+    $platLabels = ['meet' => 'Google Meet', 'zoom' => 'Zoom Video', 'viber' => 'WhatsApp / Viber'];
+    $platLabel = $platLabels[$plat] ?? 'Video Call';
+
+    if (!empty($norm['clearing'])) {
+        $fd['meeting_links'][$plat] = [
+            'url' => '',
+            'viber_url' => '',
+            'display' => '',
+            'raw_input' => '',
+            'passcode' => '',
+            'updated_by' => $actor,
+            'updated_at' => $now,
+        ];
+        // Pick another unlocked platform if active_platform was cleared
+        if (($fd['meeting_links']['active_platform'] ?? '') === $plat) {
+            $fallbackPlat = '';
+            foreach (['meet', 'zoom', 'viber'] as $cand) {
+                if (!empty($fd['meeting_links'][$cand]['url'])) {
+                    $fallbackPlat = $cand;
+                    break;
+                }
+            }
+            $fd['meeting_links']['active_platform'] = $fallbackPlat;
+        }
+    } else {
+        $fd['meeting_links'][$plat] = [
+            'url' => $norm['url'],
+            'viber_url' => $norm['viber_url'],
+            'display' => $norm['display'],
+            'raw_input' => $norm['raw_input'],
+            'passcode' => $norm['passcode'],
+            'updated_by' => $actor,
+            'updated_at' => $now,
+        ];
+        $fd['meeting_links']['active_platform'] = $plat;
+    }
+
+    $pdo = db_get_connection();
+    $jsonFd = json_encode($fd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $stmt = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+    $ok = $stmt->execute([':fd' => $jsonFd, ':id' => (int)$app['id']]);
+    if (!$ok) {
+        return ['ok' => false, 'message' => 'Database error while saving conferencing link.'];
+    }
+
+    $app['form_data'] = $jsonFd;
+    $links = db_get_application_meeting_links($app);
+
+    if (function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'action_type' => !empty($norm['clearing']) ? 'meeting_link_locked' : 'meeting_link_unlocked',
+            'target_ref' => (string)($app['reference_id'] ?? ('APP-' . $app['id'])),
+            'summary' => !empty($norm['clearing'])
+                ? ("Locked/removed {$platLabel} conferencing link for {$app['applicant_name']} ({$app['pet_name']}).")
+                : ("Added and unlocked {$platLabel} link ({$norm['display']}) for {$app['applicant_name']} ({$app['pet_name']})."),
+            'actor_name' => $actor,
+        ]);
+    }
+
+    return [
+        'ok' => true,
+        'platform' => $plat,
+        'unlocked' => empty($norm['clearing']),
+        'message' => !empty($norm['clearing'])
+            ? "{$platLabel} link removed — platform is now locked across all 3 pages."
+            : "{$platLabel} link saved and unlocked across Adoption Review, Meet & Greet, and Adopter Dashboard!",
+        'meeting_links' => $links,
+    ];
+}
+
+/**
+ * Read and normalize adoption fee payment settlement & admin verification status for an application.
+ */
+function db_get_payment_settlement(?array $appRow): array
+{
+    $fd = [];
+    if (is_array($appRow) && !empty($appRow['form_data'])) {
+        $dec = is_array($appRow['form_data']) ? $appRow['form_data'] : json_decode((string)$appRow['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+    $pay = is_array($fd['payment_settlement'] ?? null) ? $fd['payment_settlement'] : null;
+    $proofName = is_array($pay) ? trim((string)($pay['proof_name'] ?? '')) : '';
+    $proofPath = is_array($pay) ? trim((string)($pay['proof_path'] ?? '')) : '';
+    $refNum = is_array($pay) ? trim((string)($pay['reference_number'] ?? '')) : '';
+    $submittedAt = is_array($pay) ? trim((string)($pay['submitted_at'] ?? '')) : '';
+
+    $submitted = is_array($pay)
+        && $submittedAt !== ''
+        && $refNum !== ''
+        && $proofName !== ''
+        && $proofName !== 'gcash_payment_receipt_1500php_sample.png'
+        && $proofPath !== '';
+
+    if (!$submitted) {
+        return [
+            'submitted' => false,
+            'verification_status' => 'none',
+            'is_verified' => false,
+            'is_rejected' => false,
+            'is_pending' => false,
+            'status' => 'Awaiting Submission',
+            'channel' => '',
+            'reference_number' => '',
+            'amount' => '',
+            'proof_name' => '',
+            'proof_size' => '',
+            'proof_path' => '',
+            'submitted_at' => '',
+            'verified_by' => '',
+            'verified_at' => '',
+            'admin_note' => '',
+        ];
+    }
+
+    $vRaw = strtolower(trim((string)($pay['verification_status'] ?? '')));
+    if ($vRaw === '') {
+        $stLow = strtolower(trim((string)($pay['status'] ?? '')));
+        if (str_contains($stLow, 'verified') || str_contains($stLow, 'approved')) {
+            $vRaw = 'verified';
+        } elseif (str_contains($stLow, 'reject') || str_contains($stLow, 're-upload') || str_contains($stLow, 'correction')) {
+            $vRaw = 'rejected';
+        } else {
+            $vRaw = 'pending';
+        }
+    }
+    if (!in_array($vRaw, ['pending', 'verified', 'rejected'], true)) {
+        $vRaw = 'pending';
+    }
+
+    $statusText = trim((string)($pay['status'] ?? ''));
+    if ($vRaw === 'verified' && $statusText === '') {
+        $statusText = 'Verified & Approved';
+    } elseif ($vRaw === 'rejected' && $statusText === '') {
+        $statusText = 'Needs Correction — Re-upload Required';
+    } elseif ($statusText === '') {
+        $statusText = 'Submitted for Verification';
+    }
+
+    return [
+        'submitted' => true,
+        'verification_status' => $vRaw,
+        'is_verified' => ($vRaw === 'verified'),
+        'is_rejected' => ($vRaw === 'rejected'),
+        'is_pending' => ($vRaw === 'pending'),
+        'status' => $statusText,
+        'channel' => trim((string)($pay['channel'] ?? 'GCash')),
+        'reference_number' => $refNum,
+        'amount' => trim((string)($pay['amount'] ?? '')),
+        'proof_name' => $proofName,
+        'proof_size' => trim((string)($pay['proof_size'] ?? 'Uploaded')),
+        'proof_path' => $proofPath,
+        'submitted_at' => $submittedAt,
+        'verified_by' => trim((string)($pay['verified_by'] ?? '')),
+        'verified_at' => trim((string)($pay['verified_at'] ?? '')),
+        'admin_note' => trim((string)($pay['admin_note'] ?? '')),
+    ];
+}
+
+/**
+ * Admin verifies/approves or rejects an adopter's uploaded adoption fee payment proof.
+ * Syncs across Ready for Adoption, Adoption Contracts, Adoption Review, and Adopter Stage 03 Dashboard.
+ */
+function db_review_payment_settlement(int|string $appIdOrRef, string $decision, string $adminActor = '', string $note = ''): array
+{
+    $app = db_get_application($appIdOrRef);
+    if (!$app) {
+        return ['ok' => false, 'message' => 'Application record could not be found.'];
+    }
+
+    $payInfo = db_get_payment_settlement($app);
+    if (empty($payInfo['submitted'])) {
+        return ['ok' => false, 'message' => 'No payment receipt has been submitted by the adopter yet.'];
+    }
+
+    $decLow = strtolower(trim($decision));
+    if (!in_array($decLow, ['verify', 'approve', 'verified', 'reject', 'rejected'], true)) {
+        return ['ok' => false, 'message' => 'Invalid payment verification decision.'];
+    }
+    $isApprove = in_array($decLow, ['verify', 'approve', 'verified'], true);
+
+    $fd = [];
+    if (!empty($app['form_data'])) {
+        $dec = is_array($app['form_data']) ? $app['form_data'] : json_decode((string)$app['form_data'], true);
+        if (is_array($dec)) {
+            $fd = $dec;
+        }
+    }
+    if (!isset($fd['payment_settlement']) || !is_array($fd['payment_settlement'])) {
+        return ['ok' => false, 'message' => 'Payment settlement record is missing.'];
+    }
+
+    $actor = trim($adminActor) !== '' ? trim($adminActor) : 'Shelter Administrator';
+    $now = date('Y-m-d H:i:s');
+    $cleanNote = mb_substr(trim($note), 0, 300);
+
+    $fd['payment_settlement']['verification_status'] = $isApprove ? 'verified' : 'rejected';
+    $fd['payment_settlement']['status'] = $isApprove
+        ? 'Verified & Approved'
+        : 'Needs Correction — Re-upload Required';
+    $fd['payment_settlement']['verified_by'] = $actor;
+    $fd['payment_settlement']['verified_at'] = $now;
+    $fd['payment_settlement']['admin_note'] = $cleanNote !== ''
+        ? $cleanNote
+        : ($isApprove
+            ? 'Receipt reference confirmed by shelter finance desk. Pickup QR & Welcome Home Digital Kit unlocked.'
+            : 'Receipt could not be verified. Please double-check the reference number and upload a clearer screenshot.');
+
+    $pdo = db_get_connection();
+    $jsonFd = json_encode($fd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $ok = $pdo->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id")
+        ->execute([':fd' => $jsonFd, ':id' => (int)$app['id']]);
+
+    if (!$ok) {
+        return ['ok' => false, 'message' => 'Database error while updating payment verification status.'];
+    }
+
+    $app['form_data'] = $jsonFd;
+    $updatedPayment = db_get_payment_settlement($app);
+
+    if (function_exists('db_log_staff_audit')) {
+        db_log_staff_audit([
+            'action_type' => $isApprove ? 'payment_verified' : 'payment_rejected',
+            'target_ref' => (string)($app['reference_id'] ?? ('APP-' . $app['id'])),
+            'summary' => $isApprove
+                ? ("Verified & approved adoption fee proof (Ref #{$payInfo['reference_number']}, {$payInfo['channel']}) for {$app['applicant_name']} ({$app['pet_name']}).")
+                : ("Requested payment receipt re-upload (Ref #{$payInfo['reference_number']}) for {$app['applicant_name']} ({$app['pet_name']}): {$fd['payment_settlement']['admin_note']}"),
+            'actor_name' => $actor,
+        ]);
+    }
+
+    return [
+        'ok' => true,
+        'decision' => $isApprove ? 'verified' : 'rejected',
+        'message' => $isApprove
+            ? "Payment proof (Ref #{$payInfo['reference_number']}) verified and approved! Adopter's dashboard is now unlocked."
+            : "Payment proof flagged for re-upload. Adopter has been notified to submit a corrected receipt.",
+        'payment_settlement' => $updatedPayment,
+    ];
 }

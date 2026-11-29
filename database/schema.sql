@@ -1,4 +1,4 @@
--- ========================================================
+git add .-- ========================================================
 -- Adoptly Animal Shelter System - Unified Database Schema
 -- Local XAMPP MySQL / MariaDB (phpMyAdmin)
 -- Matches all 12 live tables used by database/db.php

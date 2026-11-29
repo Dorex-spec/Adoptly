@@ -22,6 +22,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         || (isset($_SERVER['CONTENT_TYPE']) && str_contains($_SERVER['CONTENT_TYPE'], 'application/json'))
         || isset($input['ajax']);
 
+    $postAction = trim((string)($input['action'] ?? ''));
+    if ($postAction === 'save_meeting_link' && function_exists('db_save_application_meeting_link')) {
+        $appIdPost = (int)($input['app_id'] ?? 0);
+        if ($appIdPost <= 0) {
+            $fallbackApp = db_find_application_by_adopter_or_pet(
+                trim((string)($input['adopter_name'] ?? '')),
+                trim((string)($input['pet_name'] ?? '')),
+                trim((string)($input['adopter_email'] ?? ''))
+            );
+            $appIdPost = $fallbackApp ? (int)($fallbackApp['id'] ?? 0) : 0;
+        }
+        $platPost = trim((string)($input['platform'] ?? 'meet'));
+        $urlPost = trim((string)($input['url'] ?? ''));
+        $passPost = trim((string)($input['passcode'] ?? ''));
+        $actorName = trim((string)($_SESSION['admin_name'] ?? ($_SESSION['admin_email'] ?? 'Shelter Admin')));
+        $saveRes = db_save_application_meeting_link($appIdPost, $platPost, $urlPost, $actorName, $passPost);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode([
+            'success' => !empty($saveRes['ok']),
+            'message' => (string)($saveRes['message'] ?? ''),
+            'meeting_links' => $saveRes['meeting_links'] ?? null,
+        ]);
+        exit;
+    }
+
     $sessionId = trim((string)($input['session_id'] ?? ''));
     $saveData = [
         'session_id' => $sessionId,
@@ -259,7 +284,7 @@ foreach ($nonRejectedApps as $nApp) {
         'status_text' => 'Confirmed / Ready',
         'status_class' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
         'status_dot' => 'bg-emerald-500',
-        'meet_link' => 'meet.google.com/adp-' . substr(md5($pName), 0, 3) . '-' . substr(md5($pName), 3, 4) . '-' . substr(md5($pName), 7, 3),
+        'meet_link' => '',
         'match_score' => '98% Fit',
         'match_score_sub' => 'Passed Adoption Review',
         'pre_checks' => '3/3 Done',
@@ -439,7 +464,7 @@ if (($activeSessionId === '' || !isset($sessionsList[$activeSessionId])) && ($re
                 'status_text' => 'Confirmed / Ready',
                 'status_class' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
                 'status_dot' => 'bg-emerald-500',
-                'meet_link' => 'meet.google.com/adp-' . substr(md5($pName), 0, 3) . '-' . substr(md5($pName), 3, 4) . '-' . substr(md5($pName), 7, 3),
+                'meet_link' => '',
                 'match_score' => ($evRow['match_score'] ?? '') ?: '98% Fit',
                 'match_score_sub' => 'Passed Adoption Review',
                 'pre_checks' => ($evRow['pre_checks'] ?? '') ?: '3/3 Done',
@@ -489,63 +514,61 @@ foreach ($sessionsList as $sessLocItem) {
     }
 }
 
-// Pre-generate individual platform URLs for all sessions
+// Hydrate real admin-configured meeting links (strictly locked until Admin adds a link)
 foreach ($sessionsList as $sId => &$sess) {
-    $pName = $sess['pet_name'] ?? 'Pet';
-    $aName = $sess['adopter_name'] ?? 'Applicant';
-    $phone = $sess['adopter_phone'] ?? '639544431938';
-    $h = md5($sId . $pName);
-
-    $meetCode = 'adp-' . substr($h, 0, 3) . '-' . substr($h, 3, 4) . '-' . substr($h, 7, 3);
-    $sess['meet_url'] = 'https://meet.google.com/' . $meetCode;
-    $sess['meet_display'] = 'meet.google.com/' . $meetCode;
-
-    $zId = substr(preg_replace('/[^0-9]/', '', $h . '7381920491'), 0, 10);
-    $zPwd = strtoupper(substr($h, 0, 6));
-    $sess['zoom_url'] = 'https://zoom.us/j/' . $zId . '?pwd=' . $zPwd;
-    $sess['zoom_display'] = 'zoom.us/j/' . substr($zId, 0, 3) . ' ' . substr($zId, 3, 3) . ' ' . substr($zId, 6, 4);
-
-    $sess['wa_url'] = 'https://wa.me/' . $phone . '?text=' . rawurlencode("Hello {$aName}! This is Adoptly Shelter calling for your scheduled Meet & Greet session regarding {$pName}.");
-    $sess['viber_url'] = 'viber://chat?number=' . $phone;
-    $sess['wa_display'] = '+' . $phone . ' (WhatsApp Direct)';
-    $sess['viber_display'] = '+' . $phone . ' (Viber Call)';
-
-    if ($sId === $activeSessionId && $hasExplicitPlatform) {
-        $sess['active_platform'] = $requestedPlatform;
-    } else {
-        $sess['active_platform'] = $sess['default_platform'] ?? 'meet';
+    $appRowForLinks = !empty($sess['app_id']) ? db_get_application((int)$sess['app_id']) : null;
+    if (!$appRowForLinks) {
+        $appRowForLinks = db_find_application_by_adopter_or_pet(
+            (string)($sess['adopter_name'] ?? ''),
+            (string)($sess['pet_name'] ?? ''),
+            (string)($sess['adopter_email'] ?? '')
+        );
+        if ($appRowForLinks && empty($sess['app_id'])) {
+            $sess['app_id'] = (int)$appRowForLinks['id'];
+        }
     }
 
-    if ($sess['active_platform'] === 'zoom') {
+    $ml = db_get_application_meeting_links($appRowForLinks);
+    $sess['meeting_links'] = $ml;
+    $sess['meet_url'] = (string)$ml['meet']['url'];
+    $sess['meet_display'] = (string)$ml['meet']['display'];
+    $sess['zoom_url'] = (string)$ml['zoom']['url'];
+    $sess['zoom_display'] = (string)$ml['zoom']['display'];
+    $sess['wa_url'] = (string)$ml['viber']['url'];
+    $sess['viber_url'] = (string)$ml['viber']['viber_url'];
+    $sess['wa_display'] = (string)$ml['viber']['display'];
+    $sess['viber_display'] = (string)$ml['viber']['display'];
+
+    if ($sId === $activeSessionId && $hasExplicitPlatform) {
+        $sess['active_platform'] = db_normalize_meeting_platform($requestedPlatform);
+    } else {
+        $sess['active_platform'] = (string)$ml['active_platform'];
+    }
+
+    $ap = $sess['active_platform'];
+    if ($ap === 'zoom') {
         $sess['meet_link'] = $sess['zoom_url'];
         $sess['active_launch_url'] = $sess['zoom_url'];
         $sess['format_name'] = 'Zoom Video Conference';
         $sess['format_icon'] = 'video_chat';
-    } elseif ($sess['active_platform'] === 'viber') {
-        $sess['meet_link'] = $sess['viber_url'];
-        $sess['active_launch_url'] = $sess['viber_url'];
-        $sess['format_name'] = 'Viber Video Call';
-        $sess['format_icon'] = 'call';
-    } elseif ($sess['active_platform'] === 'whatsapp') {
+    } elseif ($ap === 'viber') {
         $sess['meet_link'] = $sess['wa_url'];
         $sess['active_launch_url'] = $sess['wa_url'];
-        $sess['format_name'] = 'WhatsApp Video Call';
+        $sess['format_name'] = 'WhatsApp / Viber Call';
         $sess['format_icon'] = 'call';
     } else {
         $sess['meet_link'] = $sess['meet_url'];
         $sess['active_launch_url'] = $sess['meet_url'];
-        if (empty($sess['format_name'])) {
-            $sess['format_name'] = 'Google Meet Call';
-        }
-        if (empty($sess['format_icon'])) {
-            $sess['format_icon'] = 'videocam';
-        }
+        $sess['format_name'] = 'Google Meet Call';
+        $sess['format_icon'] = 'videocam';
     }
 }
 unset($sess);
 
+$defaultEmptyMeetingLinks = db_get_application_meeting_links(null);
 $activeSession = $sessionsList[$activeSessionId] ?? [
     'session_id' => '',
+    'app_id' => 0,
     'format_title' => 'NO SESSION SELECTED',
     'badge_text' => 'NO SESSIONS',
     'badge_class' => 'bg-slate-100 text-slate-500',
@@ -569,14 +592,15 @@ $activeSession = $sessionsList[$activeSessionId] ?? [
     'status_dot' => 'bg-slate-400',
     'meet_link' => '',
     'meet_url' => '',
-    'meet_display' => 'No link generated',
+    'meet_display' => '',
     'zoom_url' => '',
-    'zoom_display' => 'No link generated',
+    'zoom_display' => '',
     'wa_url' => '',
     'viber_url' => '',
-    'wa_display' => 'No number',
-    'viber_display' => 'No number',
+    'wa_display' => '',
+    'viber_display' => '',
     'active_launch_url' => '',
+    'meeting_links' => $defaultEmptyMeetingLinks,
     'match_score' => '0%',
     'match_score_sub' => '',
     'pre_checks' => '0/0',
@@ -591,36 +615,35 @@ $activeSession = $sessionsList[$activeSessionId] ?? [
     'pet_image' => '../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg',
     'active_platform' => 'meet',
 ];
-$activePlatform = $activeSession['active_platform'] ?? 'meet';
+$activeMeetingLinks = is_array($activeSession['meeting_links'] ?? null) ? $activeSession['meeting_links'] : $defaultEmptyMeetingLinks;
+$activePlatform = db_normalize_meeting_platform((string)($activeSession['active_platform'] ?? 'meet'));
+$activePlatEntry = is_array($activeMeetingLinks[$activePlatform] ?? null) ? $activeMeetingLinks[$activePlatform] : ['url' => '', 'display' => '', 'raw_input' => '', 'unlocked' => false];
+$isActivePlatUnlocked = !empty($activePlatEntry['unlocked']);
 
 if ($activePlatform === 'zoom') {
-    $platformLaunchText = 'Launch Zoom Meeting';
-    $platformLaunchIcon = 'video_chat';
-    $platformLaunchBtnClass = 'bg-blue-600 hover:bg-blue-700 text-white';
-    $activeMeetingDisplay = $activeSession['zoom_display'];
-    $platformBadgeClass = 'bg-blue-50 text-blue-700 border border-blue-200';
-    $platformBadgeName = 'Zoom Video';
+    $platformLaunchText = $isActivePlatUnlocked ? 'Launch Zoom Meeting' : 'Add Zoom Link to Unlock';
+    $platformLaunchIcon = $isActivePlatUnlocked ? 'video_chat' : 'lock';
+    $platformLaunchBtnClass = $isActivePlatUnlocked ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+    $activeMeetingDisplay = $isActivePlatUnlocked ? (string)$activePlatEntry['display'] : 'Locked — paste Zoom link or Meeting ID above';
+    $platformBadgeClass = $isActivePlatUnlocked ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+    $platformBadgeName = $isActivePlatUnlocked ? 'Zoom Video • Unlocked' : 'Zoom Video • Locked';
+    $activeLinkPlaceholder = 'https://zoom.us/j/1234567890 or Meeting ID';
 } elseif ($activePlatform === 'viber') {
-    $platformLaunchText = 'Launch Viber Call';
-    $platformLaunchIcon = 'call';
-    $platformLaunchBtnClass = 'bg-purple-600 hover:bg-purple-700 text-white';
-    $activeMeetingDisplay = $activeSession['viber_display'] ?? $activeSession['wa_display'];
-    $platformBadgeClass = 'bg-purple-50 text-purple-700 border border-purple-200';
-    $platformBadgeName = 'Viber Call';
-} elseif ($activePlatform === 'whatsapp') {
-    $platformLaunchText = 'Launch WhatsApp Call';
-    $platformLaunchIcon = 'call';
-    $platformLaunchBtnClass = 'bg-purple-600 hover:bg-purple-700 text-white';
-    $activeMeetingDisplay = $activeSession['wa_display'];
-    $platformBadgeClass = 'bg-purple-50 text-purple-700 border border-purple-200';
-    $platformBadgeName = 'WhatsApp / Viber';
+    $platformLaunchText = $isActivePlatUnlocked ? 'Launch WhatsApp / Viber Call' : 'Add WhatsApp / Viber Link to Unlock';
+    $platformLaunchIcon = $isActivePlatUnlocked ? 'call' : 'lock';
+    $platformLaunchBtnClass = $isActivePlatUnlocked ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+    $activeMeetingDisplay = $isActivePlatUnlocked ? (string)$activePlatEntry['display'] : 'Locked — enter mobile number or WhatsApp/Viber link above';
+    $platformBadgeClass = $isActivePlatUnlocked ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+    $platformBadgeName = $isActivePlatUnlocked ? 'WhatsApp / Viber • Unlocked' : 'WhatsApp / Viber • Locked';
+    $activeLinkPlaceholder = '+63 917 555 0199 or https://wa.me/639...';
 } else {
-    $platformLaunchText = 'Launch Google Meet Room';
-    $platformLaunchIcon = 'videocam';
-    $platformLaunchBtnClass = 'bg-emerald-600 hover:bg-emerald-700 text-white';
-    $activeMeetingDisplay = $activeSession['meet_display'];
-    $platformBadgeClass = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
-    $platformBadgeName = 'Google Meet';
+    $platformLaunchText = $isActivePlatUnlocked ? 'Launch Google Meet Room' : 'Add Google Meet Link to Unlock';
+    $platformLaunchIcon = $isActivePlatUnlocked ? 'videocam' : 'lock';
+    $platformLaunchBtnClass = $isActivePlatUnlocked ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+    $activeMeetingDisplay = $isActivePlatUnlocked ? (string)$activePlatEntry['display'] : 'Locked — paste Google Meet link or room code above';
+    $platformBadgeClass = $isActivePlatUnlocked ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+    $platformBadgeName = $isActivePlatUnlocked ? 'Google Meet • Unlocked' : 'Google Meet • Locked';
+    $activeLinkPlaceholder = 'https://meet.google.com/abc-defg-hij';
 }
 ?>
 <!DOCTYPE html>
@@ -1063,7 +1086,7 @@ if ($activePlatform === 'zoom') {
 <img id="panel_pet_image" alt="<?= htmlspecialchars($activeSession['pet_name']) ?>" class="w-full h-full object-cover" loading="lazy" decoding="async" src="<?= htmlspecialchars($activeSession['pet_image']) ?>" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'"/>
 </div>
 </div>
-<!-- Video Call Launch Bar with Platform Selector matching Pic 2 -->
+<!-- Video Call Launch Bar with Per-Platform Admin Link Unlocking -->
 <div class="p-3 bg-white rounded-xl border border-slate-200 flex flex-col gap-2.5 shadow-2xs">
   <div class="flex items-center justify-between text-[11px]">
     <span class="text-slate-600 font-semibold flex items-center gap-1.5">
@@ -1075,37 +1098,58 @@ if ($activePlatform === 'zoom') {
     </span>
   </div>
 
-  <!-- Platform Selector Buttons Matching Pic 2 -->
+  <!-- Platform Selector Buttons (Shows Lock until link is added, Dot once unlocked) -->
   <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg text-center font-semibold text-[11px]">
     <button type="button" onclick="setSessionPlatform('meet')" id="mg-platform-btn-meet" class="mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activePlatform === 'meet') ? 'bg-white text-emerald-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900' ?>">
       <span class="material-symbols-outlined text-[14px]">videocam</span>
       <span>Google Meet</span>
-      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5 <?= ($activePlatform === 'meet') ? '' : 'hidden' ?>" id="dot-meet"></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5 <?= !empty($activeMeetingLinks['meet']['unlocked']) ? '' : 'hidden' ?>" id="dot-meet" title="Unlocked"></span>
+      <span class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($activeMeetingLinks['meet']['unlocked']) ? 'hidden' : '' ?>" id="lock-meet" title="Locked — add link to unlock">lock</span>
     </button>
     <button type="button" onclick="setSessionPlatform('zoom')" id="mg-platform-btn-zoom" class="mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activePlatform === 'zoom') ? 'bg-white text-blue-600 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900' ?>">
       <span class="material-symbols-outlined text-[14px]">video_chat</span>
       <span>Zoom Video</span>
-      <span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 <?= ($activePlatform === 'zoom') ? '' : 'hidden' ?>" id="dot-zoom"></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 <?= !empty($activeMeetingLinks['zoom']['unlocked']) ? '' : 'hidden' ?>" id="dot-zoom" title="Unlocked"></span>
+      <span class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($activeMeetingLinks['zoom']['unlocked']) ? 'hidden' : '' ?>" id="lock-zoom" title="Locked — add link to unlock">lock</span>
     </button>
-    <button type="button" onclick="setSessionPlatform('whatsapp')" id="mg-platform-btn-viber" class="mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activePlatform === 'whatsapp' || $activePlatform === 'viber') ? 'bg-white text-purple-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900' ?>">
+    <button type="button" onclick="setSessionPlatform('viber')" id="mg-platform-btn-viber" class="mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activePlatform === 'viber') ? 'bg-white text-purple-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900' ?>">
       <span class="material-symbols-outlined text-[14px]">call</span>
       <span>WhatsApp / Viber</span>
-      <span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 <?= ($activePlatform === 'whatsapp' || $activePlatform === 'viber') ? '' : 'hidden' ?>" id="dot-viber"></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 <?= !empty($activeMeetingLinks['viber']['unlocked']) ? '' : 'hidden' ?>" id="dot-viber" title="Unlocked"></span>
+      <span class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($activeMeetingLinks['viber']['unlocked']) ? 'hidden' : '' ?>" id="lock-viber" title="Locked — add link to unlock">lock</span>
+    </button>
+  </div>
+
+  <!-- Admin Add / Edit Link to Unlock Across All 3 Pages -->
+  <div class="flex items-center gap-1.5">
+    <input
+      type="text"
+      id="mg_platform_link_input"
+      value="<?= htmlspecialchars((string)($activePlatEntry['raw_input'] ?? '')) ?>"
+      placeholder="<?= htmlspecialchars($activeLinkPlaceholder) ?>"
+      aria-label="Meeting link or contact for selected platform"
+      class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+    />
+    <button type="button" id="btn_save_meeting_link" onclick="saveActivePlatformLink(false)" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 transition-colors cursor-pointer">
+      <?= $isActivePlatUnlocked ? 'Update' : 'Add & Unlock' ?>
+    </button>
+    <button type="button" id="btn_clear_meeting_link" onclick="saveActivePlatformLink(true)" title="Remove link & lock platform" class="<?= $isActivePlatUnlocked ? '' : 'hidden' ?> px-2 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0 transition-colors cursor-pointer">
+      Lock
     </button>
   </div>
 
   <div class="flex items-center gap-2 pt-0.5">
-    <button id="btn_launch_meeting" onclick="launchActiveMeeting()" class="flex-1 py-2 px-3 rounded-lg <?= $platformLaunchBtnClass ?> font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01]" type="button">
+    <button id="btn_launch_meeting" onclick="launchActiveMeeting()" <?= $isActivePlatUnlocked ? '' : 'disabled' ?> class="flex-1 py-2 px-3 rounded-lg <?= $platformLaunchBtnClass ?> font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm" type="button">
       <span class="material-symbols-outlined text-[18px]" id="btn_launch_icon"><?= $platformLaunchIcon ?></span>
-      <span id="btn_launch_text"><?= $platformLaunchText ?></span>
+      <span id="btn_launch_text"><?= htmlspecialchars($platformLaunchText) ?></span>
     </button>
-    <button onclick="copyActiveMeetingLink()" class="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 transition-colors cursor-pointer" title="Copy Meeting Link" type="button">
+    <button id="btn_copy_meeting_link" onclick="copyActiveMeetingLink()" <?= $isActivePlatUnlocked ? '' : 'disabled' ?> class="p-2 rounded-lg border border-slate-200 <?= $isActivePlatUnlocked ? 'hover:bg-slate-50 text-slate-500 cursor-pointer' : 'bg-slate-100 text-slate-300 cursor-not-allowed' ?> transition-colors" title="Copy Meeting Link" type="button">
       <span class="material-symbols-outlined text-[18px]">content_copy</span>
     </button>
   </div>
-  <div class="flex items-center justify-between text-slate-500 font-mono text-[11px] px-1">
+  <div class="flex items-center justify-between text-slate-500 font-mono text-[11px] px-1 gap-2">
     <span id="panel_meet_link_text" class="truncate"><?= htmlspecialchars($activeMeetingDisplay) ?></span>
-    <span id="panel_room_verified" class="text-blue-600 font-semibold flex-shrink-0">Room Verified</span>
+    <span id="panel_room_verified" class="<?= $isActivePlatUnlocked ? 'text-emerald-600' : 'text-amber-600' ?> font-semibold flex-shrink-0"><?= $isActivePlatUnlocked ? 'Unlocked • Synced' : 'Locked' ?></span>
   </div>
 </div>
 </div>
@@ -1505,7 +1549,7 @@ function selectAppointment(sessionId) {
   }
 
   // Update platform display for selected appointment
-  setSessionPlatform(currentPlatform || s.active_platform || 'meet');
+  setSessionPlatform((s.meeting_links && s.meeting_links.active_platform) || s.active_platform || 'meet');
 
   const matchScore = document.getElementById('panel_match_score');
   if (matchScore) matchScore.textContent = s.match_score;
@@ -1837,10 +1881,31 @@ async function handleAdvanceToContract() {
 
 let currentPlatform = <?= json_encode($activePlatform) ?>;
 
+function normalizePlatKey(p) {
+  const low = String(p || 'meet').toLowerCase();
+  if (low.includes('zoom')) return 'zoom';
+  if (low.includes('viber') || low.includes('whatsapp') || low === 'wa') return 'viber';
+  return 'meet';
+}
+
+function getSessionMeetingLinks(s) {
+  const ml = (s && s.meeting_links && typeof s.meeting_links === 'object') ? s.meeting_links : {};
+  return {
+    meet: Object.assign({ url: '', display: '', raw_input: '', unlocked: false }, ml.meet || {}),
+    zoom: Object.assign({ url: '', display: '', raw_input: '', unlocked: false }, ml.zoom || {}),
+    viber: Object.assign({ url: '', viber_url: '', display: '', raw_input: '', unlocked: false }, ml.viber || {}),
+    active_platform: normalizePlatKey(ml.active_platform || (s && s.active_platform) || 'meet'),
+  };
+}
+
 function setSessionPlatform(platform) {
-  currentPlatform = platform || 'meet';
+  currentPlatform = normalizePlatKey(platform);
   const s = sessionsData[activeSessionId];
   if (!s) return;
+
+  const ml = getSessionMeetingLinks(s);
+  const entry = ml[currentPlatform] || { url: '', display: '', raw_input: '', unlocked: false };
+  const unlocked = Boolean(entry.unlocked && entry.url);
 
   const btnMeet = document.getElementById('mg-platform-btn-meet');
   const btnZoom = document.getElementById('mg-platform-btn-zoom');
@@ -1848,106 +1913,174 @@ function setSessionPlatform(platform) {
   const dotMeet = document.getElementById('dot-meet');
   const dotZoom = document.getElementById('dot-zoom');
   const dotViber = document.getElementById('dot-viber');
+  const lockMeet = document.getElementById('lock-meet');
+  const lockZoom = document.getElementById('lock-zoom');
+  const lockViber = document.getElementById('lock-viber');
   const launchBtn = document.getElementById('btn_launch_meeting');
+  const copyBtn = document.getElementById('btn_copy_meeting_link');
   const launchIcon = document.getElementById('btn_launch_icon');
   const launchText = document.getElementById('btn_launch_text');
   const linkText = document.getElementById('panel_meet_link_text');
+  const verifiedEl = document.getElementById('panel_room_verified');
   const badge = document.getElementById('panel_platform_badge');
+  const linkInput = document.getElementById('mg_platform_link_input');
+  const saveLinkBtn = document.getElementById('btn_save_meeting_link');
+  const clearLinkBtn = document.getElementById('btn_clear_meeting_link');
 
-  if (btnMeet) btnMeet.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
-  if (btnZoom) btnZoom.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
-  if (btnViber) btnViber.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
-  if (dotMeet) dotMeet.classList.add('hidden');
-  if (dotZoom) dotZoom.classList.add('hidden');
-  if (dotViber) dotViber.classList.add('hidden');
+  // Update per-tab lock/unlocked indicator across all 3 platforms
+  if (dotMeet) dotMeet.classList.toggle('hidden', !ml.meet.unlocked);
+  if (lockMeet) lockMeet.classList.toggle('hidden', Boolean(ml.meet.unlocked));
+  if (dotZoom) dotZoom.classList.toggle('hidden', !ml.zoom.unlocked);
+  if (lockZoom) lockZoom.classList.toggle('hidden', Boolean(ml.zoom.unlocked));
+  if (dotViber) dotViber.classList.toggle('hidden', !ml.viber.unlocked);
+  if (lockViber) lockViber.classList.toggle('hidden', Boolean(ml.viber.unlocked));
 
-  let activeUrl = s.meet_url || s.meet_link;
-  let displayUrl = s.meet_display || 'meet.google.com';
-  let btnLabel = 'Launch Google Meet Room';
-  let iconName = 'videocam';
-  let btnClass = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01] bg-emerald-600 hover:bg-emerald-700 text-white';
+  const baseTabCls = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
+  if (btnMeet) btnMeet.className = baseTabCls;
+  if (btnZoom) btnZoom.className = baseTabCls;
+  if (btnViber) btnViber.className = baseTabCls;
+
+  let btnLabel = unlocked ? 'Launch Google Meet Room' : 'Add Google Meet Link to Unlock';
+  let iconName = unlocked ? 'videocam' : 'lock';
+  let btnColorCls = unlocked ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+  let displayUrl = unlocked ? (entry.display || entry.url) : 'Locked — paste Google Meet link or room code above';
+  let badgeText = unlocked ? 'Google Meet • Unlocked' : 'Google Meet • Locked';
+  let badgeCls = unlocked ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+  let placeholder = 'https://meet.google.com/abc-defg-hij';
 
   if (currentPlatform === 'zoom') {
     if (btnZoom) btnZoom.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-blue-600 shadow-xs font-bold';
-    if (dotZoom) dotZoom.classList.remove('hidden');
-    activeUrl = s.zoom_url || s.meet_link;
-    displayUrl = s.zoom_display || 'zoom.us';
-    btnLabel = 'Launch Zoom Meeting';
-    iconName = 'video_chat';
-    btnClass = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01] bg-blue-600 hover:bg-blue-700 text-white';
-    if (badge) {
-      badge.textContent = 'Zoom Video';
-      badge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200';
-    }
+    btnLabel = unlocked ? 'Launch Zoom Meeting' : 'Add Zoom Link to Unlock';
+    iconName = unlocked ? 'video_chat' : 'lock';
+    btnColorCls = unlocked ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+    displayUrl = unlocked ? (entry.display || entry.url) : 'Locked — paste Zoom link or Meeting ID above';
+    badgeText = unlocked ? 'Zoom Video • Unlocked' : 'Zoom Video • Locked';
+    badgeCls = unlocked ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+    placeholder = 'https://zoom.us/j/1234567890 or Meeting ID';
   } else if (currentPlatform === 'viber') {
     if (btnViber) btnViber.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-purple-700 shadow-xs font-bold';
-    if (dotViber) dotViber.classList.remove('hidden');
-    activeUrl = s.viber_url || s.wa_url || s.meet_link;
-    displayUrl = s.viber_display || s.wa_display || 'Viber Call';
-    btnLabel = 'Launch Viber Call';
-    iconName = 'call';
-    btnClass = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01] bg-purple-600 hover:bg-purple-700 text-white';
-    if (badge) {
-      badge.textContent = 'Viber Call';
-      badge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200';
-    }
-  } else if (currentPlatform === 'whatsapp') {
-    if (btnViber) btnViber.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-purple-700 shadow-xs font-bold';
-    if (dotViber) dotViber.classList.remove('hidden');
-    activeUrl = s.wa_url || s.meet_link;
-    displayUrl = s.wa_display || 'WhatsApp / Viber';
-    btnLabel = 'Launch WhatsApp Call';
-    iconName = 'call';
-    btnClass = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01] bg-purple-600 hover:bg-purple-700 text-white';
-    if (badge) {
-      badge.textContent = 'WhatsApp / Viber';
-      badge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200';
-    }
+    btnLabel = unlocked ? 'Launch WhatsApp / Viber Call' : 'Add WhatsApp / Viber Link to Unlock';
+    iconName = unlocked ? 'call' : 'lock';
+    btnColorCls = unlocked ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer hover:scale-[1.01]' : 'bg-slate-200 text-slate-500 cursor-not-allowed';
+    displayUrl = unlocked ? (entry.display || entry.url) : 'Locked — enter mobile number or WhatsApp/Viber link above';
+    badgeText = unlocked ? 'WhatsApp / Viber • Unlocked' : 'WhatsApp / Viber • Locked';
+    badgeCls = unlocked ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
+    placeholder = '+63 917 555 0199 or https://wa.me/639...';
   } else {
     if (btnMeet) btnMeet.className = 'mg-platform-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-emerald-700 shadow-xs font-bold';
-    if (dotMeet) dotMeet.classList.remove('hidden');
-    activeUrl = s.meet_url || s.meet_link;
-    displayUrl = s.meet_display || 'meet.google.com';
-    btnLabel = 'Launch Google Meet Room';
-    iconName = 'videocam';
-    btnClass = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.01] bg-emerald-600 hover:bg-emerald-700 text-white';
-    if (badge) {
-      badge.textContent = 'Google Meet';
-      badge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200';
-    }
   }
 
-  s.active_launch_url = activeUrl;
+  s.active_launch_url = unlocked ? entry.url : '';
   s.active_display_url = displayUrl;
   s.active_platform = currentPlatform;
+
+  if (badge) {
+    badge.textContent = badgeText;
+    badge.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded ' + badgeCls;
+  }
+  if (linkInput) {
+    linkInput.value = entry.raw_input || entry.url || '';
+    linkInput.placeholder = placeholder;
+  }
+  if (saveLinkBtn) saveLinkBtn.textContent = unlocked ? 'Update' : 'Add & Unlock';
+  if (clearLinkBtn) clearLinkBtn.classList.toggle('hidden', !unlocked);
   if (linkText) linkText.textContent = displayUrl;
+  if (verifiedEl) {
+    verifiedEl.textContent = unlocked ? 'Unlocked • Synced' : 'Locked';
+    verifiedEl.className = (unlocked ? 'text-emerald-600' : 'text-amber-600') + ' font-semibold flex-shrink-0';
+  }
   if (launchText) launchText.textContent = btnLabel;
   if (launchIcon) launchIcon.textContent = iconName;
-  if (launchBtn) launchBtn.className = btnClass;
+  if (launchBtn) {
+    launchBtn.disabled = !unlocked;
+    launchBtn.className = 'flex-1 py-2 px-3 rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm ' + btnColorCls;
+  }
+  if (copyBtn) {
+    copyBtn.disabled = !unlocked;
+    copyBtn.className = 'p-2 rounded-lg border border-slate-200 transition-colors ' + (unlocked ? 'hover:bg-slate-50 text-slate-500 cursor-pointer' : 'bg-slate-100 text-slate-300 cursor-not-allowed');
+  }
+}
+
+async function saveActivePlatformLink(clearLink = false) {
+  const s = sessionsData[activeSessionId];
+  if (!s) return;
+  const linkInput = document.getElementById('mg_platform_link_input');
+  const saveBtn = document.getElementById('btn_save_meeting_link');
+  const urlVal = clearLink ? '' : (linkInput ? linkInput.value.trim() : '');
+  if (!clearLink && !urlVal) {
+    showEvalToast('Please paste a meeting link or phone number first to unlock this platform.', 'lock', 'bg-amber-700');
+    if (linkInput) linkInput.focus();
+    return;
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const res = await fetch('Meet_and_Greet_V1.php', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({
+        ajax: 1,
+        action: 'save_meeting_link',
+        app_id: Number(s.app_id || 0),
+        adopter_name: s.adopter_name || '',
+        adopter_email: s.adopter_email || '',
+        pet_name: s.pet_name || '',
+        platform: currentPlatform,
+        url: urlVal
+      })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showEvalToast(data.message || 'Unable to save meeting link.', 'error', 'bg-rose-800');
+      return;
+    }
+    if (data.meeting_links) {
+      s.meeting_links = data.meeting_links;
+      s.meet_url = data.meeting_links.meet.url || '';
+      s.meet_display = data.meeting_links.meet.display || '';
+      s.zoom_url = data.meeting_links.zoom.url || '';
+      s.zoom_display = data.meeting_links.zoom.display || '';
+      s.wa_url = data.meeting_links.viber.url || '';
+      s.viber_url = data.meeting_links.viber.viber_url || '';
+      s.wa_display = data.meeting_links.viber.display || '';
+      s.viber_display = data.meeting_links.viber.display || '';
+    }
+    setSessionPlatform(currentPlatform);
+    showEvalToast(data.message || 'Meeting link updated!', clearLink ? 'lock' : 'lock_open', clearLink ? 'bg-slate-800' : 'bg-emerald-700');
+  } catch (err) {
+    showEvalToast('Network error saving meeting link.', 'error', 'bg-rose-800');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
 }
 
 function launchActiveMeeting() {
   const s = sessionsData[activeSessionId];
   if (!s) return;
-  const url = s.active_launch_url || s.meet_link;
-  if (!url) return;
+  const url = s.active_launch_url || '';
+  if (!url) {
+    showEvalToast('This platform is locked — add a link above to unlock it.', 'lock', 'bg-amber-700');
+    return;
+  }
   if (url.startsWith('http') || url.startsWith('viber://')) {
     window.open(url, '_blank', 'noopener,noreferrer');
-  } else if (url.includes('meet.google.com') || url.includes('zoom.us')) {
-    window.open('https://' + url, '_blank', 'noopener,noreferrer');
   } else {
-    showEvalToast(`Session: ${url} (${s.adopter_name} • ${s.pet_name})`, 'videocam', 'bg-slate-900');
+    window.open('https://' + url, '_blank', 'noopener,noreferrer');
   }
 }
 
 function copyActiveMeetingLink() {
   const s = sessionsData[activeSessionId];
   if (!s) return;
-  const rawLink = s.active_launch_url || s.meet_link || '';
-  if (!rawLink) return;
-  const text = (rawLink.startsWith('http') || rawLink.startsWith('viber://'))
-    ? rawLink
-    : ((rawLink.includes('meet.google.com') || rawLink.includes('zoom.us')) ? ('https://' + rawLink) : rawLink);
+  const rawLink = s.active_launch_url || '';
+  if (!rawLink) {
+    showEvalToast('Add a link first to copy and share it.', 'lock', 'bg-amber-700');
+    return;
+  }
+  const text = (rawLink.startsWith('http') || rawLink.startsWith('viber://')) ? rawLink : ('https://' + rawLink);
   navigator.clipboard.writeText(text).then(() => {
     showEvalToast('Meeting link copied to clipboard!', 'content_copy', 'bg-slate-900');
   }).catch(() => {

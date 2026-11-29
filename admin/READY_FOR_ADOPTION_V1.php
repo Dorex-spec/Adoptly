@@ -21,6 +21,16 @@ if (isset($_GET['approved_ready'])) {
         'type' => 'warning',
         'text' => 'No-show flag and timestamped follow-up note recorded in the handover dossier.'
     ];
+} elseif (isset($_GET['payment_verified'])) {
+    $flashMessage = [
+        'type' => 'success',
+        'text' => 'Adoption fee receipt verified and approved! Adopter\'s Pickup QR Boarding Pass & Welcome Home Digital Kit are now unlocked.'
+    ];
+} elseif (isset($_GET['payment_rejected'])) {
+    $flashMessage = [
+        'type' => 'warning',
+        'text' => 'Payment receipt flagged for correction. Adopter has been notified to upload a valid receipt.'
+    ];
 } elseif (!empty($_GET['err'])) {
     $errCode = (string)$_GET['err'];
     $errAppId = (int)($_GET['app_id'] ?? 0);
@@ -85,6 +95,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $now = date('Y-m-d H:i:s');
+            $releaseActor = get_current_admin_name();
+            $pickupIdChecked = mb_substr(trim((string)($_POST['pickup_id_checked'] ?? '')), 0, 120);
+            $pickupNote = mb_substr(trim((string)($_POST['pickup_handover_note'] ?? '')), 0, 400);
+
+            // Persist physical pickup verification details into form_data & notes before marking Adopted
+            $fdFin = [];
+            if (!empty($targetApp['form_data'])) {
+                $decFin = is_array($targetApp['form_data']) ? $targetApp['form_data'] : json_decode((string)$targetApp['form_data'], true);
+                if (is_array($decFin)) {
+                    $fdFin = $decFin;
+                }
+            }
+            $fdFin['final_handover'] = [
+                'released_by' => $releaseActor,
+                'released_at' => $now,
+                'id_checked' => $pickupIdChecked,
+                'handover_note' => $pickupNote,
+                'checks' => [
+                    'id_matched' => !empty($_POST['check_pickup_id']),
+                    'carrier_bundle' => !empty($_POST['check_pickup_carrier']),
+                    'confirm_adopted' => !empty($_POST['check_pickup_adopted']),
+                ],
+            ];
+            $handoverLogLine = '[' . date('Y-m-d H:i') . " Final Pickup Confirmed by {$releaseActor}]"
+                . ($pickupIdChecked !== '' ? " ID Verified: {$pickupIdChecked}." : '')
+                . ($pickupNote !== '' ? " Note: {$pickupNote}" : ' Custody permanently transferred; pet marked Adopted.');
+            $updatedNotesFin = trim(((string)($targetApp['notes'] ?? '')) . "\n" . $handoverLogLine);
+            try {
+                $pdoFin = db_get_connection();
+                $pdoFin->prepare("UPDATE adoption_applications SET form_data = :fd, notes = :notes, updated_at = CURRENT_TIMESTAMP WHERE id = :id")
+                    ->execute([
+                        ':fd' => json_encode($fdFin, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                        ':notes' => $updatedNotesFin,
+                        ':id' => (int)$targetApp['id'],
+                    ]);
+            } catch (Throwable $_) {}
+
             $finalOk = db_update_application_stage(
                 (string)$targetApp['reference_id'],
                 'record_adoptions',
@@ -97,6 +144,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$finalOk) {
                 header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=pet_already_approved&open_drawer=1");
                 exit;
+            }
+
+            if (function_exists('db_log_staff_audit')) {
+                db_log_staff_audit([
+                    'action_type' => 'custody_finalized',
+                    'target_ref' => (string)$targetApp['reference_id'],
+                    'summary' => "Confirmed final physical pickup of {$targetApp['pet_name']} by {$targetApp['applicant_name']} and changed pet status to Adopted.",
+                    'actor_name' => $releaseActor,
+                ]);
             }
 
             // Redirect to PET_LISTING_V1.php with celebration notification
@@ -152,6 +208,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&no_show_logged=1&open_drawer=1");
             exit;
         }
+    } elseif ($action === 'verify_payment' && $targetAppId > 0 && function_exists('db_review_payment_settlement')) {
+        $payDecision = trim((string)($_POST['payment_decision'] ?? 'verify'));
+        $payNote = trim((string)($_POST['payment_note'] ?? ''));
+        $resPay = db_review_payment_settlement($targetAppId, $payDecision, get_current_admin_name(), $payNote);
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) || !empty($_POST['ajax']);
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'success' => !empty($resPay['ok']),
+                'decision' => $resPay['decision'] ?? '',
+                'message' => (string)($resPay['message'] ?? ''),
+                'payment_settlement' => $resPay['payment_settlement'] ?? null,
+            ]);
+            exit;
+        }
+        if (!empty($resPay['ok'])) {
+            $flag = ($resPay['decision'] ?? '') === 'verified' ? 'payment_verified=1' : 'payment_rejected=1';
+            header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&" . $flag . "&open_drawer=1");
+            exit;
+        }
+        header("Location: READY_FOR_ADOPTION_V1.php?app_id=" . $targetAppId . "&err=payment_verify_failed&open_drawer=1");
+        exit;
     }
 }
 
@@ -221,21 +299,30 @@ function get_ready_app_payload(array $app): array {
         $contractSubtext = 'Pending adopter digital signature & legal execution';
     }
 
-    // 2) Fee settlement proof uploaded by adopter (require actual uploaded proof path; ignore pre-patch fake sample)
-    $payment = is_array($formDataDecoded['payment_settlement'] ?? null) ? $formDataDecoded['payment_settlement'] : null;
-    $proofName = is_array($payment) ? trim((string)($payment['proof_name'] ?? '')) : '';
-    $proofPath = is_array($payment) ? trim((string)($payment['proof_path'] ?? '')) : '';
-    $paymentRef = is_array($payment) ? trim((string)($payment['reference_number'] ?? '')) : '';
-    $isFeeSettled = is_array($payment)
-        && !empty($payment['submitted_at'])
-        && $paymentRef !== ''
-        && $proofName !== ''
-        && $proofName !== 'gcash_payment_receipt_1500php_sample.png'
-        && $proofPath !== '';
-    $feeProofUrl = ($isFeeSettled && $proofPath !== '') ? ('../' . ltrim($proofPath, '/')) : '';
-    if ($isFeeSettled) {
-        $channelLabel = trim((string)($payment['channel'] ?? 'GCash'));
-        $feeSubtext = "{$fee} submitted via {$channelLabel} • Ref #{$paymentRef}";
+    // 2) Fee settlement proof uploaded by adopter & admin verification state
+    $payInfo = function_exists('db_get_payment_settlement') ? db_get_payment_settlement($app) : [
+        'submitted' => false, 'verification_status' => 'none', 'is_verified' => false, 'is_rejected' => false, 'is_pending' => false,
+        'channel' => '', 'reference_number' => '', 'amount' => '', 'proof_name' => '', 'proof_size' => '', 'proof_path' => '',
+        'submitted_at' => '', 'verified_by' => '', 'verified_at' => '', 'admin_note' => '',
+    ];
+    $isFeeSubmitted = !empty($payInfo['submitted']);
+    $isFeeVerified = !empty($payInfo['is_verified']);
+    $isFeeRejected = !empty($payInfo['is_rejected']);
+    $isFeePendingVerification = !empty($payInfo['is_pending']);
+    $isFeeSettled = $isFeeVerified;
+    $proofPath = (string)($payInfo['proof_path'] ?? '');
+    $proofName = (string)($payInfo['proof_name'] ?? '');
+    $paymentRef = (string)($payInfo['reference_number'] ?? '');
+    $channelLabel = (string)($payInfo['channel'] ?: 'GCash');
+    $feeProofUrl = ($isFeeSubmitted && $proofPath !== '') ? ('../' . ltrim($proofPath, '/')) : '';
+    if ($isFeeVerified) {
+        $vBy = (string)($payInfo['verified_by'] ?: 'Shelter Admin');
+        $vAt = !empty($payInfo['verified_at']) ? date('M d, g:i A', strtotime((string)$payInfo['verified_at'])) : 'Verified';
+        $feeSubtext = "Verified by {$vBy} ({$vAt}) • {$channelLabel} Ref #{$paymentRef}";
+    } elseif ($isFeePendingVerification) {
+        $feeSubtext = "Receipt uploaded ({$channelLabel} • Ref #{$paymentRef}) — Awaiting Admin Verification";
+    } elseif ($isFeeRejected) {
+        $feeSubtext = "Re-upload requested by " . ((string)($payInfo['verified_by'] ?: 'Admin')) . " • Ref #{$paymentRef}";
     } else {
         $feeSubtext = "{$fee} settlement & receipt upload awaiting adopter submission";
     }
@@ -350,6 +437,18 @@ function get_ready_app_payload(array $app): array {
         'isContractSigned' => $isContractSigned,
         'contractSubtext' => $contractSubtext,
         'isFeeSettled' => $isFeeSettled,
+        'isFeeSubmitted' => $isFeeSubmitted,
+        'isFeeVerified' => $isFeeVerified,
+        'isFeeRejected' => $isFeeRejected,
+        'isFeePendingVerification' => $isFeePendingVerification,
+        'feeVerificationStatus' => (string)($payInfo['verification_status'] ?? 'none'),
+        'feeChannel' => $channelLabel,
+        'feeRef' => $paymentRef,
+        'feeProofName' => $proofName,
+        'feeSubmittedAt' => (string)($payInfo['submitted_at'] ?? ''),
+        'feeVerifiedBy' => (string)($payInfo['verified_by'] ?? ''),
+        'feeVerifiedAt' => (string)($payInfo['verified_at'] ?? ''),
+        'feeAdminNote' => (string)($payInfo['admin_note'] ?? ''),
         'feeSubtext' => $feeSubtext,
         'feeProofUrl' => $feeProofUrl,
         'isMedicalPrepared' => $isMedicalPrepared,
@@ -840,6 +939,20 @@ $selectedPayload = $selectedApp ? ($queueClientData[(int)$selectedApp['id']] ?? 
 <span class="font-code-num text-[11px] <?= $p['checklistCompletedCount'] === 3 ? 'text-[#065f46]' : 'text-[#92400e]' ?> font-semibold">
 <?= (int)$p['checklistCompletedCount'] ?>/3 Pre-Flight Ready
 </span>
+<?php if (!empty($p['isFeePendingVerification'])): ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-code-num text-[10px] font-bold">
+  <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+  Verify Payment Receipt
+</span>
+<?php elseif (!empty($p['isFeeVerified'])): ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#d1fae5] text-[#065f46] font-code-num text-[10px] font-bold">
+  ✓ Fee Approved
+</span>
+<?php elseif (!empty($p['isFeeRejected'])): ?>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#fee2e2] text-[#991b1b] font-code-num text-[10px] font-bold">
+  Receipt Re-upload Needed
+</span>
+<?php endif; ?>
 </div>
 </td>
 <td class="py-3.5 px-space-md text-right">
@@ -1081,19 +1194,50 @@ Save Slot
 <span class="material-symbols-outlined text-[18px]">visibility</span>
 </a>
 </div>
-<div class="bg-surface-container-lowest p-space-sm rounded-lg flex items-center justify-between shadow-xs">
-<div class="flex items-center gap-space-sm">
-<div id="drawer-check-fee-box" class="w-6 h-6 rounded <?= $selFeeOk ? 'bg-[#d1fae5] text-[#065f46]' : 'bg-[#fef3c7] text-[#92400e]' ?> flex items-center justify-center shrink-0">
-<span id="drawer-check-fee-icon" class="material-symbols-outlined text-[16px] font-bold"><?= $selFeeOk ? 'check' : 'hourglass_empty' ?></span>
+<?php
+  $selFeeSubmitted = !empty($selectedPayload['isFeeSubmitted']);
+  $selFeePending = !empty($selectedPayload['isFeePendingVerification']);
+  $selFeeRejected = !empty($selectedPayload['isFeeRejected']);
+?>
+<div class="bg-surface-container-lowest p-space-sm rounded-lg flex flex-col gap-2 shadow-xs border <?= $selFeePending ? 'border-amber-300 bg-amber-50/30' : ($selFeeRejected ? 'border-red-200 bg-red-50/20' : 'border-transparent') ?>" id="drawer-fee-card">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-space-sm min-w-0">
+<div id="drawer-check-fee-box" class="w-6 h-6 rounded <?= $selFeeOk ? 'bg-[#d1fae5] text-[#065f46]' : ($selFeeRejected ? 'bg-[#fee2e2] text-[#991b1b]' : 'bg-[#fef3c7] text-[#92400e]') ?> flex items-center justify-center shrink-0">
+<span id="drawer-check-fee-icon" class="material-symbols-outlined text-[16px] font-bold"><?= $selFeeOk ? 'check' : ($selFeePending ? 'fact_check' : ($selFeeRejected ? 'error' : 'hourglass_empty')) ?></span>
 </div>
-<div class="flex flex-col">
-<span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Adoption Fees Settled</span>
-<span id="drawer-fee-text" class="font-code-num text-[11px] <?= $selFeeOk ? 'text-secondary' : 'text-[#92400e]' ?>"><?= htmlspecialchars($selectedPayload['feeSubtext'] ?? 'Settlement & receipt upload awaiting adopter submission') ?></span>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5 flex-wrap">
+  <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Adoption Fees Settled</span>
+  <span id="drawer-fee-status-pill" class="<?= $selFeeOk ? 'bg-[#d1fae5] text-[#065f46]' : ($selFeePending ? 'bg-amber-100 text-amber-800 border border-amber-300' : ($selFeeRejected ? 'bg-[#fee2e2] text-[#991b1b]' : 'bg-slate-100 text-slate-600')) ?> px-1.5 py-0.5 rounded font-code-num text-[10px] font-bold uppercase">
+    <?= $selFeeOk ? 'Verified' : ($selFeePending ? 'Pending Approval' : ($selFeeRejected ? 'Re-upload Needed' : 'Unpaid')) ?>
+  </span>
+</div>
+<span id="drawer-fee-text" class="font-code-num text-[11px] <?= $selFeeOk ? 'text-[#065f46]' : ($selFeeRejected ? 'text-[#991b1b]' : 'text-[#92400e]') ?> truncate"><?= htmlspecialchars($selectedPayload['feeSubtext'] ?? 'Settlement & receipt upload awaiting adopter submission') ?></span>
 </div>
 </div>
-<button id="drawer-fee-proof-btn" onclick="openPaymentReceiptProof()" class="<?= !empty($selectedPayload['feeProofUrl']) ? 'text-primary hover:text-primary-container' : 'text-slate-400 hover:text-secondary' ?> transition-colors p-1" title="<?= !empty($selectedPayload['feeProofUrl']) ? 'View Uploaded Payment Receipt' : 'No receipt uploaded yet' ?>" type="button">
+<button id="drawer-fee-proof-btn" onclick="openPaymentVerifyModal()" class="<?= $selFeeSubmitted ? 'text-primary hover:text-primary-container cursor-pointer' : 'text-slate-400 hover:text-secondary cursor-pointer' ?> transition-colors p-1 shrink-0" title="<?= $selFeeSubmitted ? 'Inspect Receipt & Verify Payment' : 'No receipt uploaded yet' ?>" type="button">
 <span class="material-symbols-outlined text-[18px]">receipt_long</span>
 </button>
+</div>
+<div id="drawer-fee-actions-bar" class="<?= $selFeeSubmitted ? 'flex' : 'hidden' ?> items-center gap-1.5 pt-1.5 border-t border-outline-variant/20 flex-wrap">
+  <button type="button" onclick="openPaymentVerifyModal()" class="h-7 px-2.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
+    <span class="material-symbols-outlined text-[14px]">visibility</span>
+    <span>Inspect Receipt</span>
+  </button>
+  <form id="quick-approve-payment-form" method="POST" action="READY_FOR_ADOPTION_V1.php" class="<?= !$selFeeOk ? 'inline-flex' : 'hidden' ?>">
+    <input type="hidden" name="action" value="verify_payment">
+    <input type="hidden" name="payment_decision" value="verify">
+    <input type="hidden" name="app_id" id="quick-approve-payment-app-id" value="<?= (int)($selectedPayload['id'] ?? 0) ?>">
+    <button type="submit" class="h-7 px-3 rounded bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer">
+      <span class="material-symbols-outlined text-[14px]">verified</span>
+      <span>Verify &amp; Approve</span>
+    </button>
+  </form>
+  <button id="quick-reject-payment-btn" type="button" onclick="openPaymentVerifyModal(true)" class="<?= !$selFeeRejected ? 'inline-flex' : 'hidden' ?> h-7 px-2.5 rounded bg-[#FFEBEE] hover:bg-[#FFCDD2] text-[#B71C1C] text-[11px] font-semibold items-center gap-1 cursor-pointer">
+    <span class="material-symbols-outlined text-[14px]">close</span>
+    <span>Reject</span>
+  </button>
+</div>
 </div>
 <div class="bg-surface-container-lowest p-space-sm rounded-lg flex items-center justify-between shadow-xs">
 <div class="flex items-center gap-space-sm">
@@ -1140,14 +1284,13 @@ Save Slot
 <span>Approve Ready for Adoption</span>
 </button>
 </form>
-<form id="complete-handover-form" method="POST" action="READY_FOR_ADOPTION_V1.php" class="flex-1 <?= ($selIsApproved && !$selIsFinalized) ? 'flex' : 'hidden' ?>" onsubmit="return confirmCompleteHandover();">
-<input type="hidden" name="action" value="complete_handover">
-<input type="hidden" name="app_id" id="handover-form-app-id" value="<?= $selectedPayload['id'] ?? 0 ?>">
-<button class="w-full h-11 px-space-md rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99]" type="submit">
+<div id="complete-handover-form" class="flex-1 <?= ($selIsApproved && !$selIsFinalized) ? 'flex' : 'hidden' ?>">
+<input type="hidden" id="handover-form-app-id" value="<?= $selectedPayload['id'] ?? 0 ?>">
+<button onclick="openFinalPickupDialog()" class="w-full h-11 px-space-md rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] cursor-pointer" type="button">
 <span class="material-symbols-outlined text-[20px]">how_to_reg</span>
 <span class="">Confirm Pet Picked Up</span>
 </button>
-</form>
+</div>
 <div id="handover-done-badge" class="flex-1 h-11 px-space-md rounded-lg bg-[#d1fae5] text-[#065f46] font-headline-sm text-headline-sm font-bold items-center justify-center gap-2 <?= $selIsFinalized ? 'flex' : 'hidden' ?>">
 <span class="material-symbols-outlined text-[20px]">verified</span>
 <span>Custody Transferred</span>
@@ -1209,22 +1352,217 @@ Transfers pet to archive and releases shelter physical custody responsibility.
     }
 
     function openPaymentReceiptProof() {
-      if (currentFeeProofUrl) {
-        window.open(currentFeeProofUrl, '_blank', 'noopener');
-      } else {
+      openPaymentVerifyModal(false);
+    }
+
+    let currentDrawerAppData = <?= json_encode($selectedPayload ?: null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+    function openPaymentVerifyModal(focusRejectNote = false) {
+      const data = currentDrawerAppData;
+      if (!data || !data.isFeeSubmitted) {
         alert('Adopter has not uploaded a payment receipt screenshot yet.');
+        return;
+      }
+      const dlg = document.getElementById('paymentVerifyDialog');
+      if (!dlg) return;
+
+      const appIdInput = document.getElementById('pvAppIdInput');
+      if (appIdInput) appIdInput.value = String(data.id || 0);
+      const subEl = document.getElementById('pvSubtitle');
+      if (subEl) subEl.textContent = (data.applicantName || 'Adopter') + ' • ' + (data.petName || 'Pet') + ' (' + (data.refId || '') + ')';
+      const chanEl = document.getElementById('pvChannel');
+      if (chanEl) chanEl.textContent = data.feeChannel || 'GCash';
+      const refEl = document.getElementById('pvRef');
+      if (refEl) refEl.textContent = data.feeRef || '—';
+      const amtEl = document.getElementById('pvAmount');
+      if (amtEl) amtEl.textContent = data.fee || '₱0.00';
+      const fileEl = document.getElementById('pvFileName');
+      if (fileEl) fileEl.textContent = data.feeProofName || 'Uploaded Receipt';
+      const fullLink = document.getElementById('pvOpenFullLink');
+      if (fullLink) fullLink.href = data.feeProofUrl || '#';
+      const noteEl = document.getElementById('pvAdminNote');
+      if (noteEl) noteEl.value = data.feeAdminNote || '';
+
+      const previewWrap = document.getElementById('pvReceiptPreviewWrap');
+      if (previewWrap) {
+        const url = String(data.feeProofUrl || '');
+        const isPdf = url.toLowerCase().endsWith('.pdf');
+        previewWrap.innerHTML = isPdf
+          ? '<iframe src="' + url.replace(/"/g, '&quot;') + '" class="w-full h-64 rounded-lg border border-gray-200 bg-white" title="Uploaded Payment Receipt PDF"></iframe>'
+          : '<img src="' + url.replace(/"/g, '&quot;') + '" alt="Uploaded Payment Receipt" class="w-full max-h-64 object-contain rounded-lg bg-white border border-gray-200 mx-auto" />';
+      }
+
+      const statusBanner = document.getElementById('pvStatusBanner');
+      if (statusBanner) {
+        if (data.isFeeVerified) {
+          statusBanner.className = 'rounded-lg px-3 py-2 text-xs font-semibold bg-[#E8F5E9] border border-[#C8E6C9] text-[#2E7D32]';
+          statusBanner.textContent = '✓ Verified & Approved by ' + (data.feeVerifiedBy || 'Shelter Admin') + (data.feeVerifiedAt ? (' (' + data.feeVerifiedAt + ')') : '');
+        } else if (data.isFeeRejected) {
+          statusBanner.className = 'rounded-lg px-3 py-2 text-xs font-semibold bg-[#FFEBEE] border border-[#EF9A9A] text-[#B71C1C]';
+          statusBanner.textContent = '✕ Re-upload Requested by ' + (data.feeVerifiedBy || 'Admin') + (data.feeAdminNote ? (' — ' + data.feeAdminNote) : '');
+        } else {
+          statusBanner.className = 'rounded-lg px-3 py-2 text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-800';
+          statusBanner.textContent = '⏳ Submitted for Verification — Review reference number & receipt below, then approve or reject.';
+        }
+      }
+
+      if (!dlg.open) dlg.showModal();
+      if (focusRejectNote && noteEl) {
+        setTimeout(() => noteEl.focus(), 60);
       }
     }
 
-    function confirmCompleteHandover() {
-      if (currentChecklistCount < 3) {
-        return confirm(
-          'Warning: Only ' + currentChecklistCount + ' of 3 handover checklist items are completed ' +
-          '(Contract Signed / Fee Receipt Uploaded / Medical Records Prepared).\n\n' +
-          'Finalize custody transfer for ' + currentDrawerPetName + ' to ' + currentDrawerApplicantName + ' anyway?'
-        );
+    function submitPaymentVerification(decision) {
+      const form = document.getElementById('paymentVerifyForm');
+      const decInput = document.getElementById('pvDecisionInput');
+      const noteEl = document.getElementById('pvAdminNote');
+      if (!form || !decInput) return;
+      if (decision === 'reject' && noteEl && !noteEl.value.trim()) {
+        noteEl.value = 'Reference number could not be matched — please verify and upload a clearer payment receipt screenshot.';
       }
-      return confirm('Finalize custody transfer for ' + currentDrawerPetName + ' to ' + currentDrawerApplicantName + '? This will print discharge certificate and transition the pet out of active intake inventory.');
+      decInput.value = decision;
+      form.submit();
+    }
+
+    function openFinalPickupDialog() {
+      const data = currentDrawerAppData;
+      const dlg = document.getElementById('finalPickupDialog');
+      if (!data || !dlg) return;
+
+      const appIdInput = document.getElementById('fpAppIdInput');
+      if (appIdInput) appIdInput.value = String(data.id || 0);
+
+      const petImg = document.getElementById('fpPetPhoto');
+      if (petImg) {
+        petImg.src = data.petPhoto || '';
+        petImg.alt = data.petName || 'Companion Pet';
+      }
+      const petNameEl = document.getElementById('fpPetName');
+      if (petNameEl) petNameEl.textContent = data.petName || 'Pet';
+      const petMetaEl = document.getElementById('fpPetMeta');
+      if (petMetaEl) petMetaEl.textContent = (data.petBreed || 'Companion') + ' • ' + (data.petId || '') + ' • Chip: ' + (data.microchip || 'Not Assigned');
+      const adopterNameEl = document.getElementById('fpAdopterName');
+      if (adopterNameEl) adopterNameEl.textContent = data.applicantName || 'Adopter';
+      const adopterMetaEl = document.getElementById('fpAdopterMeta');
+      if (adopterMetaEl) adopterMetaEl.textContent = 'Case ' + (data.refId || '') + ' • ' + (data.shelter || 'Adoptly Shelter');
+
+      const confirmPetSpan = document.getElementById('fpConfirmPetName');
+      if (confirmPetSpan) confirmPetSpan.textContent = data.petName || 'this pet';
+      const submitPetSpan = document.getElementById('fpSubmitPetName');
+      if (submitPetSpan) submitPetSpan.textContent = data.petName || 'Pet';
+
+      // Populate live 3-item pre-flight status pills
+      function paintPill(id, ok, okLabel, pendingLabel) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = 'flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ' + (ok
+          ? 'bg-[#E8F5E9] border-[#C8E6C9] text-[#2E7D32]'
+          : 'bg-amber-50 border-amber-200 text-amber-800');
+        el.innerHTML = '<span class="material-symbols-outlined text-[14px]">' + (ok ? 'check_circle' : 'pending') + '</span><span>' + (ok ? okLabel : pendingLabel) + '</span>';
+      }
+      paintPill('fpPillContract', !!data.isContractSigned, 'Contract Signed', 'Contract Unsigned');
+      paintPill('fpPillFee', !!data.isFeeVerified, 'Fee Verified', data.isFeeSubmitted ? 'Fee Pending Review' : 'Fee Unpaid');
+      paintPill('fpPillMedical', !!data.isMedicalPrepared, 'Medical Cleared', 'Medical Pending');
+
+      const warnBox = document.getElementById('fpAdvisoryBanner');
+      const warnText = document.getElementById('fpAdvisoryText');
+      const unsignedBlocker = document.getElementById('fpUnsignedBlocker');
+      const unsignedLink = document.getElementById('fpUnsignedContractLink');
+      const checklistWrap = document.getElementById('fpPickupChecklistWrap');
+      const submitBtn = document.getElementById('fpSubmitBtn');
+
+      if (!data.isContractSigned) {
+        if (unsignedBlocker) unsignedBlocker.classList.remove('hidden');
+        if (unsignedLink) unsignedLink.href = 'Adoption_Contracts.php?app_id=' + encodeURIComponent(data.id || 0);
+        if (warnBox) warnBox.classList.add('hidden');
+        if (checklistWrap) checklistWrap.classList.add('opacity-50', 'pointer-events-none');
+      } else {
+        if (unsignedBlocker) unsignedBlocker.classList.add('hidden');
+        if (checklistWrap) checklistWrap.classList.remove('opacity-50', 'pointer-events-none');
+        const cnt = Number(data.checklistCompletedCount || 0);
+        if (warnBox && warnText) {
+          if (cnt < 3) {
+            warnBox.classList.remove('hidden');
+            warnText.textContent = 'Heads up: ' + cnt + ' of 3 pre-flight items are verified. Proceed only if remaining fee or medical clearance has been confirmed on-site.';
+          } else {
+            warnBox.classList.add('hidden');
+          }
+        }
+      }
+
+      // Reset checkboxes & optional notes cleanly
+      ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].forEach(id => {
+        const cb = document.getElementById(id);
+        if (cb) cb.checked = false;
+      });
+      const idIn = document.getElementById('fpIdCheckedInput');
+      if (idIn) idIn.value = '';
+      const noteIn = document.getElementById('fpNoteInput');
+      if (noteIn) noteIn.value = '';
+      const errEl = document.getElementById('fpValidationMsg');
+      if (errEl) errEl.classList.add('hidden');
+
+      updateFinalPickupSubmitState();
+      if (!dlg.open) dlg.showModal();
+    }
+
+    function updateFinalPickupSubmitState() {
+      const data = currentDrawerAppData;
+      const allChecked = ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].every(id => {
+        const cb = document.getElementById(id);
+        return cb && cb.checked;
+      });
+      const canSubmit = Boolean(data && data.isContractSigned && allChecked);
+      const btn = document.getElementById('fpSubmitBtn');
+      const hint = document.getElementById('fpCheckProgressLabel');
+      const doneCount = ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].filter(id => document.getElementById(id)?.checked).length;
+      if (hint) {
+        hint.textContent = doneCount + ' of 3 confirmed';
+        hint.className = 'text-[10px] font-mono font-bold px-2 py-0.5 rounded ' + (doneCount === 3 ? 'bg-[#E8F5E9] text-[#2E7D32]' : 'bg-[#FFE1DD] text-[#E05A4F]');
+      }
+      if (btn) {
+        btn.disabled = !canSubmit;
+        btn.className = canSubmit
+          ? 'px-5 py-2.5 rounded-xl bg-[#E05A4F] hover:bg-[#c94940] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer'
+          : 'px-5 py-2.5 rounded-xl bg-gray-200 text-gray-400 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-not-allowed';
+      }
+    }
+
+    function toggleAllFinalPickupChecks() {
+      const allDone = ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].every(id => document.getElementById(id)?.checked);
+      ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].forEach(id => {
+        const cb = document.getElementById(id);
+        if (cb) cb.checked = !allDone;
+      });
+      updateFinalPickupSubmitState();
+    }
+
+    function validateFinalPickupSubmit(e) {
+      const data = currentDrawerAppData;
+      const errEl = document.getElementById('fpValidationMsg');
+      const allChecked = ['fpChkId', 'fpChkCarrier', 'fpChkAdopted'].every(id => document.getElementById(id)?.checked);
+      if (!data || !data.isContractSigned) {
+        e.preventDefault();
+        if (errEl) {
+          errEl.textContent = 'Cannot finalize yet: the adopter must sign the Adoption Contract first.';
+          errEl.classList.remove('hidden');
+        }
+        return false;
+      }
+      if (!allChecked) {
+        e.preventDefault();
+        if (errEl) {
+          errEl.textContent = 'Please check all 3 final pickup confirmations before changing status to Adopted.';
+          errEl.classList.remove('hidden');
+        }
+        return false;
+      }
+      const btn = document.getElementById('fpSubmitBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">progress_activity</span><span>Finalizing Adoption...</span>';
+      }
+      return true;
     }
 
     function toggleDrawer(open) {
@@ -1245,6 +1583,7 @@ Transfers pet to archive and releases shelter physical custody responsibility.
       const data = applicationsMap[appId];
       if (!data) return;
 
+      currentDrawerAppData = data;
       currentDrawerPetName = data.petName;
       currentDrawerApplicantName = data.applicantName;
       currentChecklistCount = Number(data.checklistCompletedCount || 0);
@@ -1317,13 +1656,57 @@ Transfers pet to archive and releases shelter physical custody responsibility.
         checklistCountEl.className = 'font-label-sm text-label-sm ' + (currentChecklistCount === 3 ? 'text-[#065f46]' : 'text-[#92400e]') + ' font-bold';
       }
       setChecklistItemState('drawer-check-contract-box', 'drawer-check-contract-icon', 'drawer-check-contract-sub', !!data.isContractSigned, data.contractSubtext);
-      setChecklistItemState('drawer-check-fee-box', 'drawer-check-fee-icon', 'drawer-fee-text', !!data.isFeeSettled, data.feeSubtext);
+      setChecklistItemState('drawer-check-fee-box', 'drawer-check-fee-icon', 'drawer-fee-text', !!data.isFeeVerified, data.feeSubtext);
+      const feeBox = document.getElementById('drawer-check-fee-box');
+      const feeIcon = document.getElementById('drawer-check-fee-icon');
+      const feeText = document.getElementById('drawer-fee-text');
+      const feeCard = document.getElementById('drawer-fee-card');
+      const feePill = document.getElementById('drawer-fee-status-pill');
+      const feeActions = document.getElementById('drawer-fee-actions-bar');
+      const quickApproveForm = document.getElementById('quick-approve-payment-form');
+      const quickApproveAppId = document.getElementById('quick-approve-payment-app-id');
+      const quickRejectBtn = document.getElementById('quick-reject-payment-btn');
+      if (feeBox && feeIcon && feeText) {
+        if (data.isFeeVerified) {
+          feeBox.className = 'w-6 h-6 rounded bg-[#d1fae5] text-[#065f46] flex items-center justify-center shrink-0';
+          feeIcon.textContent = 'check';
+          feeText.className = 'font-code-num text-[11px] text-[#065f46] truncate';
+        } else if (data.isFeeRejected) {
+          feeBox.className = 'w-6 h-6 rounded bg-[#fee2e2] text-[#991b1b] flex items-center justify-center shrink-0';
+          feeIcon.textContent = 'error';
+          feeText.className = 'font-code-num text-[11px] text-[#991b1b] truncate';
+        } else if (data.isFeePendingVerification) {
+          feeBox.className = 'w-6 h-6 rounded bg-[#fef3c7] text-[#92400e] flex items-center justify-center shrink-0';
+          feeIcon.textContent = 'fact_check';
+          feeText.className = 'font-code-num text-[11px] text-[#92400e] truncate';
+        }
+      }
+      if (feeCard) {
+        feeCard.className = 'bg-surface-container-lowest p-space-sm rounded-lg flex flex-col gap-2 shadow-xs border ' + (data.isFeePendingVerification ? 'border-amber-300 bg-amber-50/30' : (data.isFeeRejected ? 'border-red-200 bg-red-50/20' : 'border-transparent'));
+      }
+      if (feePill) {
+        feePill.textContent = data.isFeeVerified ? 'Verified' : (data.isFeePendingVerification ? 'Pending Approval' : (data.isFeeRejected ? 'Re-upload Needed' : 'Unpaid'));
+        feePill.className = (data.isFeeVerified ? 'bg-[#d1fae5] text-[#065f46]' : (data.isFeePendingVerification ? 'bg-amber-100 text-amber-800 border border-amber-300' : (data.isFeeRejected ? 'bg-[#fee2e2] text-[#991b1b]' : 'bg-slate-100 text-slate-600'))) + ' px-1.5 py-0.5 rounded font-code-num text-[10px] font-bold uppercase';
+      }
+      if (feeActions) {
+        feeActions.classList.toggle('hidden', !data.isFeeSubmitted);
+        feeActions.classList.toggle('flex', !!data.isFeeSubmitted);
+      }
+      if (quickApproveAppId) quickApproveAppId.value = String(data.id || 0);
+      if (quickApproveForm) {
+        quickApproveForm.classList.toggle('hidden', !!data.isFeeVerified);
+        quickApproveForm.classList.toggle('inline-flex', !data.isFeeVerified);
+      }
+      if (quickRejectBtn) {
+        quickRejectBtn.classList.toggle('hidden', !!data.isFeeRejected);
+        quickRejectBtn.classList.toggle('inline-flex', !data.isFeeRejected);
+      }
       setChecklistItemState('drawer-check-medical-box', 'drawer-check-medical-icon', 'drawer-check-medical-sub', !!data.isMedicalPrepared, data.medicalSubtext);
 
       const proofBtn = document.getElementById('drawer-fee-proof-btn');
       if (proofBtn) {
-        proofBtn.className = (currentFeeProofUrl ? 'text-primary hover:text-primary-container' : 'text-slate-400 hover:text-secondary') + ' transition-colors p-1';
-        proofBtn.title = currentFeeProofUrl ? 'View Uploaded Payment Receipt' : 'No receipt uploaded yet';
+        proofBtn.className = (data.isFeeSubmitted ? 'text-primary hover:text-primary-container cursor-pointer' : 'text-slate-400 hover:text-secondary cursor-pointer') + ' transition-colors p-1 shrink-0';
+        proofBtn.title = data.isFeeSubmitted ? 'Inspect Receipt & Verify Payment' : 'No receipt uploaded yet';
       }
 
       const contractLink = document.getElementById('drawer-contract-link');
@@ -1432,10 +1815,223 @@ Transfers pet to archive and releases shelter physical custody responsibility.
 
     // Auto-open drawer if requested in query parameters
     document.addEventListener('DOMContentLoaded', () => {
+      const pvDlg = document.getElementById('paymentVerifyDialog');
+      if (pvDlg) {
+        pvDlg.addEventListener('close', () => { pvDlg.returnValue = ''; });
+      }
+      const fpDlg = document.getElementById('finalPickupDialog');
+      if (fpDlg) {
+        fpDlg.addEventListener('close', () => { fpDlg.returnValue = ''; });
+      }
       <?php if ($selectedPayload && (isset($_GET['pet']) || isset($_GET['app_id']) || isset($_GET['open_drawer']))): ?>
         openHandoverForApp(<?= (int)$selectedPayload['id'] ?>);
       <?php endif; ?>
     });
 </script>
+
+<!-- Native Payment Receipt Inspection & Verification Modal -->
+<style>
+  #paymentVerifyDialog:modal,
+  #finalPickupDialog:modal { overscroll-behavior: contain; }
+  #paymentVerifyDialog::backdrop,
+  #finalPickupDialog::backdrop { background: rgba(15, 23, 42, 0.58); backdrop-filter: blur(2.5px); overflow: hidden; overscroll-behavior: contain; }
+</style>
+<dialog id="paymentVerifyDialog" closedby="any" aria-labelledby="pvDialogTitle" class="p-0 rounded-2xl border border-gray-200 shadow-2xl w-[94vw] max-w-xl bg-white text-on-surface m-auto overflow-hidden">
+  <div class="bg-[#1F1F1F] text-white px-6 py-4 flex items-center justify-between gap-4">
+    <div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block">SHELTER FINANCE VERIFICATION</span>
+      <h1 id="pvDialogTitle" class="text-base font-bold leading-snug mt-0.5 m-0" style="color: #ffffff !important;">Verify Adoption Fee Payment Proof</h1>
+      <p id="pvSubtitle" class="text-[11px] text-gray-300 mt-0.5 m-0"></p>
+    </div>
+    <form method="dialog" class="m-0 shrink-0">
+      <button type="submit" aria-label="Close payment verification dialog" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold cursor-pointer">✕</button>
+    </form>
+  </div>
+
+  <form id="paymentVerifyForm" method="POST" action="READY_FOR_ADOPTION_V1.php" class="p-5 space-y-4 text-xs max-h-[82vh] overflow-y-auto">
+    <input type="hidden" name="action" value="verify_payment">
+    <input type="hidden" name="app_id" id="pvAppIdInput" value="0">
+    <input type="hidden" name="payment_decision" id="pvDecisionInput" value="verify">
+
+    <div id="pvStatusBanner" class="rounded-lg px-3 py-2 text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-800"></div>
+
+    <div class="grid grid-cols-3 gap-2.5">
+      <div class="p-2.5 rounded-lg bg-[#FAF8F7] border border-gray-200">
+        <span class="text-[10px] font-bold uppercase text-secondary block">Channel</span>
+        <span id="pvChannel" class="font-bold text-on-surface block mt-0.5 truncate">—</span>
+      </div>
+      <div class="p-2.5 rounded-lg bg-[#FAF8F7] border border-gray-200">
+        <span class="text-[10px] font-bold uppercase text-secondary block">Reference No.</span>
+        <span id="pvRef" class="font-mono font-bold text-primary block mt-0.5 truncate">—</span>
+      </div>
+      <div class="p-2.5 rounded-lg bg-[#FAF8F7] border border-gray-200">
+        <span class="text-[10px] font-bold uppercase text-secondary block">Amount Due</span>
+        <span id="pvAmount" class="font-bold text-on-surface block mt-0.5">—</span>
+      </div>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="font-bold uppercase tracking-wider text-secondary">Uploaded Receipt: <span id="pvFileName" class="font-mono text-on-surface normal-case"></span></span>
+        <a id="pvOpenFullLink" href="#" target="_blank" rel="noopener noreferrer" class="font-bold text-primary hover:underline">Open Full File ↗</a>
+      </div>
+      <div id="pvReceiptPreviewWrap" class="rounded-xl border border-gray-200 bg-[#F4F5F7] p-2"></div>
+    </div>
+
+    <div>
+      <label for="pvAdminNote" class="block text-[11px] font-bold uppercase tracking-wider text-secondary mb-1">Admin Verification / Feedback Note (Optional)</label>
+      <textarea id="pvAdminNote" name="payment_note" rows="2" placeholder="e.g. Verified GCash transfer ref #234567978654 — cleared for handover..." class="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs focus:outline-none focus:border-primary"></textarea>
+    </div>
+
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-gray-100">
+      <button type="button" onclick="submitPaymentVerification('reject')" class="px-3.5 py-2 rounded-lg bg-[#FFEBEE] hover:bg-[#FFCDD2] text-[#B71C1C] font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer">
+        <span class="material-symbols-outlined text-[16px]">close</span>
+        <span>Reject &amp; Request Re-upload</span>
+      </button>
+      <div class="flex items-center justify-end gap-2">
+        <button type="button" onclick="document.getElementById('paymentVerifyDialog').close('cancel')" class="px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs cursor-pointer">Cancel</button>
+        <button type="button" autofocus onclick="submitPaymentVerification('verify')" class="px-4 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]">verified</span>
+          <span>Verify &amp; Approve Payment</span>
+        </button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Native Adoptly-Themed Final Pet Pickup & Adoption Finalization Modal -->
+<dialog id="finalPickupDialog" closedby="closerequest" aria-labelledby="fpDialogTitle" class="p-0 rounded-2xl border border-[#FFE1DD] shadow-2xl w-[95vw] max-w-xl bg-white text-on-surface m-auto overflow-hidden">
+  <!-- Coral-Accented Dark Header -->
+  <div class="bg-[#1F1F1F] text-white px-6 py-4 flex items-start justify-between gap-4 border-b-4 border-[#E05A4F]">
+    <div>
+      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E05A4F] text-white text-[10px] font-bold uppercase tracking-wider mb-1.5">
+        <span class="material-symbols-outlined text-[13px]">pets</span>
+        Final Pickup &amp; Custody Release
+      </span>
+      <h1 id="fpDialogTitle" class="text-base sm:text-lg font-bold leading-snug m-0" style="color: #ffffff !important;">Finalize Adoption &amp; Mark as Adopted</h1>
+      <p class="text-[11px] text-gray-300 mt-0.5 m-0">Confirm physical handover at the shelter before permanently transitioning the pet's status.</p>
+    </div>
+    <form method="dialog" class="m-0 shrink-0">
+      <button type="submit" aria-label="Close final pickup dialog" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold cursor-pointer">✕</button>
+    </form>
+  </div>
+
+  <form id="finalPickupForm" method="POST" action="READY_FOR_ADOPTION_V1.php" onsubmit="return validateFinalPickupSubmit(event)" class="p-5 sm:p-6 space-y-4 text-xs max-h-[82vh] overflow-y-auto">
+    <input type="hidden" name="action" value="complete_handover">
+    <input type="hidden" name="app_id" id="fpAppIdInput" value="0">
+
+    <!-- Warm Coral Companion -> Adopter Summary Card -->
+    <div class="rounded-xl border border-[#FFE1DD] bg-[#FFF5F4] p-3.5 space-y-3">
+      <div class="flex items-center gap-3">
+        <div class="relative shrink-0">
+          <img id="fpPetPhoto" src="" alt="Pet" class="w-14 h-14 rounded-xl object-cover border-2 border-white shadow-sm bg-white" onerror="this.src='../photos/images/Cats/Puspin/Bella/091ec49b-fc17-4f62-895e-5259b873fce0.jpg'">
+          <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#E05A4F] text-white flex items-center justify-center shadow-xs">
+            <span class="material-symbols-outlined text-[12px]">favorite</span>
+          </span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span id="fpPetName" class="text-sm font-bold text-[#1F1F1F]">Pet</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#FFE1DD] text-[10px] font-mono font-bold">
+              <span class="text-amber-700">Ready</span>
+              <span class="text-gray-400">→</span>
+              <span class="text-[#2E7D32]">✓ ADOPTED</span>
+            </span>
+          </div>
+          <div id="fpPetMeta" class="text-[11px] text-secondary truncate mt-0.5"></div>
+          <div class="mt-1.5 pt-1.5 border-t border-[#FFE1DD] flex items-center justify-between gap-2 flex-wrap text-[11px]">
+            <span class="text-secondary">Releasing to: <strong id="fpAdopterName" class="text-[#1F1F1F]">Adopter</strong></span>
+            <span id="fpAdopterMeta" class="font-mono text-[10px] text-secondary"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live 3-Item Pre-Flight Verification Strip -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div id="fpPillContract"></div>
+      <div id="fpPillFee"></div>
+      <div id="fpPillMedical"></div>
+    </div>
+
+    <!-- Hard Blocker if Contract Not Yet Signed -->
+    <div id="fpUnsignedBlocker" class="hidden rounded-xl border border-red-200 bg-[#FFEBEE] p-3.5 text-[#B71C1C] space-y-2">
+      <div class="font-bold flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[17px]">gpp_bad</span>
+        <span>Cannot Finalize — Adoption Contract Not Signed</span>
+      </div>
+      <p class="text-[11px] m-0 leading-relaxed">The adopter must complete their legal signature before custody can be transferred and the pet marked Adopted.</p>
+      <a id="fpUnsignedContractLink" href="Adoption_Contracts.php" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#E05A4F] hover:bg-[#c94940] text-white font-bold text-[11px]">
+        <span>Open Adoption Contracts</span>
+        <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+      </a>
+    </div>
+
+    <!-- Advisory Banner if Fee/Medical Pending -->
+    <div id="fpAdvisoryBanner" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900 flex items-start gap-2 text-[11px]">
+      <span class="material-symbols-outlined text-[17px] text-amber-600 shrink-0 mt-0.5">info</span>
+      <span id="fpAdvisoryText"></span>
+    </div>
+
+    <!-- Physical Pickup Finalization Checklist -->
+    <div id="fpPickupChecklistWrap" class="rounded-xl border border-gray-200 bg-[#FAF8F7] p-4 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 pb-1 border-b border-gray-200/80">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-[#1F1F1F]">Final Pickup Verification</span>
+        <div class="flex items-center gap-2">
+          <span id="fpCheckProgressLabel" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#FFE1DD] text-[#E05A4F]">0 of 3 confirmed</span>
+          <button type="button" onclick="toggleAllFinalPickupChecks()" class="text-[11px] font-bold text-[#E05A4F] hover:underline cursor-pointer">Confirm All</button>
+        </div>
+      </div>
+
+      <label class="flex items-start gap-2.5 p-2 rounded-lg bg-white border border-gray-200/80 hover:border-[#E05A4F]/50 cursor-pointer transition-colors">
+        <input type="checkbox" id="fpChkId" name="check_pickup_id" value="1" onchange="updateFinalPickupSubmitState()" class="mt-0.5 h-4 w-4 rounded accent-[#E05A4F] cursor-pointer">
+        <span class="text-xs text-[#1F1F1F] leading-snug"><strong>Government Photo ID Verified:</strong> Adopter presented valid photo ID matching the signed contract signatory on-site.</span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-2 rounded-lg bg-white border border-gray-200/80 hover:border-[#E05A4F]/50 cursor-pointer transition-colors">
+        <input type="checkbox" id="fpChkCarrier" name="check_pickup_carrier" value="1" onchange="updateFinalPickupSubmitState()" class="mt-0.5 h-4 w-4 rounded accent-[#E05A4F] cursor-pointer">
+        <span class="text-xs text-[#1F1F1F] leading-snug"><strong>Safe Transport &amp; Handover Kit Released:</strong> Pet is secured in carrier/leash and vaccine dossier + starter pack were handed over.</span>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-2 rounded-lg bg-white border border-gray-200/80 hover:border-[#E05A4F]/50 cursor-pointer transition-colors">
+        <input type="checkbox" id="fpChkAdopted" name="check_pickup_adopted" value="1" onchange="updateFinalPickupSubmitState()" class="mt-0.5 h-4 w-4 rounded accent-[#E05A4F] cursor-pointer">
+        <span class="text-xs text-[#1F1F1F] leading-snug"><strong>Permanent Status Change:</strong> Release shelter physical custody and mark <strong id="fpConfirmPetName" class="text-[#E05A4F]">this pet</strong> as <strong>Adopted</strong> across the catalog and adopter dashboard.</span>
+      </label>
+    </div>
+
+    <!-- Optional Releasing Officer Metadata -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-secondary mb-1">Releasing Shelter Officer</label>
+        <input type="text" readonly value="<?= htmlspecialchars(get_current_admin_name()) ?>" class="w-full px-3 py-2 rounded-lg bg-[#FAF8F7] border border-gray-200 text-xs font-semibold text-[#1F1F1F] cursor-not-allowed">
+      </div>
+      <div>
+        <label for="fpIdCheckedInput" class="block text-[10px] font-bold uppercase tracking-wider text-secondary mb-1">ID Presented On-Site (Optional)</label>
+        <input id="fpIdCheckedInput" name="pickup_id_checked" type="text" placeholder="e.g. PH Passport / Driver's License" class="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs focus:outline-none focus:border-[#E05A4F]">
+      </div>
+    </div>
+
+    <div>
+      <label for="fpNoteInput" class="block text-[10px] font-bold uppercase tracking-wider text-secondary mb-1">Final Handover Note (Optional)</label>
+      <textarea id="fpNoteInput" name="pickup_handover_note" rows="2" placeholder="e.g. Picked up smoothly in travel crate; adopter briefed on 3-3-3 transition guide..." class="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs focus:outline-none focus:border-[#E05A4F] resize-none"></textarea>
+    </div>
+
+    <div id="fpValidationMsg" class="hidden rounded-lg bg-[#FFEBEE] border border-red-200 px-3 py-2 text-[#B71C1C] font-semibold text-xs"></div>
+
+    <!-- Action Footer (Safe Cancel focused first for irreversible custody finalization) -->
+    <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-gray-100">
+      <span class="text-[10px] font-mono text-secondary">Updates Pet Listing → Adopted &bull; Logs Audit Trail</span>
+      <div class="flex items-center justify-end gap-2">
+        <button type="button" autofocus onclick="document.getElementById('finalPickupDialog').close('cancel')" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs cursor-pointer">
+          Cancel
+        </button>
+        <button type="submit" id="fpSubmitBtn" disabled class="px-5 py-2.5 rounded-xl bg-gray-200 text-gray-400 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-not-allowed">
+          <span class="material-symbols-outlined text-[16px]">verified</span>
+          <span>Finalize Pickup &amp; Mark <span id="fpSubmitPetName">Pet</span> Adopted</span>
+        </button>
+      </div>
+    </div>
+  </form>
+</dialog>
 </div></main></div>
 </body></html>

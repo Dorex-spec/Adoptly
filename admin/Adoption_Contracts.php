@@ -103,6 +103,67 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']))
         }
         header('Location: Adoption_Contracts.php?err=advance_failed');
         exit;
+    } elseif ($postAction === 'dispatch_user_signoff' && $targetAppId > 0) {
+        $res = db_set_signoff_request($targetAppId, true, get_current_admin_name());
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) || !empty($_POST['ajax']);
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'success' => !empty($res['ok']),
+                'message' => (string)($res['message'] ?? ''),
+                'signoff_request' => $res['signoff_request'] ?? null,
+            ]);
+            exit;
+        }
+        header('Location: Adoption_Contracts.php?app_id=' . $targetAppId . '&signoff_sent=1');
+        exit;
+    } elseif ($postAction === 'cancel_user_signoff' && $targetAppId > 0) {
+        $res = db_set_signoff_request($targetAppId, false, get_current_admin_name());
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) || !empty($_POST['ajax']);
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'success' => !empty($res['ok']),
+                'message' => (string)($res['message'] ?? ''),
+                'signoff_request' => $res['signoff_request'] ?? null,
+            ]);
+            exit;
+        }
+        header('Location: Adoption_Contracts.php?app_id=' . $targetAppId);
+        exit;
+    } elseif ($postAction === 'log_sms_reminder' && $targetAppId > 0) {
+        $targetApp = db_get_application($targetAppId);
+        $okSms = false;
+        if ($targetApp) {
+            $fdSms = !empty($targetApp['form_data']) ? (is_array($targetApp['form_data']) ? $targetApp['form_data'] : json_decode((string)$targetApp['form_data'], true)) : [];
+            if (!is_array($fdSms)) $fdSms = [];
+            $reminders = is_array($fdSms['sms_reminders'] ?? null) ? $fdSms['sms_reminders'] : [];
+            $reminders[] = ['sent_at' => date('Y-m-d H:i:s'), 'sent_by' => get_current_admin_name()];
+            $fdSms['sms_reminders'] = $reminders;
+            try {
+                $pdoSms = db_get_connection();
+                $okSms = $pdoSms->prepare("UPDATE adoption_applications SET form_data = :fd, updated_at = CURRENT_TIMESTAMP WHERE id = :id")
+                    ->execute([':fd' => json_encode($fdSms, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $targetAppId]);
+                if (function_exists('db_log_staff_audit')) {
+                    db_log_staff_audit([
+                        'action_type' => 'contract_sms_reminder',
+                        'target_ref' => (string)($targetApp['reference_id'] ?? ('APP-' . $targetAppId)),
+                        'summary' => 'Logged contract signature reminder for ' . ($targetApp['applicant_name'] ?? 'Adopter') . '.',
+                        'actor_name' => get_current_admin_name(),
+                    ]);
+                }
+            } catch (Throwable $_) {}
+        }
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['success' => $okSms, 'sent_at' => date('g:i A') . ' PHT']);
+        exit;
+    } elseif ($postAction === 'verify_payment' && $targetAppId > 0 && function_exists('db_review_payment_settlement')) {
+        $payDecision = trim((string)($_POST['payment_decision'] ?? 'verify'));
+        $payNote = trim((string)($_POST['payment_note'] ?? ''));
+        $resPay = db_review_payment_settlement($targetAppId, $payDecision, get_current_admin_name(), $payNote);
+        $flag = (!empty($resPay['ok']) && ($resPay['decision'] ?? '') === 'verified') ? 'payment_verified=1' : 'payment_rejected=1';
+        header('Location: Adoption_Contracts.php?app_id=' . $targetAppId . '&' . $flag);
+        exit;
     } elseif ($postAction === 'tablet_sign') {
         $targetAppId = (int)($_POST['app_id'] ?? 0);
         $signerName = trim((string)($_POST['signer_name'] ?? ''));
@@ -124,8 +185,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['action']))
 }
 
 $contractNotice = null;
-if (isset($_GET['signed']) && (string)$_GET['signed'] === '1') {
+if (isset($_GET['remote_signed']) && (string)$_GET['remote_signed'] === '1') {
+    $contractNotice = ['type' => 'success', 'text' => 'Adopter signature received live from their dashboard and sealed with SHA-256 hash! You can now click "Proceed to Ready for Adoption".'];
+} elseif (isset($_GET['signed']) && (string)$_GET['signed'] === '1') {
     $contractNotice = ['type' => 'success', 'text' => 'In-person tablet signature captured and sealed with SHA-256 hash. Ready for Shelter countersignature & Ready for Adoption promotion.'];
+} elseif (isset($_GET['signoff_sent']) && (string)$_GET['signoff_sent'] === '1') {
+    $contractNotice = ['type' => 'success', 'text' => 'Live sign-off popup dispatched to the adopter\'s screen!'];
+} elseif (isset($_GET['payment_verified']) && (string)$_GET['payment_verified'] === '1') {
+    $contractNotice = ['type' => 'success', 'text' => 'Adoption fee receipt verified and approved! Adopter\'s Pickup QR Boarding Pass & Welcome Home Digital Kit are now unlocked.'];
+} elseif (isset($_GET['payment_rejected']) && (string)$_GET['payment_rejected'] === '1') {
+    $contractNotice = ['type' => 'warning', 'text' => 'Payment proof flagged for re-upload. Adopter has been notified to submit a corrected receipt.'];
 } elseif (!empty($_GET['err'])) {
     $errKey = (string)$_GET['err'];
     $contractNotice = match ($errKey) {
@@ -303,6 +372,12 @@ $selectedStatus = strtolower((string)($selectedContract['status'] ?? ''));
 $selectedStage = (int)($selectedContract['stage'] ?? 1);
 $adopterSig = $selectedContract ? db_get_adopter_signature($selectedContract) : null;
 $hasAdopterSigned = !empty($adopterSig) && !empty($adopterSig['signature']);
+$selectedSignoffReq = ($selectedContract && function_exists('db_get_signoff_request'))
+    ? db_get_signoff_request($selectedContract)
+    : ['active' => false, 'token' => '', 'requested_at' => '', 'requested_by' => ''];
+$selectedPaymentInfo = ($selectedContract && function_exists('db_get_payment_settlement'))
+    ? db_get_payment_settlement($selectedContract)
+    : ['submitted' => false, 'is_verified' => false, 'is_rejected' => false, 'is_pending' => false];
 $selectedContractState = $selectedContract ? $classifyContractState($selectedContract) : 'pending_adopter';
 $isContractExecuted = ($selectedContractState === 'executed');
 $contractTsRaw = $selectedContract['finalized_at'] ?? ($adopterSig['signed_at'] ?? ($selectedContract['created_at'] ?? 'now'));
@@ -847,11 +922,15 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
   <?php else: ?>
     <!-- Awaiting Adopter Signature -->
     <div class="h-14 bg-surface-container-lowest rounded flex flex-col items-center justify-center p-2 my-1 text-center" id="adopterSignContainer">
-      <span class="font-label-sm text-label-sm text-secondary">Direct Secure Link dispatched to adopter</span>
-      <span class="font-code-num text-[11px] text-primary font-bold mt-0.5">Token Active: exp. in 24h</span>
+      <span id="adopterSignPromptHeadline" class="font-label-sm text-label-sm <?= !empty($selectedSignoffReq['active']) ? 'text-[#065f46] font-bold' : 'text-secondary' ?>">
+        <?= !empty($selectedSignoffReq['active']) ? 'Live Sign-Off Popup Active on Adopter Screen' : 'Direct Secure Link dispatched to adopter' ?>
+      </span>
+      <span id="adopterSignPromptSub" class="font-code-num text-[11px] <?= !empty($selectedSignoffReq['active']) ? 'text-[#059669]' : 'text-primary' ?> font-bold mt-0.5">
+        <?= !empty($selectedSignoffReq['active']) ? 'Awaiting Photo Transfer or Digital E-Sign...' : 'Token Active: exp. in 24h' ?>
+      </span>
     </div>
     <div class="flex items-center gap-2 mt-2">
-      <button class="flex-1 h-8 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center justify-center gap-1" id="remindBtn" type="button" title="Log SMS Reminder to <?= htmlspecialchars($selectedContract['phone'] ?? '+63 917 555 0100') ?>">
+      <button class="flex-1 h-8 rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-high transition-colors font-body-sm text-body-sm font-medium flex items-center justify-center gap-1 cursor-pointer" id="remindBtn" type="button" title="Log SMS Reminder to <?= htmlspecialchars($selectedContract['phone'] ?? '+63 917 555 0100') ?>">
         <span class="material-symbols-outlined text-[15px] text-primary">send</span>
         Send SMS Reminder
       </button>
@@ -864,6 +943,61 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
   </div>
   </div>
   </div>
+  <!-- Adoption Fee Payment Proof Verification Bar -->
+  <?php if (!empty($selectedPaymentInfo['submitted'])):
+    $cPayVerified = !empty($selectedPaymentInfo['is_verified']);
+    $cPayRejected = !empty($selectedPaymentInfo['is_rejected']);
+    $cPayProofUrl = '../' . ltrim((string)($selectedPaymentInfo['proof_path'] ?? ''), '/');
+  ?>
+  <div class="rounded-lg p-space-md border <?= $cPayVerified ? 'bg-[#E8F5E9]/70 border-[#A5D6A7]' : ($cPayRejected ? 'bg-[#FFEBEE]/70 border-[#EF9A9A]' : 'bg-[#FFF8E1] border-[#FFE082]') ?> flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex flex-col gap-0.5 min-w-0">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-label-sm text-label-sm uppercase font-bold <?= $cPayVerified ? 'text-[#2E7D32]' : ($cPayRejected ? 'text-[#B71C1C]' : 'text-[#92400e]') ?>">
+          Adoption Fee Proof of Settlement
+        </span>
+        <span class="px-2 py-0.5 rounded font-code-num text-[10px] font-bold uppercase <?= $cPayVerified ? 'bg-[#d1fae5] text-[#065f46]' : ($cPayRejected ? 'bg-[#fee2e2] text-[#991b1b]' : 'bg-amber-200 text-amber-900') ?>">
+          <?= $cPayVerified ? '✓ VERIFIED & APPROVED' : ($cPayRejected ? 'RE-UPLOAD REQUESTED' : 'AWAITING VERIFICATION') ?>
+        </span>
+      </div>
+      <div class="font-body-sm text-body-sm text-on-surface font-semibold">
+        <?= htmlspecialchars((string)$selectedPaymentInfo['channel']) ?> &bull; Ref <span class="font-code-num text-primary">#<?= htmlspecialchars((string)$selectedPaymentInfo['reference_number']) ?></span>
+        <span class="text-secondary font-normal">(<?= htmlspecialchars((string)$selectedPaymentInfo['proof_name']) ?>)</span>
+      </div>
+      <?php if ($cPayVerified && !empty($selectedPaymentInfo['verified_by'])): ?>
+        <span class="font-code-num text-[10px] text-[#065f46]">Approved by <?= htmlspecialchars((string)$selectedPaymentInfo['verified_by']) ?> on <?= htmlspecialchars(date('M d, Y g:i A', strtotime((string)($selectedPaymentInfo['verified_at'] ?: 'now')))) ?> PHT</span>
+      <?php endif; ?>
+    </div>
+    <div class="flex items-center gap-2 shrink-0 flex-wrap">
+      <a href="<?= htmlspecialchars($cPayProofUrl) ?>" target="_blank" rel="noopener noreferrer" onclick="return openContractReceiptViewer(event);" class="h-8 px-3 rounded bg-white border border-gray-300 hover:border-primary text-on-surface font-body-sm text-xs font-semibold inline-flex items-center gap-1 cursor-pointer">
+        <span class="material-symbols-outlined text-[15px]">receipt_long</span>
+        View Receipt
+      </a>
+      <?php if (!$cPayVerified): ?>
+      <form method="POST" action="Adoption_Contracts.php" class="inline-flex">
+        <input type="hidden" name="action" value="verify_payment">
+        <input type="hidden" name="app_id" value="<?= (int)($selectedContract['id'] ?? 0) ?>">
+        <input type="hidden" name="payment_decision" value="verify">
+        <button type="submit" class="h-8 px-3 rounded bg-[#059669] hover:bg-[#047857] text-white font-body-sm text-xs font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer">
+          <span class="material-symbols-outlined text-[15px]">verified</span>
+          Verify &amp; Approve
+        </button>
+      </form>
+      <?php endif; ?>
+      <?php if (!$cPayRejected): ?>
+      <form method="POST" action="Adoption_Contracts.php" class="inline-flex" onsubmit="const r=prompt('Reason for rejecting this payment receipt (shown to adopter):','Reference number could not be matched — please upload a clearer receipt.'); if(r===null) return false; this.querySelector('[name=payment_note]').value=r; return true;">
+        <input type="hidden" name="action" value="verify_payment">
+        <input type="hidden" name="app_id" value="<?= (int)($selectedContract['id'] ?? 0) ?>">
+        <input type="hidden" name="payment_decision" value="reject">
+        <input type="hidden" name="payment_note" value="">
+        <button type="submit" class="h-8 px-2.5 rounded bg-[#FFEBEE] hover:bg-[#FFCDD2] text-[#B71C1C] font-body-sm text-xs font-semibold inline-flex items-center gap-1 cursor-pointer">
+          <span class="material-symbols-outlined text-[15px]">close</span>
+          Reject
+        </button>
+      </form>
+      <?php endif; ?>
+    </div>
+  </div>
+  <?php endif; ?>
   <!-- Document Actions Bottom Toolbar -->
   <div class="pt-space-md flex flex-col sm:flex-row items-center justify-between gap-space-sm">
   <div class="flex items-center gap-space-sm w-full sm:w-auto">
@@ -896,33 +1030,107 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
 <div class="mt-space-xl pt-space-md border-t border-outline-variant/30 flex flex-col sm:flex-row items-center justify-between text-secondary font-label-sm text-label-sm gap-2"><div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#10b981]"></span><span class="font-semibold text-on-surface">Cryptographic Ledger Connected:</span><span class="">SHA-256 Vault Node #PH-ADOPT-09 • 99.98% Service Uptime</span></div><div class="flex items-center gap-4"><span class="font-code-num text-code-num text-secondary">RA 8792 &amp; RA 8485 PH Compliant Framework</span><span class="text-secondary">Adoptly Legal Engine v4.2.1</span></div></div></div>
 <script>
   (function() {
+    const selectedContractAppId = <?= (int)($selectedContract['id'] ?? 0) ?>;
+    const hasAdopterSignedInitial = <?= $hasAdopterSigned ? 'true' : 'false' ?>;
     const remindBtn = document.getElementById('remindBtn');
-    if (remindBtn) {
-      remindBtn.addEventListener('click', function() {
-        this.innerHTML = '<span class="material-symbols-outlined text-[15px] text-primary">check</span> Dispatched SMS';
-        this.classList.add('bg-surface-container-high');
-        setTimeout(() => {
-          this.innerHTML = '<span class="material-symbols-outlined text-[15px] text-primary">send</span> Send SMS Reminder';
-          this.classList.remove('bg-surface-container-high');
-        }, 2800);
+    if (remindBtn && selectedContractAppId > 0) {
+      remindBtn.addEventListener('click', async function() {
+        remindBtn.disabled = true;
+        try {
+          const fd = new FormData();
+          fd.append('action', 'log_sms_reminder');
+          fd.append('app_id', String(selectedContractAppId));
+          fd.append('ajax', '1');
+          const res = await fetch('Adoption_Contracts.php', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+          });
+          const data = await res.json();
+          this.innerHTML = '<span class="material-symbols-outlined text-[15px] text-[#059669]">check</span> Reminder Logged' + (data && data.sent_at ? (' (' + data.sent_at + ')') : '');
+          this.classList.add('bg-surface-container-high');
+        } catch (e) {
+          this.innerHTML = '<span class="material-symbols-outlined text-[15px] text-primary">check</span> Dispatched SMS';
+        } finally {
+          setTimeout(() => {
+            this.innerHTML = '<span class="material-symbols-outlined text-[15px] text-primary">send</span> Send SMS Reminder';
+            this.classList.remove('bg-surface-container-high');
+            remindBtn.disabled = false;
+          }, 3200);
+        }
       });
+    }
+
+    // Background poll while awaiting adopter signature so signing on adopter's screen updates admin live
+    if (selectedContractAppId > 0 && !hasAdopterSignedInitial) {
+      let reloadingSigned = false;
+      setInterval(async function() {
+        if (reloadingSigned || document.hidden) return;
+        try {
+          const res = await fetch('../php/contract_signoff_sync.php?role=admin&app_id=' + encodeURIComponent(selectedContractAppId), { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && data.ok && data.is_contract_signed) {
+            reloadingSigned = true;
+            const liveText = document.getElementById('remoteSignoffStatusText');
+            const liveBadge = document.getElementById('remoteSignoffLiveBadge');
+            if (liveText) liveText.textContent = 'Signature received from ' + (data.applicant_name || 'adopter') + '! Refreshing contract ledger...';
+            if (liveBadge) {
+              liveBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider';
+              liveBadge.textContent = '✓ SIGNED LIVE';
+            }
+            setTimeout(() => {
+              window.location.href = 'Adoption_Contracts.php?app_id=' + encodeURIComponent(selectedContractAppId) + '&remote_signed=1';
+            }, 600);
+          }
+        } catch (e) {}
+      }, 2500);
     }
   })();
 </script></main></div>
-<!-- Tablet Sign-off Modal for In-Person Shelter Signing -->
+<!-- Tablet Sign-off Modal (Dispatches Live User Popup + Optional On-Site Pad) -->
 <div id="tabletModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4">
-  <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
     <div class="flex items-center justify-between pb-3 border-b border-gray-100">
       <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary text-2xl">draw</span>
+        <span class="material-symbols-outlined text-primary text-2xl">tablet_mac</span>
         <div>
-          <h3 class="font-headline-sm text-headline-sm font-bold text-on-surface">Tablet In-Person Sign-off</h3>
-          <p class="font-label-sm text-label-sm text-secondary">Capture adopter handwritten signature on-site</p>
+          <h3 class="font-headline-sm text-headline-sm font-bold text-on-surface">Tablet &amp; Remote User Sign-off</h3>
+          <p class="font-label-sm text-label-sm text-secondary">Popped up on adopter's screen &bull; or sign on-site below</p>
         </div>
       </div>
       <button type="button" onclick="closeTabletModal()" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 cursor-pointer">
         <span class="material-symbols-outlined text-[18px]">close</span>
       </button>
+    </div>
+
+    <!-- Live Remote User Sign-Off Status Banner -->
+    <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" id="remoteSignoffDot"></span>
+          <span class="text-xs font-bold text-emerald-950">Adopter Screen Popup Dispatched</span>
+        </div>
+        <span id="remoteSignoffLiveBadge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">LIVE SYNC</span>
+      </div>
+      <p id="remoteSignoffStatusText" class="text-[11px] text-emerald-900 leading-relaxed">
+        Sending sign-off popup to <strong><?= htmlspecialchars($selectedApplicantName) ?></strong>'s dashboard so they can take a picture of their handwritten signature (auto-transferred onto the contract) or sign digitally...
+      </p>
+      <div class="flex items-center gap-2 pt-1">
+        <button type="button" onclick="dispatchRemoteUserSignoff()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+          <span class="material-symbols-outlined text-[14px]">send_to_mobile</span>
+          Resend Popup
+        </button>
+        <button type="button" onclick="cancelRemoteUserSignoff()" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-[11px] font-semibold cursor-pointer">
+          Recall Popup
+        </button>
+      </div>
+    </div>
+
+    <div class="relative flex items-center py-0.5">
+      <div class="flex-grow border-t border-gray-200"></div>
+      <span class="flex-shrink mx-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">Or Capture On-Site Right Here</span>
+      <div class="flex-grow border-t border-gray-200"></div>
     </div>
 
     <form method="POST" action="Adoption_Contracts.php?app_id=<?= (int)($selectedContract['id'] ?? 0) ?>" onsubmit="submitTabletForm(event)">
@@ -938,7 +1146,7 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <label class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Draw Signature Below</label>
+            <label class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Draw On-Site Signature Below</label>
             <button type="button" onclick="clearTabletCanvas()" class="text-xs font-semibold text-primary hover:underline cursor-pointer">Clear</button>
           </div>
           <div class="border-2 border-dashed border-gray-300 rounded-xl overflow-hidden bg-white">
@@ -948,10 +1156,10 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
       </div>
 
       <div class="flex items-center justify-end gap-2 pt-4 border-t border-gray-100">
-        <button type="button" onclick="closeTabletModal()" class="px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium text-xs cursor-pointer">Cancel</button>
+        <button type="button" onclick="closeTabletModal()" class="px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium text-xs cursor-pointer">Keep Waiting / Close</button>
         <button type="submit" class="px-5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer">
           <span class="material-symbols-outlined text-[16px]">check_circle</span>
-          Confirm &amp; Record Signature
+          Confirm On-Site Signature
         </button>
       </div>
     </form>
@@ -959,11 +1167,88 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
 </div>
 
 <script>
+  const activeContractAppIdForSignoff = <?= (int)($selectedContract['id'] ?? 0) ?>;
+  const activeApplicantNameForSignoff = <?= json_encode((string)$selectedApplicantName) ?>;
   let tabletCanvas = null;
   let tabletCtx = null;
   let isTabletDrawing = false;
   let hasTabletDrawn = false;
   let tabletCanvasInitialized = false;
+
+  async function dispatchRemoteUserSignoff() {
+    if (!activeContractAppIdForSignoff) return;
+    const statusEl = document.getElementById('remoteSignoffStatusText');
+    const badgeEl = document.getElementById('remoteSignoffLiveBadge');
+    const promptHead = document.getElementById('adopterSignPromptHeadline');
+    const promptSub = document.getElementById('adopterSignPromptSub');
+    if (statusEl) statusEl.textContent = 'Dispatching live sign-off popup to ' + activeApplicantNameForSignoff + '...';
+    try {
+      const fd = new FormData();
+      fd.append('action', 'dispatch_user_signoff');
+      fd.append('app_id', String(activeContractAppIdForSignoff));
+      fd.append('ajax', '1');
+      const res = await fetch('Adoption_Contracts.php', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: fd
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        if (statusEl) {
+          statusEl.innerHTML = '<strong>Popup is LIVE on ' + activeApplicantNameForSignoff.replace(/[<>&"]/g, '') + '\'s screen!</strong> Waiting for them to photograph &amp; transfer their signature or sign digitally — this page updates automatically once signed.';
+        }
+        if (badgeEl) {
+          badgeEl.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider';
+          badgeEl.textContent = 'LIVE ON USER SCREEN';
+        }
+        if (promptHead) {
+          promptHead.textContent = 'Live Sign-Off Popup Active on Adopter Screen';
+          promptHead.className = 'font-label-sm text-label-sm text-[#065f46] font-bold';
+        }
+        if (promptSub) {
+          promptSub.textContent = 'Awaiting Photo Transfer or Digital E-Sign...';
+          promptSub.className = 'font-code-num text-[11px] text-[#059669] font-bold mt-0.5';
+        }
+      } else if (statusEl) {
+        statusEl.textContent = (data && data.message) ? data.message : 'Unable to send remote sign-off popup.';
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = 'Network error while dispatching sign-off popup. You can retry or capture on-site below.';
+    }
+  }
+
+  async function cancelRemoteUserSignoff() {
+    if (!activeContractAppIdForSignoff) return;
+    const statusEl = document.getElementById('remoteSignoffStatusText');
+    const badgeEl = document.getElementById('remoteSignoffLiveBadge');
+    const promptHead = document.getElementById('adopterSignPromptHeadline');
+    const promptSub = document.getElementById('adopterSignPromptSub');
+    try {
+      const fd = new FormData();
+      fd.append('action', 'cancel_user_signoff');
+      fd.append('app_id', String(activeContractAppIdForSignoff));
+      fd.append('ajax', '1');
+      const res = await fetch('Adoption_Contracts.php', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: fd
+      });
+      const data = await res.json();
+      if (statusEl) statusEl.textContent = (data && data.message) ? data.message : 'Remote sign-off popup recalled.';
+      if (badgeEl) {
+        badgeEl.className = 'px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold uppercase tracking-wider';
+        badgeEl.textContent = 'RECALLED';
+      }
+      if (promptHead) {
+        promptHead.textContent = 'Direct Secure Link dispatched to adopter';
+        promptHead.className = 'font-label-sm text-label-sm text-secondary';
+      }
+      if (promptSub) {
+        promptSub.textContent = 'Token Active: exp. in 24h';
+        promptSub.className = 'font-code-num text-[11px] text-primary font-bold mt-0.5';
+      }
+    } catch (err) {}
+  }
 
   function initTabletCanvas() {
     tabletCanvas = document.getElementById('tabletCanvas');
@@ -1033,6 +1318,7 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
     if (modal) {
       modal.classList.remove('hidden');
       setTimeout(initTabletCanvas, 100);
+      dispatchRemoteUserSignoff();
     }
   };
 
@@ -1074,5 +1360,161 @@ $buildContractQuery = static function (array $overrides = []) use ($search, $she
       sigInput.value = offCanvas.toDataURL('image/png');
     }
   };
+</script>
+
+<!-- Full-Screen Payment Receipt Lightbox Viewer (Matches Application Review Document Viewer) -->
+<style>
+  #contractReceiptViewerDialog {
+    width: 100vw;
+    height: 100vh;
+    max-width: 100vw;
+    max-height: 100vh;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: rgba(2, 6, 23, 0.96);
+    color: #ffffff;
+  }
+  #contractReceiptViewerDialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  #contractReceiptViewerDialog:modal {
+    overscroll-behavior: contain;
+  }
+  #contractReceiptViewerDialog::backdrop {
+    background: rgba(2, 6, 23, 0.92);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+</style>
+<dialog id="contractReceiptViewerDialog" aria-labelledby="receiptViewerTitle">
+  <div class="px-4 sm:px-6 py-3 bg-[#0f172a] border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <button type="button" id="receiptViewerBackBtn" autofocus onclick="closeContractReceiptViewer()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0">
+        <span class="material-symbols-outlined text-[18px]">arrow_back</span>
+        <span>Back</span>
+      </button>
+      <div class="min-w-0">
+        <h1 id="receiptViewerTitle" class="text-sm font-bold truncate m-0" style="color: #ffffff !important;">Adoption Fee Payment Receipt</h1>
+        <p id="receiptViewerMeta" class="text-[11px] text-slate-400 truncate font-mono m-0"></p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <div id="receiptViewerZoomControls" class="flex items-center gap-1">
+        <button type="button" onclick="adjustReceiptZoom(-0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer" title="Zoom out">-</button>
+        <button type="button" onclick="resetReceiptZoom()" id="receiptViewerZoomPct" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-slate-300 min-w-[48px] text-center cursor-pointer" title="Reset zoom">100%</button>
+        <button type="button" onclick="adjustReceiptZoom(0.2)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer" title="Zoom in">+</button>
+      </div>
+      <a id="receiptViewerNewTabLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors" title="Open receipt in new tab">
+        <span class="material-symbols-outlined text-[15px]">open_in_new</span>
+        <span>New Tab</span>
+      </a>
+      <a id="receiptViewerDownloadLink" href="#" download class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#E05A4F] hover:bg-[#c94940] text-white text-xs font-bold transition-colors shadow-sm" title="Download payment receipt">
+        <span class="material-symbols-outlined text-[15px]">download</span>
+        <span class="hidden sm:inline">Download</span>
+      </a>
+    </div>
+  </div>
+  <div id="receiptViewerStage" class="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center"></div>
+  <div class="px-4 py-2 bg-[#0f172a]/95 border-t border-slate-800 text-center text-[11px] text-slate-400 shrink-0">
+    Click <strong class="text-slate-200">Back</strong> or press <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-200">Backspace</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[10px] text-slate-200">Esc</kbd> to return to adoption contract.
+  </div>
+</dialog>
+
+<script>
+(function() {
+  const receiptMeta = {
+    applicant: <?= json_encode((string)$selectedApplicantName) ?>,
+    refId: <?= json_encode((string)($selectedContract['reference_id'] ?? $selectedContractNum)) ?>,
+    channel: <?= json_encode((string)($selectedPaymentInfo['channel'] ?? 'GCash')) ?>,
+    payRef: <?= json_encode((string)($selectedPaymentInfo['reference_number'] ?? '')) ?>,
+    fileName: <?= json_encode((string)($selectedPaymentInfo['proof_name'] ?? 'payment_receipt.png')) ?>,
+    fileSize: <?= json_encode((string)($selectedPaymentInfo['proof_size'] ?? 'Uploaded')) ?>,
+    url: <?= json_encode(!empty($selectedPaymentInfo['proof_path']) ? ('../' . ltrim((string)$selectedPaymentInfo['proof_path'], '/')) : '') ?>
+  };
+
+  let receiptScale = 1;
+  const dlg = document.getElementById('contractReceiptViewerDialog');
+  const stageEl = document.getElementById('receiptViewerStage');
+  const metaEl = document.getElementById('receiptViewerMeta');
+  const zoomControls = document.getElementById('receiptViewerZoomControls');
+  const zoomPctEl = document.getElementById('receiptViewerZoomPct');
+  const newTabLink = document.getElementById('receiptViewerNewTabLink');
+  const downloadLink = document.getElementById('receiptViewerDownloadLink');
+
+  function esc(str) {
+    return String(str || '').replace(/[&<>"']/g, function(ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[ch];
+    });
+  }
+
+  window.adjustReceiptZoom = function(delta) {
+    receiptScale = Math.min(3, Math.max(0.4, receiptScale + delta));
+    const img = document.getElementById('receiptViewerStageImg');
+    if (img) img.style.transform = 'scale(' + receiptScale.toFixed(2) + ')';
+    if (zoomPctEl) zoomPctEl.textContent = Math.round(receiptScale * 100) + '%';
+  };
+
+  window.resetReceiptZoom = function() {
+    receiptScale = 1;
+    window.adjustReceiptZoom(0);
+  };
+
+  window.closeContractReceiptViewer = function() {
+    if (dlg && dlg.open) dlg.close('back');
+  };
+
+  window.openContractReceiptViewer = function(event) {
+    if (event) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return true;
+      event.preventDefault();
+    }
+    if (!dlg || !receiptMeta.url) return false;
+    receiptScale = 1;
+    if (metaEl) {
+      const parts = [receiptMeta.applicant, receiptMeta.refId];
+      if (receiptMeta.channel) parts.push(receiptMeta.channel);
+      if (receiptMeta.payRef) parts.push('Ref #' + receiptMeta.payRef);
+      parts.push(receiptMeta.fileName + ' (' + receiptMeta.fileSize + ')');
+      metaEl.textContent = parts.filter(Boolean).join(' • ');
+    }
+    if (newTabLink) newTabLink.href = receiptMeta.url;
+    if (downloadLink) {
+      downloadLink.href = receiptMeta.url;
+      downloadLink.setAttribute('download', receiptMeta.fileName || 'payment_receipt');
+    }
+    if (zoomPctEl) zoomPctEl.textContent = '100%';
+
+    const isPdf = receiptMeta.url.toLowerCase().endsWith('.pdf') || receiptMeta.fileName.toLowerCase().endsWith('.pdf');
+    if (stageEl) {
+      if (isPdf) {
+        if (zoomControls) zoomControls.classList.add('hidden');
+        stageEl.innerHTML = '<iframe src="' + esc(receiptMeta.url) + '#view=FitH" title="' + esc(receiptMeta.fileName) + '" class="w-full h-full min-h-[78vh] rounded-xl border border-slate-700 bg-white shadow-2xl"></iframe>';
+      } else {
+        if (zoomControls) zoomControls.classList.remove('hidden');
+        stageEl.innerHTML = '<img id="receiptViewerStageImg" src="' + esc(receiptMeta.url) + '" alt="' + esc(receiptMeta.fileName) + '" style="transform: scale(1.00);" class="max-w-full max-h-[80vh] object-contain rounded-xl border border-slate-800 shadow-2xl transition-transform duration-150">';
+      }
+    }
+    if (!dlg.open) dlg.showModal();
+    return false;
+  };
+
+  if (dlg) {
+    dlg.addEventListener('close', function() {
+      if (stageEl) stageEl.innerHTML = '';
+      dlg.returnValue = '';
+    });
+    dlg.addEventListener('keydown', function(e) {
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+      const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === 'Backspace' && !isEditable) {
+        e.preventDefault();
+        window.closeContractReceiptViewer();
+      }
+    });
+  }
+})();
 </script>
 </body></html>

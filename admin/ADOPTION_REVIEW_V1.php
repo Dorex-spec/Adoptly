@@ -286,6 +286,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
         admin_require_permission('staff_management', 'Switch Active Admin Operator');
     } elseif ($postAdminAction === 'review_document') {
         admin_require_permission(['gov_id_audit', 'pipeline_approval'], 'Document Verification');
+    } elseif ($postAdminAction === 'save_meeting_link') {
+        admin_require_permission(['pipeline_approval', 'schedule_meet_greet'], 'Meet & Greet Conferencing Links');
+    } elseif ($postAdminAction === 'verify_payment') {
+        admin_require_permission(['pipeline_approval', 'final_contract'], 'Adoption Fee Payment Verification');
     } else {
         admin_require_permission('pipeline_approval', 'Application Pipeline Decisions');
     }
@@ -317,6 +321,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['admin_action'
             exit;
         }
         $adminFeedback = ['type' => 'rejected', 'text' => 'Action aborted: Target application could not be found in the database.'];
+    } elseif ($postAdminAction === 'save_meeting_link' && function_exists('db_save_application_meeting_link')) {
+        $platPost = trim((string)($_POST['platform'] ?? 'meet'));
+        $urlPost = trim((string)($_POST['url'] ?? ''));
+        $passPost = trim((string)($_POST['passcode'] ?? ''));
+        $actorName = trim((string)($_SESSION['admin_name'] ?? ($_SESSION['admin_email'] ?? 'Shelter Admin')));
+        $saveRes = db_save_application_meeting_link((int)$targetApp['id'], $platPost, $urlPost, $actorName, $passPost);
+        if ($isAjaxPost) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode([
+                'success' => !empty($saveRes['ok']),
+                'message' => (string)($saveRes['message'] ?? ''),
+                'meeting_links' => $saveRes['meeting_links'] ?? null,
+            ]);
+            exit;
+        }
+        $adminFeedback = [
+            'type' => !empty($saveRes['ok']) ? 'approved' : 'rejected',
+            'text' => (string)($saveRes['message'] ?? 'Updated conferencing link.'),
+        ];
+    } elseif ($postAdminAction === 'verify_payment' && function_exists('db_review_payment_settlement')) {
+        $payDecision = trim((string)($_POST['payment_decision'] ?? 'verify'));
+        $payNote = trim((string)($_POST['payment_note'] ?? ''));
+        $resPay = db_review_payment_settlement((int)$targetApp['id'], $payDecision, get_current_admin_name(), $payNote);
+        $adminFeedback = [
+            'type' => (!empty($resPay['ok']) && ($resPay['decision'] ?? '') === 'verified') ? 'approved' : 'warning',
+            'text' => (string)($resPay['message'] ?? 'Updated payment verification status.'),
+        ];
     } elseif ($postAdminAction === 'reject') {
         if (in_array($curAppStatus, ['finalized', 'adopted', 'completed', 'withdrawn'], true)) {
             $adminFeedback = ['type' => 'rejected', 'text' => "Action blocked: Application {$targetRef} is already {$curAppStatus} and cannot be rejected."];
@@ -1380,25 +1411,30 @@ if (str_starts_with($cleanPhone, '09')) {
     $cleanPhone = '63' . $cleanPhone;
 }
 
-// Generate unique meeting credentials tied to application
-$hashSeed = md5(($selectedApp['reference_id'] ?? 'ref') . ($selectedApp['id'] ?? '1') . ($selectedApp['pet_name'] ?? 'pet'));
-$meetCode = 'adp-' . substr($hashSeed, 0, 3) . '-' . substr($hashSeed, 3, 4) . '-' . substr($hashSeed, 7, 3);
-$meetUrl = 'https://meet.google.com/new';
-$meetDirectUrl = 'https://meet.google.com/' . $meetCode;
-
-// Zoom generated room credentials
-$zoomId = substr(preg_replace('/[^0-9]/', '', $hashSeed . '7381920491'), 0, 10);
-$zoomFormattedId = substr($zoomId, 0, 3) . ' ' . substr($zoomId, 3, 3) . ' ' . substr($zoomId, 6, 4);
-$zoomPwd = strtoupper(substr($hashSeed, 0, 6));
-$zoomUrl = 'https://zoom.us/start/videomeeting';
-$zoomJoinUrl = 'https://zoom.us/j/' . $zoomId . '?pwd=' . $zoomPwd;
-
-// WhatsApp & Viber direct video call links
-$applicantNameForMsg = $selectedApp['applicant_name'] ?? 'Applicant';
-$petNameForMsg = $selectedApp['pet_name'] ?? 'your rescue pet';
-$waMessage = "Hello {$applicantNameForMsg}! This is Adoptly Shelter calling for your scheduled Meet & Greet interview regarding {$petNameForMsg}.";
-$waUrl = 'https://wa.me/' . ($cleanPhone ?: '639000000000') . '?text=' . rawurlencode($waMessage);
-$viberUrl = 'viber://chat?number=' . ($cleanPhone ?: '639000000000');
+// Hydrate real admin-configured meeting links (strictly locked until Admin adds a link)
+$appMeetingLinks = function_exists('db_get_application_meeting_links')
+    ? db_get_application_meeting_links($selectedApp ?? null)
+    : [
+        'meet' => ['url' => '', 'display' => '', 'raw_input' => '', 'unlocked' => false],
+        'zoom' => ['url' => '', 'display' => '', 'raw_input' => '', 'passcode' => '', 'unlocked' => false],
+        'viber' => ['url' => '', 'viber_url' => '', 'display' => '', 'raw_input' => '', 'unlocked' => false],
+        'active_platform' => $adopterPlatform,
+        'any_unlocked' => false,
+        'unlocked_count' => 0,
+    ];
+$activeReviewPlatform = (string)($appMeetingLinks['active_platform'] ?? $adopterPlatform);
+$meetEntry = $appMeetingLinks['meet'];
+$zoomEntry = $appMeetingLinks['zoom'];
+$viberEntry = $appMeetingLinks['viber'];
+$meetDirectUrl = (string)($meetEntry['url'] ?? '');
+$meetUrl = $meetDirectUrl;
+$meetCode = (string)($meetEntry['display'] ?? '');
+$zoomJoinUrl = (string)($zoomEntry['url'] ?? '');
+$zoomUrl = $zoomJoinUrl;
+$zoomFormattedId = (string)($zoomEntry['display'] ?? '');
+$zoomPwd = (string)($zoomEntry['passcode'] ?? '');
+$waUrl = (string)($viberEntry['url'] ?? '');
+$viberUrl = (string)($viberEntry['viber_url'] ?? $waUrl);
 
 $financialPayerMap = [
     'primary' => 'Primary Applicant',
@@ -1896,9 +1932,9 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
           CONFIRMED MEET &amp; GREET SESSION
         </span>
         <div class="flex items-center gap-1.5">
-          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            Ready to Launch
+          <span id="review-meeting-overall-badge" class="px-2 py-0.5 rounded <?= !empty($appMeetingLinks['any_unlocked']) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' ?> text-[10px] font-bold flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full <?= !empty($appMeetingLinks['any_unlocked']) ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500' ?>"></span>
+            <?= !empty($appMeetingLinks['any_unlocked']) ? ((int)$appMeetingLinks['unlocked_count'] . ' Platform' . ((int)$appMeetingLinks['unlocked_count'] === 1 ? '' : 's') . ' Unlocked') : 'Locked — Add Link' ?>
           </span>
           <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold font-mono">SCHEDULED</span>
         </div>
@@ -1916,28 +1952,32 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
         
         <!-- Platform Toggle Tabs -->
         <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg text-center font-semibold text-[11px]">
-          <button type="button" onclick="setMeetingPlatform('meet')" id="platform-btn-meet" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'meet') ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+          <button type="button" onclick="setMeetingPlatform('meet')" id="platform-btn-meet" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activeReviewPlatform === 'meet') ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
             <span class="material-symbols-outlined text-[14px]">videocam</span>
             <span>Google Meet</span>
-            <?php if ($adopterPlatform === 'meet'): ?><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+            <span id="rev-dot-meet" class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5 <?= !empty($meetEntry['unlocked']) ? '' : 'hidden' ?>" title="Unlocked"></span>
+            <span id="rev-lock-meet" class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($meetEntry['unlocked']) ? 'hidden' : '' ?>" title="Locked">lock</span>
           </button>
-          <button type="button" onclick="setMeetingPlatform('zoom')" id="platform-btn-zoom" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'zoom') ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+          <button type="button" onclick="setMeetingPlatform('zoom')" id="platform-btn-zoom" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activeReviewPlatform === 'zoom') ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
             <span class="material-symbols-outlined text-[14px]">video_chat</span>
             <span>Zoom Video</span>
-            <?php if ($adopterPlatform === 'zoom'): ?><span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+            <span id="rev-dot-zoom" class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 <?= !empty($zoomEntry['unlocked']) ? '' : 'hidden' ?>" title="Unlocked"></span>
+            <span id="rev-lock-zoom" class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($zoomEntry['unlocked']) ? 'hidden' : '' ?>" title="Locked">lock</span>
           </button>
-          <button type="button" onclick="setMeetingPlatform('viber')" id="platform-btn-viber" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($adopterPlatform === 'viber') ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
+          <button type="button" onclick="setMeetingPlatform('viber')" id="platform-btn-viber" class="platform-tab-btn py-1.5 px-2 rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer <?= ($activeReviewPlatform === 'viber') ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900' ?>">
             <span class="material-symbols-outlined text-[14px]">call</span>
             <span>WhatsApp / Viber</span>
-            <?php if ($adopterPlatform === 'viber'): ?><span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5" title="Preferred by user in application"></span><?php endif; ?>
+            <span id="rev-dot-viber" class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 <?= !empty($viberEntry['unlocked']) ? '' : 'hidden' ?>" title="Unlocked"></span>
+            <span id="rev-lock-viber" class="material-symbols-outlined text-[12px] text-slate-400 <?= !empty($viberEntry['unlocked']) ? 'hidden' : '' ?>" title="Locked">lock</span>
           </button>
         </div>
       </div>
 
-      <!-- Dynamic Generated Meeting Credentials Box -->
+      <!-- Admin-Managed Meeting Credentials Cards (Locked until link is added; synced across all 3 pages) -->
       <!-- 1. Google Meet Box -->
-      <div id="meet-card-meet" class="meeting-platform-card <?= ($adopterPlatform === 'meet') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs space-y-3">
-        <div class="flex items-start justify-between">
+      <?php $meetUnlocked = !empty($meetEntry['unlocked']); ?>
+      <div id="meet-card-meet" class="meeting-platform-card <?= ($activeReviewPlatform === 'meet') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between gap-2">
           <div>
             <div class="flex items-center gap-1.5">
               <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200 flex items-center gap-1">
@@ -1948,32 +1988,34 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
               <?php endif; ?>
             </div>
             <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
-            <span class="font-mono text-[11px] text-slate-600 block mt-0.5"><?= htmlspecialchars($meetCode) ?></span>
+            <span id="rev-status-meet" class="font-mono text-[11px] <?= $meetUnlocked ? 'text-emerald-700 font-semibold' : 'text-amber-600 font-semibold' ?> block mt-0.5"><?= $meetUnlocked ? htmlspecialchars($meetCode) : 'Locked — add Google Meet link below to unlock' ?></span>
           </div>
-          <button type="button" onclick="launchAdopterMeeting('meet')" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.02]">
-            <span class="material-symbols-outlined text-[16px]">videocam</span>
-            <span>Join Google Meet</span>
+          <button type="button" id="rev-launch-meet" onclick="launchAdopterMeeting('meet')" <?= $meetUnlocked ? '' : 'disabled' ?> class="px-3.5 py-2 rounded-lg <?= $meetUnlocked ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:scale-[1.02]' : 'bg-slate-200 text-slate-500 cursor-not-allowed' ?> text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm shrink-0">
+            <span class="material-symbols-outlined text-[16px]" id="rev-launch-icon-meet"><?= $meetUnlocked ? 'videocam' : 'lock' ?></span>
+            <span id="rev-launch-text-meet"><?= $meetUnlocked ? 'Join Google Meet' : 'Locked' ?></span>
           </button>
         </div>
-        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+        <div class="flex items-center gap-1.5">
+          <input type="text" id="rev-input-meet" value="<?= htmlspecialchars((string)($meetEntry['raw_input'] ?? '')) ?>" placeholder="https://meet.google.com/abc-defg-hij" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500" />
+          <button type="button" id="rev-save-meet" onclick="saveReviewMeetingLink('meet', false)" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer"><?= $meetUnlocked ? 'Update' : 'Add & Unlock' ?></button>
+          <button type="button" id="rev-clear-meet" onclick="saveReviewMeetingLink('meet', true)" class="<?= $meetUnlocked ? '' : 'hidden' ?> px-2 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0 cursor-pointer">Lock</button>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600 gap-2">
           <div class="flex items-center gap-1.5 truncate">
             <span class="material-symbols-outlined text-emerald-600 text-[15px]">link</span>
-            <span class="font-mono truncate select-all" id="text-meet-link"><?= htmlspecialchars($meetDirectUrl) ?></span>
+            <span class="font-mono truncate select-all" id="text-meet-link"><?= $meetUnlocked ? htmlspecialchars($meetDirectUrl) : 'No Google Meet link added yet' ?></span>
           </div>
-          <button type="button" onclick="copyMeetingDetails('meet')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+          <button type="button" id="rev-copy-meet" onclick="copyMeetingDetails('meet')" <?= $meetUnlocked ? '' : 'disabled' ?> class="px-2.5 py-1 rounded bg-white border border-slate-200 <?= $meetUnlocked ? 'hover:bg-slate-100 text-slate-700 cursor-pointer' : 'text-slate-300 cursor-not-allowed' ?> font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1">
             <span class="material-symbols-outlined text-[12px]">content_copy</span>
             <span>Copy Link</span>
           </button>
         </div>
-        <p class="text-[11px] text-slate-500 flex items-center gap-1">
-          <span class="material-symbols-outlined text-[13px] text-emerald-600">mail</span>
-          <span>Google Calendar invite automatically dispatched to <strong><?= htmlspecialchars($selectedApp['email']) ?></strong></span>
-        </p>
       </div>
 
       <!-- 2. Zoom Video Box -->
-      <div id="meet-card-zoom" class="meeting-platform-card <?= ($adopterPlatform === 'zoom') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-blue-200 shadow-2xs space-y-3">
-        <div class="flex items-start justify-between">
+      <?php $zoomUnlocked = !empty($zoomEntry['unlocked']); ?>
+      <div id="meet-card-zoom" class="meeting-platform-card <?= ($activeReviewPlatform === 'zoom') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-blue-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between gap-2">
           <div>
             <div class="flex items-center gap-1.5">
               <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200 flex items-center gap-1">
@@ -1984,36 +2026,34 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
               <?php endif; ?>
             </div>
             <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
-            <div class="flex items-center gap-2 mt-1">
-              <span class="text-[11px] text-slate-500">Meeting ID: <strong class="text-slate-900 font-mono"><?= htmlspecialchars($zoomFormattedId) ?></strong></span>
-              <span class="text-slate-300">•</span>
-              <span class="text-[11px] text-slate-500">Passcode: <strong class="text-blue-700 font-mono"><?= htmlspecialchars($zoomPwd) ?></strong></span>
-            </div>
+            <span id="rev-status-zoom" class="font-mono text-[11px] <?= $zoomUnlocked ? 'text-blue-700 font-semibold' : 'text-amber-600 font-semibold' ?> block mt-0.5"><?= $zoomUnlocked ? htmlspecialchars($zoomFormattedId . ($zoomPwd !== '' ? (' • Passcode: ' . $zoomPwd) : '')) : 'Locked — add Zoom link or Meeting ID below to unlock' ?></span>
           </div>
-          <button type="button" onclick="launchAdopterMeeting('zoom')" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer hover:scale-[1.02]">
-            <span class="material-symbols-outlined text-[16px]">video_chat</span>
-            <span>Launch Zoom Meeting</span>
+          <button type="button" id="rev-launch-zoom" onclick="launchAdopterMeeting('zoom')" <?= $zoomUnlocked ? '' : 'disabled' ?> class="px-3.5 py-2 rounded-lg <?= $zoomUnlocked ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer hover:scale-[1.02]' : 'bg-slate-200 text-slate-500 cursor-not-allowed' ?> text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm shrink-0">
+            <span class="material-symbols-outlined text-[16px]" id="rev-launch-icon-zoom"><?= $zoomUnlocked ? 'video_chat' : 'lock' ?></span>
+            <span id="rev-launch-text-zoom"><?= $zoomUnlocked ? 'Launch Zoom Meeting' : 'Locked' ?></span>
           </button>
         </div>
-        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+        <div class="flex items-center gap-1.5">
+          <input type="text" id="rev-input-zoom" value="<?= htmlspecialchars((string)($zoomEntry['raw_input'] ?? '')) ?>" placeholder="https://zoom.us/j/1234567890 or Meeting ID" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500" />
+          <button type="button" id="rev-save-zoom" onclick="saveReviewMeetingLink('zoom', false)" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer"><?= $zoomUnlocked ? 'Update' : 'Add & Unlock' ?></button>
+          <button type="button" id="rev-clear-zoom" onclick="saveReviewMeetingLink('zoom', true)" class="<?= $zoomUnlocked ? '' : 'hidden' ?> px-2 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0 cursor-pointer">Lock</button>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600 gap-2">
           <div class="flex items-center gap-1.5 truncate">
             <span class="material-symbols-outlined text-blue-600 text-[15px]">badge</span>
-            <span class="font-mono truncate select-all" id="text-zoom-link"><?= htmlspecialchars($zoomJoinUrl) ?></span>
+            <span class="font-mono truncate select-all" id="text-zoom-link"><?= $zoomUnlocked ? htmlspecialchars($zoomJoinUrl) : 'No Zoom link added yet' ?></span>
           </div>
-          <button type="button" onclick="copyMeetingDetails('zoom')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+          <button type="button" id="rev-copy-zoom" onclick="copyMeetingDetails('zoom')" <?= $zoomUnlocked ? '' : 'disabled' ?> class="px-2.5 py-1 rounded bg-white border border-slate-200 <?= $zoomUnlocked ? 'hover:bg-slate-100 text-slate-700 cursor-pointer' : 'text-slate-300 cursor-not-allowed' ?> font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1">
             <span class="material-symbols-outlined text-[12px]">content_copy</span>
             <span>Copy Invite</span>
           </button>
         </div>
-        <p class="text-[11px] text-slate-500 flex items-center gap-1">
-          <span class="material-symbols-outlined text-[13px] text-blue-600">sms</span>
-          <span>Zoom room ID and passcode ready to dispatch to <strong><?= htmlspecialchars($selectedApp['phone']) ?></strong></span>
-        </p>
       </div>
 
       <!-- 3. WhatsApp / Viber Box -->
-      <div id="meet-card-viber" class="meeting-platform-card <?= ($adopterPlatform === 'viber') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-purple-200 shadow-2xs space-y-3">
-        <div class="flex items-start justify-between">
+      <?php $viberUnlocked = !empty($viberEntry['unlocked']); ?>
+      <div id="meet-card-viber" class="meeting-platform-card <?= ($activeReviewPlatform === 'viber') ? '' : 'hidden' ?> p-3.5 bg-white rounded-xl border border-purple-200 shadow-2xs space-y-3">
+        <div class="flex items-start justify-between gap-2">
           <div>
             <div class="flex items-center gap-1.5">
               <span class="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold text-[10px] border border-purple-200 flex items-center gap-1">
@@ -2024,36 +2064,28 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
               <?php endif; ?>
             </div>
             <h4 class="text-xs font-bold text-slate-900 mt-1"><?= htmlspecialchars($slot1 ?: 'Nov 05, 2026 • 2:00 PM PHT') ?></h4>
-            <span class="font-mono text-[11px] text-purple-700 font-bold block mt-0.5 flex items-center gap-1">
-              <span class="material-symbols-outlined text-[13px]">smartphone</span>
-              <?= htmlspecialchars($selectedApp['phone'] ?: '+63 954 443 1938') ?>
-            </span>
+            <span id="rev-status-viber" class="font-mono text-[11px] <?= $viberUnlocked ? 'text-purple-700 font-bold' : 'text-amber-600 font-semibold' ?> block mt-0.5"><?= $viberUnlocked ? htmlspecialchars((string)$viberEntry['display']) : 'Locked — enter mobile number or WhatsApp/Viber link below' ?></span>
           </div>
-          <div class="flex flex-col gap-1.5">
-            <button type="button" onclick="launchAdopterMeeting('whatsapp')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1 shadow-sm cursor-pointer hover:scale-[1.02]">
-              <span class="material-symbols-outlined text-[15px]">chat</span>
-              <span>Launch WhatsApp Call</span>
-            </button>
-            <button type="button" onclick="launchAdopterMeeting('viber')" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all flex items-center gap-1 shadow-sm cursor-pointer hover:scale-[1.02]">
-              <span class="material-symbols-outlined text-[15px]">call</span>
-              <span>Launch Viber Call</span>
-            </button>
-          </div>
+          <button type="button" id="rev-launch-viber" onclick="launchAdopterMeeting('viber')" <?= $viberUnlocked ? '' : 'disabled' ?> class="px-3.5 py-2 rounded-lg <?= $viberUnlocked ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer hover:scale-[1.02]' : 'bg-slate-200 text-slate-500 cursor-not-allowed' ?> text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm shrink-0">
+            <span class="material-symbols-outlined text-[16px]" id="rev-launch-icon-viber"><?= $viberUnlocked ? 'call' : 'lock' ?></span>
+            <span id="rev-launch-text-viber"><?= $viberUnlocked ? 'Launch Call' : 'Locked' ?></span>
+          </button>
         </div>
-        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600">
+        <div class="flex items-center gap-1.5">
+          <input type="text" id="rev-input-viber" value="<?= htmlspecialchars((string)($viberEntry['raw_input'] ?? '')) ?>" placeholder="+63 917 555 0199 or https://wa.me/639..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/25 focus:border-purple-500" />
+          <button type="button" id="rev-save-viber" onclick="saveReviewMeetingLink('viber', false)" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer"><?= $viberUnlocked ? 'Update' : 'Add & Unlock' ?></button>
+          <button type="button" id="rev-clear-viber" onclick="saveReviewMeetingLink('viber', true)" class="<?= $viberUnlocked ? '' : 'hidden' ?> px-2 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0 cursor-pointer">Lock</button>
+        </div>
+        <div class="p-2 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600 gap-2">
           <div class="flex items-center gap-1.5 truncate">
             <span class="material-symbols-outlined text-purple-600 text-[15px]">phone</span>
-            <span class="font-mono truncate select-all" id="text-viber-link"><?= htmlspecialchars($cleanPhone ? '+' . $cleanPhone : '+639544431938') ?> (Direct Mobile)</span>
+            <span class="font-mono truncate select-all" id="text-viber-link"><?= $viberUnlocked ? htmlspecialchars($waUrl) : 'No WhatsApp / Viber link added yet' ?></span>
           </div>
-          <button type="button" onclick="copyMeetingDetails('viber')" class="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 cursor-pointer">
+          <button type="button" id="rev-copy-viber" onclick="copyMeetingDetails('viber')" <?= $viberUnlocked ? '' : 'disabled' ?> class="px-2.5 py-1 rounded bg-white border border-slate-200 <?= $viberUnlocked ? 'hover:bg-slate-100 text-slate-700 cursor-pointer' : 'text-slate-300 cursor-not-allowed' ?> font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1">
             <span class="material-symbols-outlined text-[12px]">content_copy</span>
             <span>Copy Contact</span>
           </button>
         </div>
-        <p class="text-[11px] text-slate-500 flex items-center gap-1">
-          <span class="material-symbols-outlined text-[13px] text-purple-600">verified</span>
-          <span>Adopter specified mobile video consultation via WhatsApp / Viber to mobile number</span>
-        </p>
       </div>
 
       <!-- Counselor Attribution & Notification Dispatch Footer -->
@@ -2064,9 +2096,9 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
       ?>
       <div class="pt-2 border-t border-amber-200/60 flex items-center justify-between text-[11px] text-slate-600">
         <span class="inline-flex items-center gap-1">Lead Counselor: <strong class="text-slate-800 font-semibold"><?= htmlspecialchars($interviewLeadMeta['name']) ?> (<?= htmlspecialchars($interviewLeadMeta['position']) ?>)</strong> <span class="material-symbols-outlined text-emerald-600 text-[13px]" title="Verified Admin">verified</span></span>
-        <span class="text-emerald-700 font-medium flex items-center gap-0.5">
-          <span class="material-symbols-outlined text-[13px]">mark_email_read</span>
-          <span>Invite Dispatched via <?= htmlspecialchars($platformShort) ?></span>
+        <span id="review-sync-footer-note" class="<?= !empty($appMeetingLinks['any_unlocked']) ? 'text-emerald-700' : 'text-amber-700' ?> font-medium flex items-center gap-0.5">
+          <span class="material-symbols-outlined text-[13px]"><?= !empty($appMeetingLinks['any_unlocked']) ? 'lock_open' : 'lock' ?></span>
+          <span><?= !empty($appMeetingLinks['any_unlocked']) ? 'Synced to Meet & Greet & Adopter Dashboard' : 'Add a link above to unlock across all 3 pages' ?></span>
         </span>
       </div>
     </div>
@@ -2117,17 +2149,18 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
     $execTs = $execTsRaw !== '' ? strtotime($execTsRaw) : false;
     $executionDateDisplay = ($execTs !== false && $execTs > 0) ? date('M d, Y', $execTs) : 'Pending Execution';
 
-    $paymentSettlement = is_array($formData['payment_settlement'] ?? null) ? $formData['payment_settlement'] : null;
-    $payProofName = is_array($paymentSettlement) ? trim((string)($paymentSettlement['proof_name'] ?? '')) : '';
-    $payProofPath = is_array($paymentSettlement) ? trim((string)($paymentSettlement['proof_path'] ?? '')) : '';
-    $payRefNum = is_array($paymentSettlement) ? trim((string)($paymentSettlement['reference_number'] ?? '')) : '';
-    $payChannel = is_array($paymentSettlement) ? trim((string)($paymentSettlement['channel'] ?? 'GCash')) : '';
-    $isPaymentSettled = is_array($paymentSettlement)
-        && !empty($paymentSettlement['submitted_at'])
-        && $payRefNum !== ''
-        && $payProofName !== ''
-        && $payProofName !== 'gcash_payment_receipt_1500php_sample.png'
-        && $payProofPath !== '';
+    $payInfoRev = function_exists('db_get_payment_settlement') ? db_get_payment_settlement($selectedApp) : [
+        'submitted' => false, 'is_verified' => false, 'is_rejected' => false, 'is_pending' => false,
+        'proof_name' => '', 'proof_path' => '', 'reference_number' => '', 'channel' => '', 'verified_by' => '',
+    ];
+    $payProofName = (string)($payInfoRev['proof_name'] ?? '');
+    $payProofPath = (string)($payInfoRev['proof_path'] ?? '');
+    $payRefNum = (string)($payInfoRev['reference_number'] ?? '');
+    $payChannel = (string)($payInfoRev['channel'] ?: 'GCash');
+    $isPaymentSubmittedRev = !empty($payInfoRev['submitted']);
+    $isPaymentVerifiedRev = !empty($payInfoRev['is_verified']);
+    $isPaymentRejectedRev = !empty($payInfoRev['is_rejected']);
+    $isPaymentSettled = $isPaymentVerifiedRev;
   ?>
   <div id="tab-panel-agreements" class="drawer-tab-panel <?= ($activeDrawerTab === 'agreements') ? '' : 'hidden' ?> space-y-4">
     <!-- Adoption Agreement Overview Card -->
@@ -2194,23 +2227,60 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
     <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2">
       <div class="flex items-center justify-between">
         <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">ADOPTION FEE &amp; MEDICAL PASSPORT</span>
-        <?php if ($isPaymentSettled): ?>
-          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">PAID &amp; SETTLED</span>
+        <?php if ($isPaymentVerifiedRev): ?>
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">✓ VERIFIED &amp; APPROVED</span>
+        <?php elseif ($isPaymentRejectedRev): ?>
+          <span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">RE-UPLOAD REQUESTED</span>
+        <?php elseif ($isPaymentSubmittedRev): ?>
+          <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">RECEIPT PENDING APPROVAL</span>
         <?php else: ?>
-          <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">PAYMENT PENDING</span>
+          <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">PAYMENT PENDING</span>
         <?php endif; ?>
       </div>
       <div class="p-3 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs">
         <div>
           <span class="font-bold text-slate-900 block text-sm"><?= htmlspecialchars($realAdoptionFee) ?> Non-Profit Adoption Fee</span>
-          <?php if ($isPaymentSettled): ?>
-            <span class="text-[11px] text-emerald-700 font-medium">Settled via <?= htmlspecialchars($payChannel ?: 'GCash') ?> • Receipt uploaded (<?= htmlspecialchars($payProofName) ?>).</span>
+          <?php if ($isPaymentVerifiedRev): ?>
+            <span class="text-[11px] text-emerald-700 font-medium">Verified by <?= htmlspecialchars((string)($payInfoRev['verified_by'] ?: 'Shelter Admin')) ?> • <?= htmlspecialchars($payChannel) ?> (<?= htmlspecialchars($payProofName) ?>).</span>
+          <?php elseif ($isPaymentSubmittedRev): ?>
+            <span class="text-[11px] text-amber-700 font-medium">Receipt uploaded via <?= htmlspecialchars($payChannel) ?> (<?= htmlspecialchars($payProofName) ?>) — awaiting admin approval.</span>
           <?php else: ?>
             <span class="text-[11px] text-slate-500">Awaiting adopter fee settlement &amp; payment receipt upload from Stage 03 dashboard.</span>
           <?php endif; ?>
         </div>
-        <span class="px-2 py-1 rounded <?= $isPaymentSettled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600' ?> font-mono text-[11px] font-bold shrink-0"><?= $isPaymentSettled ? ('REF #' . htmlspecialchars($payRefNum)) : 'UNPAID' ?></span>
+        <span class="px-2 py-1 rounded <?= $isPaymentVerifiedRev ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($isPaymentSubmittedRev ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-600') ?> font-mono text-[11px] font-bold shrink-0"><?= $isPaymentSubmittedRev ? ('REF #' . htmlspecialchars($payRefNum)) : 'UNPAID' ?></span>
       </div>
+      <?php if ($isPaymentSubmittedRev): ?>
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <a href="../<?= htmlspecialchars(ltrim($payProofPath, '/')) ?>" target="_blank" rel="noopener noreferrer" onclick="return openPaymentReceiptInLightbox(event, <?= htmlspecialchars(json_encode(['url' => '../' . ltrim($payProofPath, '/'), 'name' => $payProofName ?: 'payment_receipt.png', 'size' => (string)($payInfoRev['proof_size'] ?? 'Uploaded'), 'ref' => $payRefNum, 'channel' => $payChannel], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP), ENT_QUOTES, 'UTF-8') ?>);" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-brand text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
+          <span class="material-symbols-outlined text-[15px]">receipt_long</span>
+          <span>View Receipt</span>
+        </a>
+        <?php if (!$isPaymentVerifiedRev): ?>
+        <form method="POST" action="ADOPTION_REVIEW_V1.php?tab=<?= urlencode($activeTab) ?>&amp;app_id=<?= (int)($selectedApp['id'] ?? 0) ?>&amp;drawer_tab=agreements" class="inline-flex">
+          <input type="hidden" name="admin_action" value="verify_payment">
+          <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+          <input type="hidden" name="payment_decision" value="verify">
+          <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer">
+            <span class="material-symbols-outlined text-[15px]">verified</span>
+            <span>Verify &amp; Approve Payment</span>
+          </button>
+        </form>
+        <?php endif; ?>
+        <?php if (!$isPaymentRejectedRev): ?>
+        <form method="POST" action="ADOPTION_REVIEW_V1.php?tab=<?= urlencode($activeTab) ?>&amp;app_id=<?= (int)($selectedApp['id'] ?? 0) ?>&amp;drawer_tab=agreements" class="inline-flex" onsubmit="const r=prompt('Reason for rejecting this receipt:','Please verify the reference number and upload a clearer screenshot.'); if(r===null) return false; this.querySelector('[name=payment_note]').value=r; return true;">
+          <input type="hidden" name="admin_action" value="verify_payment">
+          <input type="hidden" name="target_app_id" value="<?= (int)($selectedApp['id'] ?? 0) ?>">
+          <input type="hidden" name="payment_decision" value="reject">
+          <input type="hidden" name="payment_note" value="">
+          <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[15px]">close</span>
+            <span>Reject</span>
+          </button>
+        </form>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
       <div class="flex items-center gap-2 pt-1">
         <button type="button" onclick="window.location.href='Adoption_Contracts.php?app_id=<?= (int)($selectedApp['id'] ?? 0) ?>';" class="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer">
           <span class="material-symbols-outlined text-[16px] text-slate-500">download</span>
@@ -2745,9 +2815,9 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
         <h3 class="text-sm font-bold text-amber-950 uppercase tracking-wider">Confirmed Meet &amp; Greet Session</h3>
       </div>
       <div class="flex items-center gap-2">
-        <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          Ready to Launch
+        <span id="modal-meeting-ready-badge" class="px-2 py-0.5 rounded <?= !empty($appMeetingLinks['any_unlocked']) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' ?> text-[10px] font-bold flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full <?= !empty($appMeetingLinks['any_unlocked']) ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500' ?>"></span>
+          <?= !empty($appMeetingLinks['any_unlocked']) ? ((int)$appMeetingLinks['unlocked_count'] . ' Unlocked') : 'Locked — Add Link' ?>
         </span>
         <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold font-mono">SCHEDULED</span>
         <button type="button" onclick="closeMeetAndGreetPlatformModal()" class="text-slate-400 hover:text-slate-600 text-sm font-bold ml-1 cursor-pointer">✕</button>
@@ -2781,24 +2851,27 @@ $tabRequirements['documents']['label'] = "Documents (" . ($vCount > 0 || $rCount
         <button type="button" onclick="selectModalPlatform('meet')" id="modal-plat-meet" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-emerald-700 shadow-xs font-bold">
           <span class="material-symbols-outlined text-[16px]">videocam</span>
           <span>Google Meet</span>
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5" id="modal-dot-meet"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 ml-0.5 <?= !empty($appMeetingLinks['meet']['unlocked']) ? '' : 'hidden' ?>" id="modal-dot-meet"></span>
+          <span class="material-symbols-outlined text-[12px] text-amber-500 <?= !empty($appMeetingLinks['meet']['unlocked']) ? 'hidden' : '' ?>" id="modal-lock-meet">lock</span>
         </button>
         <button type="button" onclick="selectModalPlatform('zoom')" id="modal-plat-zoom" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900">
           <span class="material-symbols-outlined text-[16px]">video_chat</span>
           <span>Zoom Video</span>
-          <span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 hidden" id="modal-dot-zoom"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-500 ml-0.5 <?= !empty($appMeetingLinks['zoom']['unlocked']) ? '' : 'hidden' ?>" id="modal-dot-zoom"></span>
+          <span class="material-symbols-outlined text-[12px] text-amber-500 <?= !empty($appMeetingLinks['zoom']['unlocked']) ? 'hidden' : '' ?>" id="modal-lock-zoom">lock</span>
         </button>
         <button type="button" onclick="selectModalPlatform('viber')" id="modal-plat-viber" class="modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900">
           <span class="material-symbols-outlined text-[16px]">call</span>
           <span>WhatsApp / Viber</span>
-          <span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 hidden" id="modal-dot-viber"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-purple-500 ml-0.5 <?= !empty($appMeetingLinks['viber']['unlocked']) ? '' : 'hidden' ?>" id="modal-dot-viber"></span>
+          <span class="material-symbols-outlined text-[12px] text-amber-500 <?= !empty($appMeetingLinks['viber']['unlocked']) ? 'hidden' : '' ?>" id="modal-lock-viber">lock</span>
         </button>
       </div>
 
       <!-- Platform details note -->
       <div id="modal-platform-details" class="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
-        <span class="material-symbols-outlined text-emerald-600 text-[18px]" id="modal-plat-icon">videocam</span>
-        <span id="modal-plat-description">Google Meet video conferencing link automatically generated and ready for launch in Meet &amp; Greet.</span>
+        <span class="material-symbols-outlined text-amber-600 text-[18px]" id="modal-plat-icon">lock</span>
+        <span id="modal-plat-description">Locked — add a link in Adoption Review or Meet &amp; Greet to unlock this platform across all 3 pages.</span>
       </div>
     </div>
 
@@ -2929,31 +3002,131 @@ function handleLockedTabClick(tabLabel, reqStage, currentStage, stageTitle) {
   }
 }
 
-// Meeting Generator & Launcher Configuration
-let activeMeetingPlatform = <?= json_encode($adopterPlatform ?? 'meet') ?>;
+// Meeting Link Configuration (DB-backed lock/unlock synced across all 3 pages)
+let activeMeetingPlatform = <?= json_encode($activeReviewPlatform ?? 'meet') ?>;
 
 const meetingInfo = {
-  platform: <?= json_encode($adopterPlatform ?? 'meet') ?>,
+  platform: <?= json_encode($activeReviewPlatform ?? 'meet') ?>,
   applicant: <?= json_encode($selectedApp['applicant_name'] ?? 'Applicant') ?>,
   pet: <?= json_encode($selectedApp['pet_name'] ?? 'Pet') ?>,
-  meet: {
-    code: <?= json_encode($meetCode ?? 'adp-meet-room') ?>,
-    url: <?= json_encode($meetUrl ?? 'https://meet.google.com/new') ?>,
-    directUrl: <?= json_encode($meetDirectUrl ?? 'https://meet.google.com/new') ?>
-  },
-  zoom: {
-    id: <?= json_encode($zoomFormattedId ?? '849 203 8914') ?>,
-    pwd: <?= json_encode($zoomPwd ?? 'ADOPT2026') ?>,
-    url: <?= json_encode($zoomUrl ?? 'https://zoom.us/start/videomeeting') ?>,
-    joinUrl: <?= json_encode($zoomJoinUrl ?? 'https://zoom.us/start/videomeeting') ?>
-  },
-  viber: {
-    phone: <?= json_encode($selectedApp['phone'] ?? '+63 954 443 1938') ?>,
-    cleanPhone: <?= json_encode($cleanPhone ?? '639544431938') ?>,
-    waUrl: <?= json_encode($waUrl ?? 'https://wa.me/639544431938') ?>,
-    viberUrl: <?= json_encode($viberUrl ?? 'viber://chat?number=639544431938') ?>
-  }
+  links: <?= json_encode($appMeetingLinks, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>
 };
+
+function syncReviewMeetingCardsUI() {
+  const ml = meetingInfo.links || {};
+  const plats = [
+    { key: 'meet', colorBtn: 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:scale-[1.02]', unlockedLabel: 'Join Google Meet', unlockedIcon: 'videocam', emptyText: 'No Google Meet link added yet', lockedHint: 'Locked — add Google Meet link below to unlock' },
+    { key: 'zoom', colorBtn: 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer hover:scale-[1.02]', unlockedLabel: 'Launch Zoom Meeting', unlockedIcon: 'video_chat', emptyText: 'No Zoom link added yet', lockedHint: 'Locked — add Zoom link or Meeting ID below to unlock' },
+    { key: 'viber', colorBtn: 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer hover:scale-[1.02]', unlockedLabel: 'Launch Call', unlockedIcon: 'call', emptyText: 'No WhatsApp / Viber link added yet', lockedHint: 'Locked — enter mobile number or WhatsApp/Viber link below' }
+  ];
+  let unlockedCount = 0;
+
+  plats.forEach(cfg => {
+    const entry = ml[cfg.key] || { url: '', display: '', raw_input: '', unlocked: false };
+    const unlocked = Boolean(entry.unlocked && entry.url);
+    if (unlocked) unlockedCount++;
+
+    const dot = document.getElementById('rev-dot-' + cfg.key);
+    const lock = document.getElementById('rev-lock-' + cfg.key);
+    if (dot) dot.classList.toggle('hidden', !unlocked);
+    if (lock) lock.classList.toggle('hidden', unlocked);
+
+    const statusEl = document.getElementById('rev-status-' + cfg.key);
+    if (statusEl) {
+      statusEl.textContent = unlocked ? (entry.display || entry.url) : cfg.lockedHint;
+      statusEl.className = 'font-mono text-[11px] block mt-0.5 ' + (unlocked ? 'text-emerald-700 font-semibold' : 'text-amber-600 font-semibold');
+    }
+
+    const launchBtn = document.getElementById('rev-launch-' + cfg.key);
+    const launchIcon = document.getElementById('rev-launch-icon-' + cfg.key);
+    const launchText = document.getElementById('rev-launch-text-' + cfg.key);
+    if (launchBtn) {
+      launchBtn.disabled = !unlocked;
+      launchBtn.className = 'px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm shrink-0 ' + (unlocked ? cfg.colorBtn : 'bg-slate-200 text-slate-500 cursor-not-allowed');
+    }
+    if (launchIcon) launchIcon.textContent = unlocked ? cfg.unlockedIcon : 'lock';
+    if (launchText) launchText.textContent = unlocked ? cfg.unlockedLabel : 'Locked';
+
+    const saveBtn = document.getElementById('rev-save-' + cfg.key);
+    const clearBtn = document.getElementById('rev-clear-' + cfg.key);
+    const inputEl = document.getElementById('rev-input-' + cfg.key);
+    if (saveBtn) saveBtn.textContent = unlocked ? 'Update' : 'Add & Unlock';
+    if (clearBtn) clearBtn.classList.toggle('hidden', !unlocked);
+    if (inputEl && document.activeElement !== inputEl) inputEl.value = entry.raw_input || entry.url || '';
+
+    const linkTextEl = document.getElementById('text-' + cfg.key + '-link');
+    const copyBtn = document.getElementById('rev-copy-' + cfg.key);
+    if (linkTextEl) linkTextEl.textContent = unlocked ? entry.url : cfg.emptyText;
+    if (copyBtn) {
+      copyBtn.disabled = !unlocked;
+      copyBtn.className = 'px-2.5 py-1 rounded bg-white border border-slate-200 font-semibold text-[10px] shrink-0 transition-colors flex items-center gap-1 ' + (unlocked ? 'hover:bg-slate-100 text-slate-700 cursor-pointer' : 'text-slate-300 cursor-not-allowed');
+    }
+  });
+
+  const overallBadge = document.getElementById('review-meeting-overall-badge');
+  if (overallBadge) {
+    overallBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ' + (unlockedCount > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200');
+    overallBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${unlockedCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}"></span>${unlockedCount > 0 ? (unlockedCount + ' Platform' + (unlockedCount === 1 ? '' : 's') + ' Unlocked') : 'Locked — Add Link'}`;
+  }
+  const footerNote = document.getElementById('review-sync-footer-note');
+  if (footerNote) {
+    footerNote.className = (unlockedCount > 0 ? 'text-emerald-700' : 'text-amber-700') + ' font-medium flex items-center gap-0.5';
+    footerNote.innerHTML = `<span class="material-symbols-outlined text-[13px]">${unlockedCount > 0 ? 'lock_open' : 'lock'}</span><span>${unlockedCount > 0 ? 'Synced to Meet & Greet & Adopter Dashboard' : 'Add a link above to unlock across all 3 pages'}</span>`;
+  }
+}
+
+async function saveReviewMeetingLink(plat, clearLink = false) {
+  const inputEl = document.getElementById('rev-input-' + plat);
+  const saveBtn = document.getElementById('rev-save-' + plat);
+  const urlVal = clearLink ? '' : (inputEl ? inputEl.value.trim() : '');
+  const toast = document.getElementById('lockedStageToast');
+  const toastMsg = document.getElementById('lockedStageToastMsg');
+
+  if (!clearLink && !urlVal) {
+    if (toast && toastMsg) {
+      toastMsg.innerHTML = '<strong>🔒 Link Required:</strong> Paste a valid link or mobile number first to unlock this platform.';
+      toast.classList.remove('hidden');
+    }
+    if (inputEl) inputEl.focus();
+    return;
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('admin_action', 'save_meeting_link');
+    fd.append('ajax', '1');
+    fd.append('target_app_id', String(appData.id || 0));
+    fd.append('platform', plat);
+    fd.append('url', urlVal);
+
+    const res = await fetch('ADOPTION_REVIEW_V1.php', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: fd
+    });
+    const data = await res.json();
+    if (data.success && data.meeting_links) {
+      meetingInfo.links = data.meeting_links;
+      syncReviewMeetingCardsUI();
+      if (toast && toastMsg) {
+        toastMsg.innerHTML = `<strong>${clearLink ? '🔒 Platform Locked:' : '🔓 Platform Unlocked:'}</strong> ${escapeHtml(data.message || 'Meeting link saved.')}`;
+        toast.classList.remove('hidden');
+        toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } else if (toast && toastMsg) {
+      toastMsg.innerHTML = `<strong>⚠️ Save Failed:</strong> ${escapeHtml(data.message || data.error || 'Could not save link.')}`;
+      toast.classList.remove('hidden');
+    }
+  } catch (err) {
+    if (toast && toastMsg) {
+      toastMsg.innerHTML = '<strong>⚠️ Network Error:</strong> Unable to save meeting link right now.';
+      toast.classList.remove('hidden');
+    }
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
 
 function setMeetingPlatform(platform) {
   activeMeetingPlatform = platform;
@@ -2988,50 +3161,38 @@ function setMeetingPlatform(platform) {
 }
 
 function launchAdopterMeeting(targetPlatform = null) {
-  const plat = targetPlatform || activeMeetingPlatform || meetingInfo.platform;
-  let url = '';
-  let msg = '';
-
-  if (plat === 'zoom') {
-    url = meetingInfo.zoom.url;
-    msg = `Launching Zoom Video Meeting (ID: ${meetingInfo.zoom.id}, Passcode: ${meetingInfo.zoom.pwd}) with ${meetingInfo.applicant}...`;
-  } else if (plat === 'whatsapp' || (plat === 'viber' && targetPlatform === 'whatsapp')) {
-    url = meetingInfo.viber.waUrl;
-    msg = `Initiating WhatsApp Video consultation with ${meetingInfo.applicant} (${meetingInfo.viber.phone})...`;
-  } else if (plat === 'viber') {
-    url = meetingInfo.viber.viberUrl;
-    msg = `Launching Viber Call with ${meetingInfo.applicant} (${meetingInfo.viber.phone})...`;
-  } else {
-    url = meetingInfo.meet.url;
-    msg = `Launching Google Meet room (${meetingInfo.meet.code}) with ${meetingInfo.applicant}...`;
-  }
-
+  const plat = (targetPlatform === 'whatsapp') ? 'viber' : (targetPlatform || activeMeetingPlatform || 'meet');
+  const entry = (meetingInfo.links && meetingInfo.links[plat]) ? meetingInfo.links[plat] : null;
+  const url = entry && entry.unlocked ? entry.url : '';
   const toast = document.getElementById('lockedStageToast');
   const toastMsg = document.getElementById('lockedStageToastMsg');
+
+  if (!url) {
+    if (toast && toastMsg) {
+      toastMsg.innerHTML = '<strong>🔒 Locked:</strong> Add and save a meeting link for this platform first to unlock launch.';
+      toast.classList.remove('hidden');
+    }
+    return;
+  }
   if (toast && toastMsg) {
-    toastMsg.innerHTML = `<strong>🚀 Launching Meeting:</strong> ${escapeHtml(msg)}`;
+    toastMsg.innerHTML = `<strong>🚀 Launching Meeting:</strong> Opening ${escapeHtml(entry.display || url)} with ${escapeHtml(meetingInfo.applicant)}...`;
     toast.classList.remove('hidden');
     toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
-
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 function copyMeetingDetails(plat) {
-  let text = '';
-  if (plat === 'zoom') {
-    text = `Adoptly Interview - Zoom Video Meeting\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nMeeting Link: ${meetingInfo.zoom.joinUrl}\nMeeting ID: ${meetingInfo.zoom.id}\nPasscode: ${meetingInfo.zoom.pwd}`;
-  } else if (plat === 'viber') {
-    text = `Adoptly Interview - Mobile Video Consultation\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nPhone: ${meetingInfo.viber.phone}\nWhatsApp Link: ${meetingInfo.viber.waUrl}`;
-  } else {
-    text = `Adoptly Interview - Google Meet Session\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nMeeting Link: ${meetingInfo.meet.directUrl}\nInstant Room: ${meetingInfo.meet.url}`;
-  }
+  const key = (plat === 'whatsapp') ? 'viber' : plat;
+  const entry = (meetingInfo.links && meetingInfo.links[key]) ? meetingInfo.links[key] : null;
+  if (!entry || !entry.unlocked || !entry.url) return;
+  const text = `Adoptly Meet & Greet (${key.toUpperCase()})\nApplicant: ${meetingInfo.applicant} (Adopting ${meetingInfo.pet})\nMeeting Link: ${entry.url}`;
 
   navigator.clipboard.writeText(text).then(() => {
     const toast = document.getElementById('lockedStageToast');
     const toastMsg = document.getElementById('lockedStageToastMsg');
     if (toast && toastMsg) {
-      toastMsg.innerHTML = `<strong>✓ Copied to Clipboard:</strong> Meeting invitation details for ${escapeHtml(plat.toUpperCase())} ready to share with applicant.`;
+      toastMsg.innerHTML = `<strong>✓ Copied to Clipboard:</strong> Meeting link for ${escapeHtml(key.toUpperCase())} ready to share with applicant.`;
       toast.classList.remove('hidden');
       toast.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -3143,47 +3304,64 @@ function closeMeetAndGreetPlatformModal() {
 }
 
 function selectModalPlatform(platform) {
-  selectedModalPlatform = (platform === 'viber') ? 'whatsapp' : platform;
+  selectedModalPlatform = (platform === 'whatsapp') ? 'viber' : (platform || 'meet');
   const btnMeet = document.getElementById('modal-plat-meet');
   const btnZoom = document.getElementById('modal-plat-zoom');
   const btnViber = document.getElementById('modal-plat-viber');
-  const dotMeet = document.getElementById('modal-dot-meet');
-  const dotZoom = document.getElementById('modal-dot-zoom');
-  const dotViber = document.getElementById('modal-dot-viber');
   const platIcon = document.getElementById('modal-plat-icon');
   const platDesc = document.getElementById('modal-plat-description');
+  const readyBadge = document.getElementById('modal-meeting-ready-badge');
+  const ml = meetingInfo.links || {};
 
   [btnMeet, btnZoom, btnViber].forEach(b => {
     if (b) b.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer text-slate-600 hover:text-slate-900';
   });
-  if (dotMeet) dotMeet.classList.add('hidden');
-  if (dotZoom) dotZoom.classList.add('hidden');
-  if (dotViber) dotViber.classList.add('hidden');
+
+  let unlockedCount = 0;
+  ['meet', 'zoom', 'viber'].forEach(k => {
+    const isUnl = Boolean(ml[k] && ml[k].unlocked && ml[k].url);
+    if (isUnl) unlockedCount++;
+    const dot = document.getElementById('modal-dot-' + k);
+    const lock = document.getElementById('modal-lock-' + k);
+    if (dot) dot.classList.toggle('hidden', !isUnl);
+    if (lock) lock.classList.toggle('hidden', isUnl);
+  });
+
+  if (readyBadge) {
+    readyBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ' + (unlockedCount > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200');
+    readyBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${unlockedCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}"></span>${unlockedCount > 0 ? (unlockedCount + ' Unlocked') : 'Locked — Add Link'}`;
+  }
+
+  const entry = ml[selectedModalPlatform] || { unlocked: false, url: '', display: '' };
+  const unlocked = Boolean(entry.unlocked && entry.url);
 
   if (selectedModalPlatform === 'zoom') {
     if (btnZoom) btnZoom.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-blue-600 shadow-xs font-bold';
-    if (dotZoom) dotZoom.classList.remove('hidden');
     if (platIcon) {
-      platIcon.textContent = 'video_chat';
-      platIcon.className = 'material-symbols-outlined text-blue-600 text-[18px]';
+      platIcon.textContent = unlocked ? 'video_chat' : 'lock';
+      platIcon.className = 'material-symbols-outlined text-[18px] ' + (unlocked ? 'text-blue-600' : 'text-amber-600');
     }
-    if (platDesc) platDesc.textContent = 'Zoom video conference selected. You can now launch this Zoom session directly inside Meet_and_Greet_V1.php.';
-  } else if (selectedModalPlatform === 'whatsapp' || selectedModalPlatform === 'viber') {
+    if (platDesc) platDesc.textContent = unlocked
+      ? `Zoom Video unlocked (${entry.display || entry.url}). Ready to launch in Meet & Greet and Adopter Dashboard.`
+      : 'Zoom Video is currently locked. Add and save a Zoom link or Meeting ID in Meet & Greet or Adoption Review to unlock it across all 3 pages.';
+  } else if (selectedModalPlatform === 'viber') {
     if (btnViber) btnViber.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-purple-700 shadow-xs font-bold';
-    if (dotViber) dotViber.classList.remove('hidden');
     if (platIcon) {
-      platIcon.textContent = 'call';
-      platIcon.className = 'material-symbols-outlined text-purple-600 text-[18px]';
+      platIcon.textContent = unlocked ? 'call' : 'lock';
+      platIcon.className = 'material-symbols-outlined text-[18px] ' + (unlocked ? 'text-purple-600' : 'text-amber-600');
     }
-    if (platDesc) platDesc.textContent = 'WhatsApp / Viber video call selected. You can now launch this call directly inside Meet_and_Greet_V1.php.';
+    if (platDesc) platDesc.textContent = unlocked
+      ? `WhatsApp / Viber unlocked (${entry.display || entry.url}). Ready to launch in Meet & Greet and Adopter Dashboard.`
+      : 'WhatsApp / Viber is currently locked. Add and save a mobile number or invite link in Meet & Greet or Adoption Review to unlock it across all 3 pages.';
   } else {
     if (btnMeet) btnMeet.className = 'modal-plat-btn py-2 px-2 rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer bg-white text-emerald-700 shadow-xs font-bold';
-    if (dotMeet) dotMeet.classList.remove('hidden');
     if (platIcon) {
-      platIcon.textContent = 'videocam';
-      platIcon.className = 'material-symbols-outlined text-emerald-600 text-[18px]';
+      platIcon.textContent = unlocked ? 'videocam' : 'lock';
+      platIcon.className = 'material-symbols-outlined text-[18px] ' + (unlocked ? 'text-emerald-600' : 'text-amber-600');
     }
-    if (platDesc) platDesc.textContent = 'Google Meet room selected. You can now launch this room directly inside Meet_and_Greet_V1.php.';
+    if (platDesc) platDesc.textContent = unlocked
+      ? `Google Meet unlocked (${entry.display || entry.url}). Ready to launch in Meet & Greet and Adopter Dashboard.`
+      : 'Google Meet is currently locked. Add and save a real Google Meet link in Meet & Greet or Adoption Review to unlock it across all 3 pages.';
   }
 }
 
@@ -3389,6 +3567,45 @@ function closeFullDocumentViewer() {
   if (overlay) overlay.classList.add('hidden');
   const stageEl = document.getElementById('fullDocStage');
   if (stageEl) stageEl.innerHTML = '';
+}
+
+function openPaymentReceiptInLightbox(event, item) {
+  if (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1) return true;
+    event.preventDefault();
+  }
+  if (!item || !item.url) return false;
+  fullDocState = { docKey: 'payment_receipt', idx: 0, sourceSlot: 'payment_receipt', scale: 1 };
+  const titleEl = document.getElementById('fullDocTitle');
+  const metaEl = document.getElementById('fullDocMeta');
+  const stageEl = document.getElementById('fullDocStage');
+  const zoomControls = document.getElementById('fullDocZoomControls');
+  const navGroup = document.getElementById('fullDocNavGroup');
+  const newTabLink = document.getElementById('fullDocNewTabLink');
+  const downloadLink = document.getElementById('fullDocDownloadLink');
+  const zoomPct = document.getElementById('fullDocZoomPct');
+
+  if (titleEl) titleEl.textContent = 'Adoption Fee Payment Receipt';
+  if (metaEl) metaEl.textContent = `${appData.applicantName} • ${appData.referenceId} • ${item.channel || 'GCash'}${item.ref ? (' • Ref #' + item.ref) : ''} • ${item.name || 'receipt'} (${item.size || 'Uploaded'})`;
+  if (navGroup) { navGroup.classList.add('hidden'); navGroup.classList.remove('flex'); }
+  if (newTabLink) newTabLink.href = item.url;
+  if (downloadLink) {
+    downloadLink.href = item.url;
+    downloadLink.setAttribute('download', item.name || 'payment_receipt');
+  }
+  if (zoomPct) zoomPct.textContent = '100%';
+  if (stageEl) {
+    if (isPdfAttachment(item)) {
+      if (zoomControls) zoomControls.classList.add('hidden');
+      stageEl.innerHTML = `<iframe src="${escapeHtml(item.url)}#view=FitH" title="${escapeHtml(item.name || 'Receipt PDF')}" class="w-full h-full min-h-[78vh] rounded-xl border border-slate-700 bg-white shadow-2xl"></iframe>`;
+    } else {
+      if (zoomControls) zoomControls.classList.remove('hidden');
+      stageEl.innerHTML = `<img id="fullDocStageImg" src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name || 'Payment Receipt')}" style="transform: scale(1.00);" class="max-w-full max-h-[80vh] object-contain rounded-xl border border-slate-800 shadow-2xl transition-transform duration-150">`;
+    }
+  }
+  const overlay = document.getElementById('fullDocViewerModal');
+  if (overlay) overlay.classList.remove('hidden');
+  return false;
 }
 
 function stepFullDoc(delta) {

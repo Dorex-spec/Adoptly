@@ -81,6 +81,10 @@ $_SESSION['selected_app_ref'] = $appRef;
 $_SESSION['current_app_ref'] = $appRef;
 $appStatusLow = strtolower(trim((string)($userApp['status'] ?? 'approved')));
 $isFinalized = in_array($appStatusLow, ['finalized', 'adopted', 'completed'], true);
+$isContractPendingStatus = ($appStatusLow === 'contract_pending');
+$activeSignoffReq = function_exists('db_get_signoff_request')
+    ? db_get_signoff_request($userApp)
+    : ['active' => false, 'token' => '', 'requested_at' => '', 'requested_by' => 'Shelter Administrator', 'contract_num' => '#AC-0000'];
 
 $adopter = $_SESSION['adopter_profile'] ?? ($_SESSION['adopter_profile_draft'] ?? []);
 $ans = $_SESSION['adoptly']['answers'] ?? [];
@@ -138,20 +142,14 @@ if ($isFeeWaived) {
 }
 
 // Scoped strictly to this application's form_data (never read unscoped $_SESSION['payment_settlement'])
-$paymentRecord = is_array($formDataDecoded['payment_settlement'] ?? null)
-    ? $formDataDecoded['payment_settlement']
-    : null;
-$existingProofPath = is_array($paymentRecord) ? trim((string)($paymentRecord['proof_path'] ?? '')) : '';
-$existingProofName = is_array($paymentRecord) ? trim((string)($paymentRecord['proof_name'] ?? '')) : '';
-$hasSubmittedPayment = is_array($paymentRecord)
-    && !empty($paymentRecord['submitted_at'])
-    && !empty($paymentRecord['reference_number'])
-    && $existingProofPath !== ''
-    && $existingProofName !== ''
-    && $existingProofName !== 'gcash_payment_receipt_1500php_sample.png';
-if (!$hasSubmittedPayment) {
-    $paymentRecord = null;
-}
+$paymentInfo = function_exists('db_get_payment_settlement')
+    ? db_get_payment_settlement($userApp)
+    : ['submitted' => false, 'verification_status' => 'none', 'is_verified' => false, 'is_rejected' => false, 'is_pending' => false];
+$hasSubmittedPayment = !empty($paymentInfo['submitted']);
+$isPaymentVerified = !empty($paymentInfo['is_verified']);
+$isPaymentRejected = !empty($paymentInfo['is_rejected']);
+$isPaymentPending = !empty($paymentInfo['is_pending']);
+$paymentRecord = $hasSubmittedPayment ? $paymentInfo : null;
 $paymentSuccessMsg = $_SESSION['payment_saved_success'] ?? '';
 unset($_SESSION['payment_saved_success']);
 $paymentErrorMsg = '';
@@ -159,6 +157,10 @@ $paymentErrorMsg = '';
 // Check existing signature status strictly for this resolved application
 $existingSig = db_get_adopter_signature($userApp);
 $isContractSigned = !empty($existingSig) && !empty($existingSig['signature']);
+$autoOpenSignoffPopup = !$isContractSigned && (
+    !empty($activeSignoffReq['active'])
+    || (isset($_GET['signoff']) && (string)$_GET['signoff'] === '1')
+);
 
 $signatureSuccessMsg = $_SESSION['contract_signed_success'] ?? '';
 unset($_SESSION['contract_signed_success']);
@@ -219,20 +221,31 @@ $pickupHubs = [
 if ($postOverflow) {
     $paymentErrorMsg = 'Uploaded receipt exceeded the server upload size limit. Please choose a smaller image or PDF (max 10 MB).';
 } elseif ($isPostRequest && isset($_POST['action']) && $_POST['action'] === 'sign_contract') {
+    $isAjaxSign = !empty($_SERVER['HTTP_X_REQUESTED_WITH']) || !empty($_POST['ajax']);
+    $respondSignError = static function (string $msg) use ($isAjaxSign, &$signatureErrorMsg): void {
+        if ($isAjaxSign) {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['success' => false, 'message' => $msg]);
+            exit;
+        }
+        $signatureErrorMsg = $msg;
+    };
+
     if ($isContractSigned) {
-        $signatureErrorMsg = 'This adoption contract has already been signed and cryptographically locked. Existing signatures cannot be overwritten.';
+        $respondSignError('This adoption contract has already been signed and cryptographically locked. Existing signatures cannot be overwritten.');
     } else {
         $legalName = trim((string)($_POST['legal_name'] ?? $applicantName));
         $sigData = trim((string)($_POST['signature_data'] ?? ''));
-        $sigType = trim((string)($_POST['signature_type'] ?? 'draw'));
+        $sigTypeRaw = strtolower(trim((string)($_POST['signature_type'] ?? 'draw')));
+        $sigType = in_array($sigTypeRaw, ['photo_transfer', 'draw', 'type'], true) ? $sigTypeRaw : 'draw';
         $legalConsent = !empty($_POST['legal_consent']);
 
         if (!$legalConsent) {
-            $signatureErrorMsg = 'Please verify and agree to the legal terms before executing the contract.';
+            $respondSignError('Please verify and agree to the legal terms before executing the contract.');
         } elseif ($legalName === '') {
-            $signatureErrorMsg = 'Please enter your full legal signatory name.';
-        } elseif (empty($sigData)) {
-            $signatureErrorMsg = 'Please draw or type your electronic signature before submitting.';
+            $respondSignError('Please enter your full legal signatory name.');
+        } elseif ($sigData === '' || !str_starts_with($sigData, 'data:image/')) {
+            $respondSignError('Please capture a signature photo, draw, or type your electronic signature before submitting.');
         } else {
             $saved = db_save_adopter_signature($userApp, [
                 'name' => $legalName,
@@ -242,15 +255,33 @@ if ($postOverflow) {
                 'ip' => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
             ]);
             if ($saved) {
-                // Only set 'approved' when not already finalized/adopted (never downgrade finalized custody)
-                if (!$isFinalized) {
+                // Keep contract_pending status (labeled Signed) so Admin sees VERIFIED & SIGNED in Adoption Contracts
+                // and can click "Proceed to Ready for Adoption"; preserve approved/finalized if already promoted.
+                if (!$isFinalized && $appStatusLow === 'contract_pending') {
+                    db_update_application_stage($appRef, 'schedule_interviews', 3, 'contract_pending', 'Contract Signed — Pending Shelter Release', null, true);
+                } elseif (!$isFinalized && $appStatusLow !== 'approved') {
                     db_update_application_stage($appRef, 'record_adoptions', 4, 'approved', 'Ready for Adoption');
                 }
-                $_SESSION['contract_signed_success'] = 'Adoption Contract successfully signed and legally executed! Record submitted to shelter.';
+                $methodLabel = match ($sigType) {
+                    'photo_transfer' => 'handwritten photo signature',
+                    'type' => 'typed digital signature',
+                    default => 'drawn digital signature',
+                };
+                $okMsg = 'Adoption Contract signed via ' . $methodLabel . ' and synced to the shelter ledger!';
+                if ($isAjaxSign) {
+                    header('Content-Type: application/json; charset=UTF-8');
+                    echo json_encode([
+                        'success' => true,
+                        'message' => $okMsg,
+                        'redirect_url' => 'Dashboard_successfulApplication.php' . $appQuery . '&signed=1#step-contract',
+                    ]);
+                    exit;
+                }
+                $_SESSION['contract_signed_success'] = $okMsg;
                 header('Location: Dashboard_successfulApplication.php' . $appQuery . '&signed=1#step-contract');
                 exit;
             } else {
-                $signatureErrorMsg = 'Could not save signature. Please try again.';
+                $respondSignError('Could not save signature. Please try again.');
             }
         }
     }
@@ -307,7 +338,9 @@ if ($postOverflow) {
             }
         }
 
-        if ($paymentErrorMsg === '' && $proofPath !== '') {
+        if ($isPaymentVerified) {
+            $paymentErrorMsg = 'This payment settlement has already been verified and approved by shelter staff and cannot be altered.';
+        } elseif ($paymentErrorMsg === '' && $proofPath !== '') {
             $paymentPayload = [
                 'channel' => $paymentChannel,
                 'reference_number' => $referenceNumber,
@@ -317,6 +350,10 @@ if ($postOverflow) {
                 'proof_path' => $proofPath,
                 'submitted_at' => date('Y-m-d H:i:s'),
                 'status' => 'Submitted for Verification',
+                'verification_status' => 'pending',
+                'verified_by' => '',
+                'verified_at' => '',
+                'admin_note' => '',
             ];
             $formDataDecoded['payment_settlement'] = $paymentPayload;
             $pdo = db_get_connection();
@@ -488,9 +525,9 @@ $nutritionSubtitle = match (true) {
     default => 'Shelter-Approved Starter Diet Plan',
 };
 
-// Handle Section 4 Welcome Home Digital Kit printable/downloadable document endpoint
+// Handle Section 4 Welcome Home Digital Kit & Certified Adoption Contract printable/downloadable document endpoint
 $requestedKit = strtolower(trim((string)($_GET['kit'] ?? '')));
-if (in_array($requestedKit, ['medical', 'microchip', 'guide', 'nutrition'], true)) {
+if (in_array($requestedKit, ['contract', 'medical', 'microchip', 'guide', 'nutrition'], true)) {
     $isDownloadKit = isset($_GET['download']) && (string)$_GET['download'] === '1';
     $safePetSlug = preg_replace('/[^A-Za-z0-9_-]+/', '_', $petTarget) ?: 'Pet';
     $safeRefSlug = preg_replace('/[^A-Za-z0-9_-]+/', '', $appRef) ?: 'APP';
@@ -506,7 +543,102 @@ if (in_array($requestedKit, ['medical', 'microchip', 'guide', 'nutrition'], true
     $kitFilename = '';
     $kitBodyHtml = '';
 
-    if ($requestedKit === 'medical') {
+    if ($requestedKit === 'contract') {
+        $kitTitle = 'Certified Adoption Contract & Bill of Custody';
+        $kitCode = $sigDocId;
+        $kitFilename = "Adoptly_Adoption_Contract_{$safePetSlug}_{$safeRefSlug}.html";
+        $sigLegalName = trim((string)($existingSig['name'] ?? $applicantName)) ?: $applicantName;
+        $sigTimeStr = !empty($existingSig['signed_at'])
+            ? (date('M d, Y • g:i A', strtotime((string)$existingSig['signed_at'])) . ' PHT')
+            : ($docGeneratedAt);
+        $sigIpStr = trim((string)($existingSig['ip'] ?? '127.0.0.1'));
+        $sigHashFull = trim((string)($existingSig['hash'] ?? ''));
+        $sigHashShort = $sigHashFull !== '' ? ('#' . substr($sigHashFull, 0, 18) . '...') : 'Pending Execution';
+        $sigStampCode = $sigHashFull !== '' ? strtoupper(substr($sigHashFull, 0, 8)) : $refShortCode;
+        $sigImgHtml = (!empty($existingSig['signature']) && str_starts_with((string)$existingSig['signature'], 'data:image'))
+            ? '<img src="' . htmlspecialchars((string)$existingSig['signature']) . '" alt="Adopter Recorded Signature" style="max-height:58px;max-width:230px;object-fit:contain;display:block;margin:0 auto;" />'
+            : '<div style="font-family:Georgia,serif;font-style:italic;font-size:22px;font-weight:700;color:#111827;">' . htmlspecialchars($sigLegalName) . '</div>';
+        $adopterBadgeText = $isContractSigned ? 'VERIFIED ADOPTER SIGNATORY' : 'AWAITING ADOPTER SIGNATURE';
+        $shelterStampCode = strtoupper(substr(md5($shelterLocationDisplay), 0, 4));
+        $shelterHashShort = '#' . substr(md5($appRef . '|' . $shelterLocationDisplay), 0, 14) . '...';
+
+        $kitBodyHtml = '
+          <div class="grid-2 avoid-break">
+            <div class="card compact">
+              <h3>Contracting Parties</h3>
+              <dl class="kv">
+                <div><dt>Issuing Shelter</dt><dd>' . htmlspecialchars($shelterLocationDisplay) . '</dd></div>
+                <div><dt>Shelter Officer</dt><dd>' . htmlspecialchars($reviewerName) . ' (' . htmlspecialchars($reviewerRole) . ')</dd></div>
+                <div><dt>Legal Adopter</dt><dd><strong>' . htmlspecialchars($sigLegalName) . '</strong></dd></div>
+                <div><dt>Application Ref</dt><dd class="mono">' . htmlspecialchars($appRef) . '</dd></div>
+              </dl>
+            </div>
+            <div class="card compact">
+              <h3>Companion Identification</h3>
+              <dl class="kv">
+                <div><dt>Companion Name</dt><dd><strong>' . htmlspecialchars($petTarget) . '</strong></dd></div>
+                <div><dt>Species &amp; Breed</dt><dd>' . htmlspecialchars($petSpecies . ' • ' . $petBreedLabel) . '</dd></div>
+                <div><dt>Age &amp; Status</dt><dd>' . htmlspecialchars($petAgeDisplay . ' • ' . $sexStatusLabel) . '</dd></div>
+                <div><dt>Microchip / Fee</dt><dd class="mono">' . htmlspecialchars($microchipDisplay) . ' • ' . htmlspecialchars($feeFormatted) . '</dd></div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="covenant-grid avoid-break">
+            <div class="covenant-item"><strong>NON-TRANSFERABLE</strong><span>Custody cannot be rehomed without written shelter authorization.</span></div>
+            <div class="covenant-item"><strong>HUMANE STANDARD</strong><span>Commitment to indoor boarding, nourishment, and routine vet care.</span></div>
+            <div class="covenant-item"><strong>SPAY / NEUTER</strong><span>Completed and certified by ' . htmlspecialchars($shelterLocationDisplay) . '.</span></div>
+            <div class="covenant-item"><strong>RETURN GRACE POLICY</strong><span>Guaranteed shelter intake acceptance at any time without penalty.</span></div>
+          </div>
+
+          <div class="card compact avoid-break" style="border-left:4px solid #E05A4F;">
+            <h3>Master Rescue Agreement &amp; Legal Custody Clauses</h3>
+            <p class="legal-p"><strong>1. Parties &amp; Transfer:</strong> Executed between <strong>' . htmlspecialchars($shelterLocationDisplay) . '</strong> ("Shelter") and <strong>' . htmlspecialchars($sigLegalName) . '</strong> ("Adopter") for permanent humane custody of <strong>' . htmlspecialchars($petTarget) . '</strong> (Microchip: ' . htmlspecialchars($microchipDisplay) . ').</p>
+            <p class="legal-p"><strong>2. Standard of Care:</strong> Adopter agrees to provide proper nutrition, safe shelter, prompt veterinary treatment, annual vaccinations, and full compliance with RA 8485 (Philippine Animal Welfare Act) and local pet licensing ordinances. Shelter reserves reclamation rights if gross neglect or abuse is formally documented.</p>
+            <p class="legal-p" style="margin-bottom:0;"><strong>3. Liability &amp; Electronic Execution:</strong> Adopter assumes full legal and financial responsibility upon physical handover. Electronic signatures captured on the Adoptly Immutable Ledger carry full legal binding effect under Republic Act No. 8792 (PH E-Commerce Act).</p>
+          </div>
+
+          <div class="grid-2 avoid-break">
+            <div class="card compact">
+              <div class="sig-head">
+                <div>
+                  <div class="sig-kicker">AUTHORIZED SHELTER SIGNATORY</div>
+                  <div class="sig-name">' . htmlspecialchars($reviewerName) . '</div>
+                </div>
+                <span class="pill ok">✓ VERIFIED</span>
+              </div>
+              <div class="sig-box">
+                <svg width="200" height="44" viewBox="0 0 240 50" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto;">
+                  <path d="M10 32 C 30 10, 45 42, 60 20 C 70 5, 80 40, 95 18 C 110 5, 125 35, 140 22 C 160 8, 175 40, 195 24 C 210 12, 225 30, 235 20"></path>
+                  <path d="M40 38 L 180 38" stroke-dasharray="4 2"></path>
+                </svg>
+                <div class="sig-stamp">STAMP #PH-VET-' . htmlspecialchars($shelterStampCode) . '</div>
+              </div>
+              <div class="sig-meta">
+                <span>Role: ' . htmlspecialchars($reviewerRole) . '</span>
+                <span class="mono">' . htmlspecialchars($shelterHashShort) . '</span>
+              </div>
+            </div>
+
+            <div class="card compact" style="background:#f0fdf4;border-color:#86efac;">
+              <div class="sig-head">
+                <div>
+                  <div class="sig-kicker">ADOPTER SIGNATORY</div>
+                  <div class="sig-name">' . htmlspecialchars($sigLegalName) . '</div>
+                </div>
+                <span class="pill ok">✓ ' . htmlspecialchars($adopterBadgeText) . '</span>
+              </div>
+              <div class="sig-box" style="border-color:#bbf7d0;">
+                ' . $sigImgHtml . '
+                <div class="sig-stamp">STAMP #ESIGN-' . htmlspecialchars($sigStampCode) . '</div>
+              </div>
+              <div class="sig-meta">
+                <span>Signed: ' . htmlspecialchars($sigTimeStr) . ' • IP: ' . htmlspecialchars($sigIpStr) . '</span>
+                <span class="mono" style="color:#047857;font-weight:700;">' . htmlspecialchars($sigHashShort) . '</span>
+              </div>
+            </div>
+          </div>';
+    } elseif ($requestedKit === 'medical') {
         $kitTitle = 'Certified Medical & Vaccination Dossier';
         $kitCode = 'QCAS-MED-' . date('Y') . '-' . $refShortCode;
         $kitFilename = "Adoptly_Medical_Dossier_{$safePetSlug}_{$safeRefSlug}.html";
@@ -777,17 +909,40 @@ if (in_array($requestedKit, ['medical', 'microchip', 'guide', 'nutrition'], true
   .center { text-align: center; }
   .warn-box { border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; border-radius: 12px; padding: 14px 16px; font-size: 12.5px; }
   .warn-box p { margin: 4px 0 0; }
-  .sheet-foot { border-top: 1px solid #e5e7eb; padding: 14px 28px; background: #f9fafb; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; font-size: 11px; color: #6b7280; }
+  .card.compact { padding: 12px 14px; }
+  .card.compact h3 { margin: 0 0 7px; font-size: 11.5px; }
+  .card.compact .kv { gap: 5px; }
+  .card.compact .kv > div { font-size: 11.5px; padding-bottom: 4px; }
+  .covenant-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .covenant-item { border: 1px solid #e5e7eb; background: #fafafa; border-radius: 9px; padding: 9px 10px; }
+  .covenant-item strong { display: block; font-size: 9.5px; letter-spacing: 0.05em; color: #E05A4F; margin-bottom: 3px; }
+  .covenant-item span { display: block; font-size: 10.5px; color: #4b5563; line-height: 1.35; }
+  .legal-p { margin: 0 0 7px; font-size: 11.5px; line-height: 1.48; color: #374151; }
+  .sig-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .sig-kicker { font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; color: #6b7280; text-transform: uppercase; }
+  .sig-name { font-size: 13px; font-weight: 700; color: #111827; margin-top: 2px; }
+  .sig-box { background: #fff; border: 1px solid #e5e7eb; border-radius: 9px; padding: 10px; min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .sig-stamp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #9ca3af; letter-spacing: 0.05em; text-transform: uppercase; }
+  .sig-meta { margin-top: 7px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 10px; color: #4b5563; }
+  .avoid-break { break-inside: avoid; page-break-inside: avoid; }
+  .sheet-foot { border-top: 1px solid #e5e7eb; padding: 12px 24px; background: #f9fafb; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; font-size: 10.5px; color: #6b7280; break-inside: avoid; page-break-inside: avoid; }
+  @page { size: A4 portrait; margin: 10mm; }
   @media print {
-    body { background: #fff; padding: 0; }
+    html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .toolbar { display: none !important; }
-    .sheet { border: none; box-shadow: none; border-radius: 0; max-width: 100%; }
+    .sheet { border: 1px solid #e5e7eb; box-shadow: none; border-radius: 10px; max-width: 100%; overflow: visible; }
+    .sheet-head { padding: 16px 20px; }
+    .sheet-head h1 { font-size: 18px; }
+    .sheet-body { padding: 14px 18px; gap: 11px; }
+    .card, .highlight-box, .warn-box, .cert-frame, .avoid-break, tr { break-inside: avoid; page-break-inside: avoid; }
+    .grid-2 { grid-template-columns: 1fr 1fr !important; gap: 10px; }
+    .covenant-grid { grid-template-columns: repeat(4, 1fr) !important; gap: 7px; }
   }
 </style>
 </head>
 <body>
   <div class="toolbar">
-    <span style="font-size:12px;font-weight:700;color:#4b5563;">Adoptly Welcome Home Digital Kit • Offline Ready</span>
+    <span style="font-size:12px;font-weight:700;color:#4b5563;">' . ($requestedKit === 'contract' ? 'Adoptly Certified Legal Contract • 1-Page Print &amp; Offline Ready' : 'Adoptly Welcome Home Digital Kit • Offline Ready') . '</span>
     <div class="toolbar-actions">
       <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save as PDF</button>
       ' . (!$isDownloadKit ? '<a class="btn" href="' . htmlspecialchars($downloadActionUrl) . '">Download Copy (.html)</a>' : '') . '
@@ -796,7 +951,7 @@ if (in_array($requestedKit, ['medical', 'microchip', 'guide', 'nutrition'], true
   <article class="sheet">
     <header class="sheet-head">
       <div>
-        <span class="brand-tag">Adoptly Welcome Home Digital Kit</span>
+        <span class="brand-tag">' . ($requestedKit === 'contract' ? 'Adoptly Certified Legal Document' : 'Adoptly Welcome Home Digital Kit') . '</span>
         <h1>' . htmlspecialchars($kitTitle) . '</h1>
         <p>Prepared for ' . htmlspecialchars($applicantName) . ' • Companion: ' . htmlspecialchars($petTarget) . ' (' . htmlspecialchars($petSpecies) . ')</p>
       </div>
@@ -928,6 +1083,76 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
     #copyHubAddressBtn[data-copied] .icon-check {
       display: inline-block;
     }
+    #printableContractSheet {
+      display: none;
+    }
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+    @media print {
+      html, body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      /* Mode A: Clean 1-Sheet Certified Adoption Contract Only */
+      body.print-contract-only > *:not(#printableContractSheet) {
+        display: none !important;
+      }
+      body.print-contract-only #printableContractSheet {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      /* Mode B: Full Dashboard Print — Part-by-Part Pagination (Zero Mid-Card Cuts) */
+      #navbar-placeholder,
+      #footer-placeholder,
+      [data-purpose="breadcrumbs"],
+      [data-purpose="user-navigation-menu"],
+      dialog,
+      #liveSignoffCalloutBar,
+      .no-print {
+        display: none !important;
+      }
+      main {
+        max-width: 100% !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      [data-purpose="adoption-steps-workflow"] {
+        grid-column: 1 / -1 !important;
+        width: 100% !important;
+      }
+      main section,
+      [data-purpose="pipeline-workflow"],
+      [data-purpose="pipeline-workflow"] .grid > div,
+      [data-purpose="approval-hero"],
+      #step-contract,
+      #step-contract .rounded-2xl,
+      #step-contract .rounded-xl,
+      #step-payment,
+      #step-payment .grid > div,
+      #step-logistics,
+      #step-kit,
+      #step-kit .grid > div,
+      .print-keep-together {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+      [data-purpose="pipeline-workflow"] .grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+      }
+      #step-contract .max-h-56 {
+        max-height: none !important;
+        overflow: visible !important;
+      }
+    }
   </style>
 </head>
 <body class="bg-[#F4F5F7] text-[#1F1F1F] min-h-screen flex flex-col antialiased">
@@ -954,13 +1179,13 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
 <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
 <span class="<?= $isFinalized ? 'bg-brand-green' : 'bg-brand-coral' ?> text-white px-3 py-1 rounded-full flex items-center gap-1.5">
 <span class="w-1.5 h-1.5 rounded-full bg-white <?= $isFinalized ? '' : 'animate-pulse' ?>"></span>
-              <?= $isFinalized ? 'STAGE 03 • ADOPTION FINALIZED' : 'STAGE 03 • FINAL APPROVAL' ?>
+              <?= $isFinalized ? 'STAGE 03 • ADOPTION FINALIZED' : ($isContractPendingStatus ? 'STAGE 03 • CONTRACT SIGNING' : 'STAGE 03 • FINAL APPROVAL') ?>
             </span>
 <span class="border border-brand-green bg-brand-green-light text-brand-green px-3 py-1 rounded-full flex items-center gap-1">
 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
 <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path>
 </svg>
-              <?= $isFinalized ? 'CUSTODY TRANSFERRED' : 'OFFICIALLY APPROVED' ?>
+              <?= $isFinalized ? 'CUSTODY TRANSFERRED' : ($isContractPendingStatus ? 'MEET & GREET PASSED' : 'OFFICIALLY APPROVED') ?>
             </span>
 <?php if ($isFinalized): ?>
 <span class="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">
@@ -1073,7 +1298,7 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
 <p class="text-xs text-gray-500 mt-0.5">Completed <?= htmlspecialchars($meetGreetDateLabel) ?> • Temperament Certified</p>
 </div>
 <div class="mt-4 pt-2 border-t border-gray-200">
-<a class="text-xs font-semibold text-gray-600 hover:text-brand-coral transition-colors" href="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>">Ref <?= htmlspecialchars($appRef) ?> Sign-off →</a>
+<a class="text-xs font-semibold text-gray-600 hover:text-brand-coral transition-colors" href="Dashboard_MeetAndGreet.php<?= htmlspecialchars($appQuery) ?>&amp;view=history">Ref <?= htmlspecialchars($appRef) ?> Sign-off →</a>
 </div>
 </div>
 <!-- Step 3 (Current Stage / Submitted / Finalized) -->
@@ -1319,67 +1544,88 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
 
 <?php if ($isContractSigned): ?>
   <!-- Signed Certificate Verification Display -->
-  <div class="bg-[#f0fdf4] border-2 border-emerald-400 rounded-2xl p-5 md:p-6 space-y-4">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-emerald-200 gap-2">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
+  <div class="bg-[#f0fdf4] border-2 border-emerald-400 rounded-2xl p-5 sm:p-6 space-y-5 print-keep-together">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-emerald-200 gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
         </div>
         <div>
           <h4 class="text-sm font-bold text-gray-900">Cryptographically Signed &amp; Legally Executed</h4>
-          <p class="text-[11px] text-gray-600">Recorded on Adoptly Immutable Ledger &bull; RA 8792 (PH E-Commerce Act) Compliant</p>
+          <p class="text-[11px] text-gray-600 mt-0.5">Recorded on Adoptly Immutable Ledger &bull; RA 8792 (PH E-Commerce Act) Compliant</p>
         </div>
       </div>
-      <span class="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-300 shrink-0">
+      <span class="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-300 shrink-0 self-start sm:self-center">
         VERIFIED ADOPTER SIGNATORY
       </span>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-center">
       <!-- Signature Stamp Display -->
-      <div class="bg-white rounded-xl border border-emerald-200 p-4 flex flex-col items-center justify-center min-h-[120px] shadow-xs">
-        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">RECORDED DIGITAL SIGNATURE</span>
+      <div class="bg-white rounded-xl border border-emerald-200 p-5 flex flex-col items-center justify-center min-h-[132px] shadow-xs">
+        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2.5">RECORDED DIGITAL SIGNATURE</span>
         <?php if (!empty($existingSig['signature']) && str_starts_with($existingSig['signature'], 'data:image')): ?>
           <img src="<?= htmlspecialchars($existingSig['signature']) ?>" class="max-h-16 max-w-[260px] object-contain" alt="Adopter Electronic Signature" />
         <?php else: ?>
           <span class="font-serif italic text-2xl font-bold text-gray-800"><?= htmlspecialchars($existingSig['name'] ?? $applicantName) ?></span>
         <?php endif; ?>
-        <span class="text-[9px] font-mono text-gray-400 mt-2 uppercase">STAMP #ESIGN-<?= substr($existingSig['hash'] ?? '000000', 0, 8) ?></span>
+        <span class="text-[9px] font-mono text-gray-400 mt-2.5 uppercase">STAMP #ESIGN-<?= substr($existingSig['hash'] ?? '000000', 0, 8) ?></span>
       </div>
 
       <!-- Metadata Details -->
-      <div class="space-y-2 text-xs font-mono">
-        <div class="flex justify-between py-1 border-b border-emerald-100">
+      <div class="space-y-2.5 text-xs font-mono">
+        <div class="flex justify-between gap-3 py-1.5 border-b border-emerald-100">
           <span class="text-gray-500 font-sans">Legal Signatory:</span>
-          <span class="font-bold text-gray-900"><?= htmlspecialchars($existingSig['name'] ?? $applicantName) ?></span>
+          <span class="font-bold text-gray-900 text-right"><?= htmlspecialchars($existingSig['name'] ?? $applicantName) ?></span>
         </div>
-        <div class="flex justify-between py-1 border-b border-emerald-100">
+        <div class="flex justify-between gap-3 py-1.5 border-b border-emerald-100">
           <span class="text-gray-500 font-sans">Execution Timestamp:</span>
-          <span class="font-bold text-gray-900"><?= date('M d, Y • g:i A', strtotime($existingSig['signed_at'] ?? 'now')) ?> PHT</span>
+          <span class="font-bold text-gray-900 text-right"><?= date('M d, Y • g:i A', strtotime($existingSig['signed_at'] ?? 'now')) ?> PHT</span>
         </div>
-        <div class="flex justify-between py-1 border-b border-emerald-100">
+        <div class="flex justify-between gap-3 py-1.5 border-b border-emerald-100">
           <span class="text-gray-500 font-sans">IP Address:</span>
-          <span class="font-bold text-gray-900"><?= htmlspecialchars($existingSig['ip'] ?? '127.0.0.1') ?></span>
+          <span class="font-bold text-gray-900 text-right"><?= htmlspecialchars($existingSig['ip'] ?? '127.0.0.1') ?></span>
         </div>
-        <div class="flex justify-between py-1">
+        <div class="flex justify-between gap-3 py-1.5">
           <span class="text-gray-500 font-sans">SHA-256 Ledger Hash:</span>
           <span class="font-bold text-emerald-700 truncate max-w-[180px]" title="<?= htmlspecialchars($existingSig['hash'] ?? '') ?>">#<?= substr($existingSig['hash'] ?? '', 0, 16) ?>...</span>
         </div>
       </div>
     </div>
 
-    <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between text-xs text-gray-600 gap-2 border-t border-emerald-100">
-      <div class="flex items-center gap-1.5 text-emerald-800 font-medium">
+    <div class="pt-4 mt-1 flex flex-col sm:flex-row sm:items-center justify-between text-xs text-gray-600 gap-3.5 border-t border-emerald-200/80">
+      <div class="flex items-center gap-2 text-emerald-800 font-medium leading-snug">
         <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
         <span>Contract recorded on shelter ledger. Shelter officers can now proceed to handover.</span>
       </div>
-      <button onclick="window.print()" type="button" class="px-3 py-1.5 bg-white border border-gray-300 hover:border-gray-400 rounded-lg text-gray-700 font-bold inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors">
-        <svg class="w-3.5 h-3.5 text-gray-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-        Print / Download Contract
+      <button id="openContractPrintDownloadBtn" type="button" class="no-print px-4 py-2 bg-white border border-emerald-300 hover:border-brand-coral hover:text-brand-coral rounded-xl text-gray-800 font-bold inline-flex items-center justify-center gap-2 self-start sm:self-auto shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0">
+        <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        <span>Print / Download Contract</span>
       </button>
     </div>
   </div>
 <?php else: ?>
+  <!-- Live Sign-Off Callout Banner (Photo Transfer or Digital Sign Popup) -->
+  <div id="liveSignoffCalloutBar" class="rounded-xl border <?= !empty($activeSignoffReq['active']) ? 'border-emerald-300 bg-emerald-50/80' : 'border-brand-coral/30 bg-brand-coral-soft' ?> p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="flex items-start gap-3">
+      <span class="mt-0.5 w-2.5 h-2.5 rounded-full <?= !empty($activeSignoffReq['active']) ? 'bg-emerald-500 animate-ping' : 'bg-brand-coral' ?> shrink-0"></span>
+      <div class="text-xs">
+        <div class="font-bold text-brand-dark">
+          <?= !empty($activeSignoffReq['active'])
+              ? ('Live Sign-Off Request from ' . htmlspecialchars((string)$activeSignoffReq['requested_by']) . ' (' . htmlspecialchars((string)$activeSignoffReq['contract_num']) . ')')
+              : 'Sign Faster: Photo Signature Transfer or Digital E-Sign' ?>
+        </div>
+        <p class="text-[11px] text-gray-600 mt-0.5">
+          Take a picture of your handwritten signature on paper to automatically extract &amp; transfer it onto the contract text line, or sign digitally.
+        </p>
+      </div>
+    </div>
+    <button type="button" id="openAdopterSignoffPopupBtn" class="px-4 py-2 rounded-lg bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold shadow-sm transition-colors shrink-0 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+      <span>📷</span>
+      <span>Open Sign-Off Popup</span>
+    </button>
+  </div>
+
   <!-- Interactive Signature Form -->
   <form class="space-y-4 pt-2" id="contractSignForm" method="POST" action="Dashboard_successfulApplication.php<?= htmlspecialchars($appQuery) ?>#step-contract">
     <input type="hidden" name="action" value="sign_contract">
@@ -1387,17 +1633,20 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
     <input type="hidden" name="signature_data" id="signatureDataInput" value="">
     <input type="hidden" name="signature_type" id="signatureTypeInput" value="draw">
 
-    <!-- Signature Mode Switcher (Draw or Type) -->
+    <!-- Signature Mode Switcher (Photo Transfer, Draw, or Type) -->
     <div>
-      <div class="flex items-center justify-between mb-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
         <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
           ADOPTER ELECTRONIC SIGNATURE
         </label>
         <div class="inline-flex rounded-lg border border-gray-200 bg-stone-50 p-0.5 text-xs">
-          <button type="button" id="tabDrawBtn" onclick="switchSignatureTab('draw')" class="px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs">
+          <button type="button" id="tabPhotoTriggerBtn" onclick="openAdopterSignoffDialog('photo')" class="px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-coral cursor-pointer">
+            📷 Photo Transfer
+          </button>
+          <button type="button" id="tabDrawBtn" onclick="switchSignatureTab('draw')" class="px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs cursor-pointer">
             ✍️ Draw Signature
           </button>
-          <button type="button" id="tabTypeBtn" onclick="switchSignatureTab('type')" class="px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark">
+          <button type="button" id="tabTypeBtn" onclick="switchSignatureTab('type')" class="px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark cursor-pointer">
             ⌨️ Type Name
           </button>
         </div>
@@ -1477,7 +1726,19 @@ $stepRequirementsDone = adoption_flow_is_complete('requirements');
 <!-- Header and Badges -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-gray-100 gap-3">
 <div>
+<div class="flex items-center gap-2 flex-wrap">
 <h2 class="text-lg md:text-xl font-bold text-brand-dark">2. Adoption Fee Settlement via External Payment</h2>
+<?php if ($isPaymentVerified): ?>
+  <span class="bg-brand-green text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase inline-flex items-center gap-1">
+    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    VERIFIED &amp; APPROVED
+  </span>
+<?php elseif ($isPaymentRejected): ?>
+  <span class="bg-red-600 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase">RE-UPLOAD REQUIRED</span>
+<?php elseif ($isPaymentPending): ?>
+  <span class="bg-amber-500 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider uppercase">PENDING VERIFICATION</span>
+<?php endif; ?>
+</div>
 <p class="text-xs text-gray-500 mt-1">Pay securely through approved payment channels and submit reference proof.</p>
 </div>
 <div class="bg-stone-50 border border-gray-200 px-4 py-1.5 rounded-lg text-right shrink-0">
@@ -1548,12 +1809,65 @@ $destLabelDisplay = $shelterLocationDisplay . ' Operations (' . $destChannelSuff
 </div>
 </div>
 </div>
-<!-- Right Sub-column: Submission Form -->
+<!-- Right Sub-column: Verified Receipt Certificate OR Submission Form -->
+<?php if ($isPaymentVerified): ?>
+<div class="bg-[#f0fdf4] border-2 border-emerald-400 rounded-2xl p-5 space-y-4">
+  <div class="flex items-start justify-between gap-3 pb-3 border-b border-emerald-200">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </div>
+      <div>
+        <h3 class="text-sm font-bold text-gray-900">Payment Verified &amp; Approved</h3>
+        <p class="text-[11px] text-emerald-800">Confirmed by <?= htmlspecialchars((string)($paymentRecord['verified_by'] ?: 'Shelter Finance Desk')) ?><?= !empty($paymentRecord['verified_at']) ? (' • ' . htmlspecialchars(date('M d, Y g:i A', strtotime((string)$paymentRecord['verified_at']))) . ' PHT') : '' ?></p>
+      </div>
+    </div>
+    <span class="px-2.5 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-800 font-mono text-[10px] font-bold uppercase shrink-0">CLEARED</span>
+  </div>
+
+  <div class="bg-white rounded-xl border border-emerald-200 p-4 space-y-2 text-xs">
+    <div class="flex justify-between gap-2 py-1 border-b border-emerald-100">
+      <span class="text-gray-500">Payment Channel:</span>
+      <span class="font-bold text-brand-dark text-right"><?= htmlspecialchars((string)($paymentRecord['channel'] ?? 'GCash')) ?></span>
+    </div>
+    <div class="flex justify-between gap-2 py-1 border-b border-emerald-100">
+      <span class="text-gray-500">Transaction Ref No.:</span>
+      <span class="font-mono font-bold text-emerald-700 text-right">#<?= htmlspecialchars((string)($paymentRecord['reference_number'] ?? '')) ?></span>
+    </div>
+    <div class="flex justify-between gap-2 py-1 border-b border-emerald-100">
+      <span class="text-gray-500">Settlement Amount:</span>
+      <span class="font-bold text-brand-dark text-right"><?= htmlspecialchars((string)($paymentRecord['amount'] ?: $feeFormatted)) ?></span>
+    </div>
+    <div class="flex justify-between items-center gap-2 pt-1">
+      <span class="text-gray-500">Verified Receipt:</span>
+      <a href="<?= htmlspecialchars((string)($paymentRecord['proof_path'] ?? '#')) ?>" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 underline hover:text-emerald-900 truncate max-w-[200px]">
+        <?= htmlspecialchars((string)($paymentRecord['proof_name'] ?? 'View Receipt')) ?> ↗
+      </a>
+    </div>
+  </div>
+
+  <div class="rounded-xl bg-emerald-100/70 border border-emerald-200 p-3 text-[11px] text-emerald-900 leading-relaxed flex items-start gap-2">
+    <svg class="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+    <div>
+      <strong>Unlocked &amp; Ready for Handover:</strong>
+      <?= htmlspecialchars((string)($paymentRecord['admin_note'] ?: 'Your pickup QR boarding pass and Welcome Home Digital Kit below are now unlocked.')) ?>
+    </div>
+  </div>
+</div>
+<?php else: ?>
 <form id="paymentSettlementForm" class="space-y-4" method="POST" action="Dashboard_successfulApplication.php<?= htmlspecialchars($appQuery) ?>#step-payment" enctype="multipart/form-data">
 <input type="hidden" name="action" value="submit_payment">
 <input type="hidden" name="app_ref" value="<?= htmlspecialchars($appRef) ?>">
 <input type="hidden" id="hasExistingPaymentFlag" value="<?= $hasSubmittedPayment ? '1' : '0' ?>">
-<?php if ($paymentSuccessMsg !== ''): ?>
+<?php if ($isPaymentRejected): ?>
+<div class="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-800 text-[11px] space-y-1">
+  <div class="font-bold flex items-center gap-1.5"><span>⚠️</span> Action Required — Please Re-upload Payment Receipt</div>
+  <p class="leading-snug"><?= htmlspecialchars((string)($paymentRecord['admin_note'] ?: 'Shelter finance desk could not verify the previous receipt. Please check your reference number and upload a clearer copy.')) ?></p>
+  <?php if (!empty($paymentRecord['verified_by'])): ?>
+    <div class="text-[10px] text-red-600 font-mono">Reviewed by <?= htmlspecialchars((string)$paymentRecord['verified_by']) ?></div>
+  <?php endif; ?>
+</div>
+<?php elseif ($paymentSuccessMsg !== ''): ?>
 <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[11px] font-semibold"><?= htmlspecialchars($paymentSuccessMsg) ?></div>
 <?php elseif ($paymentErrorMsg !== ''): ?>
 <div class="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-[11px] font-semibold"><?= htmlspecialchars($paymentErrorMsg) ?></div>
@@ -1607,6 +1921,7 @@ $destLabelDisplay = $shelterLocationDisplay . ' Operations (' . $destChannelSuff
                 <?= $hasSubmittedPayment ? ('Update Proof of Settlement (' . htmlspecialchars($feeFormatted) . ')') : ('Submit Proof of Settlement (' . htmlspecialchars($feeFormatted) . ')') ?>
               </button>
 </form>
+<?php endif; ?>
 </div>
 </section>
 <!-- END: Section2Payment -->
@@ -1990,9 +2305,399 @@ $destLabelDisplay = $shelterLocationDisplay . ' Operations (' . $destChannelSuff
     </div>
   </form>
 </dialog>
+
+<!-- Live Remote & Photo-to-Contract Adopter Sign-Off Popup -->
+<dialog id="adopterSignoffDialog" closedby="closerequest" aria-labelledby="adopterSignoffTitle" class="p-0 rounded-2xl border border-gray-200 shadow-2xl w-[95vw] max-w-2xl bg-white text-brand-dark m-auto overflow-hidden">
+  <div class="bg-brand-dark text-white px-6 py-4 flex items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="popupSignoffEyebrow" class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+          <?= !empty($activeSignoffReq['active'])
+              ? ('LIVE SHELTER SIGN-OFF REQUEST • ' . htmlspecialchars((string)$activeSignoffReq['contract_num']))
+              : ('DIGITAL CONTRACT SIGN-OFF • ' . htmlspecialchars($sigDocId)) ?>
+        </span>
+      </div>
+      <h1 id="adopterSignoffTitle" class="text-base sm:text-lg font-bold text-white leading-snug mt-0.5">
+        Sign Adoption Contract for <?= htmlspecialchars($petTarget) ?>
+      </h1>
+      <p id="popupSignoffSubtitle" class="text-[11px] text-gray-300 mt-0.5">
+        <?= !empty($activeSignoffReq['active'])
+            ? ('Requested by ' . htmlspecialchars((string)$activeSignoffReq['requested_by']) . ' — choose Photo Signature Transfer or Digital E-Sign below.')
+            : 'Take a photo of your signature on paper to transfer it cleanly onto the contract, or sign digitally.' ?>
+      </p>
+    </div>
+    <form method="dialog" class="m-0 shrink-0">
+      <button type="submit" aria-label="Close contract sign-off popup" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold transition cursor-pointer">✕</button>
+    </form>
+  </div>
+
+  <div class="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto custom-scroll text-xs">
+    <!-- Primary 2-Mode Choice Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <button type="button" id="popupModePhotoBtn" autofocus onclick="setPopupSignMode('photo')" class="text-left p-3 rounded-xl border-2 border-brand-coral bg-brand-coral-soft transition-all cursor-pointer">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-brand-dark text-xs flex items-center gap-1.5"><span>📷</span> Take Photo &amp; Transfer</span>
+          <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-brand-coral text-white">Paper → Text</span>
+        </div>
+        <p class="text-[11px] text-gray-600 mt-1 leading-snug">Snap or upload a photo of your handwritten signature — paper background is removed automatically and transferred onto the contract line.</p>
+      </button>
+      <button type="button" id="popupModeDigitalBtn" onclick="setPopupSignMode('digital')" class="text-left p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-gray-300 transition-all cursor-pointer">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-brand-dark text-xs flex items-center gap-1.5"><span>✍️</span> Do It Digital</span>
+          <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">Draw / Type</span>
+        </div>
+        <p class="text-[11px] text-gray-600 mt-1 leading-snug">Draw directly using your finger, mouse, or stylus — or generate a typed RA 8792 electronic script signature.</p>
+      </button>
+    </div>
+
+    <!-- Ink Color Selector (shared across Photo Transfer & Digital Draw) -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-gray-200">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Signature Ink Style</span>
+      <div class="flex items-center gap-2">
+        <button type="button" data-popup-ink="#1F1F1F" onclick="setPopupInkColor('#1F1F1F', this)" class="popup-ink-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border-2 border-brand-coral text-gray-900 cursor-pointer">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#1F1F1F]"></span> Black Ink
+        </button>
+        <button type="button" data-popup-ink="#1E3A8A" onclick="setPopupInkColor('#1E3A8A', this)" class="popup-ink-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#1E3A8A]"></span> Blue Ink
+        </button>
+        <button type="button" data-popup-ink="#a8312a" onclick="setPopupInkColor('#a8312a', this)" class="popup-ink-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#a8312a]"></span> Crimson Seal
+        </button>
+      </div>
+    </div>
+
+    <!-- OPTION A: PHOTO CAPTURE & AUTO-TRANSFER TO CONTRACT TEXT -->
+    <div id="popupPhotoPane" class="space-y-3">
+      <!-- Capture Source Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="popupStartCameraBtn" class="px-3.5 py-2 rounded-lg bg-brand-dark hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer">
+          <span>📸</span> <span id="popupStartCameraLabel">Use Live Camera</span>
+        </button>
+        <label class="px-3.5 py-2 rounded-lg bg-white border border-gray-300 hover:border-brand-coral text-brand-dark text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer">
+          <span>🖼️</span>
+          <span>Take / Upload Photo</span>
+          <input type="file" id="popupPhotoFileInput" accept="image/*" capture="environment" class="sr-only">
+        </label>
+        <button type="button" id="popupRetakePhotoBtn" class="hidden px-3 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-gray-700 text-xs font-semibold cursor-pointer">
+          Retake / Clear
+        </button>
+      </div>
+
+      <!-- Live Camera Viewport (Hidden until camera started) -->
+      <div id="popupCameraBox" class="hidden relative rounded-xl overflow-hidden bg-gray-950 border border-gray-800">
+        <video id="popupCameraVideo" autoplay playsinline muted class="w-full max-h-60 object-cover block"></video>
+        <!-- Signature Framing Guide Overlay -->
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div class="w-full max-w-md h-28 border-2 border-dashed border-white/90 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.38)] flex items-end justify-center pb-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-white bg-black/60 px-2 py-0.5 rounded">Center written signature inside box</span>
+          </div>
+        </div>
+        <div class="p-3 bg-gray-900 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-gray-300">Sign darkly on plain white paper, then tap Capture.</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="popupStopCameraBtn" class="px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-white text-xs font-semibold cursor-pointer">Stop</button>
+            <button type="button" id="popupCaptureFrameBtn" class="px-4 py-1.5 rounded-lg bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold shadow-sm cursor-pointer">Capture Signature</button>
+          </div>
+        </div>
+      </div>
+
+      <p id="popupCameraHint" class="text-[11px] text-gray-500">
+        Tip: Write your signature clearly with dark pen on white paper. We automatically strip the paper background and transfer only your clean ink onto the contract signature line below.
+      </p>
+
+      <!-- Cleanliness / Threshold Slider (shown once a photo is captured/uploaded) -->
+      <div id="popupPhotoControls" class="hidden rounded-xl border border-gray-200 bg-stone-50 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <label for="popupThresholdSlider" class="font-bold text-gray-700">Ink Transfer Cleanliness (Remove Paper Background)</label>
+          <span id="popupThresholdValue" class="font-mono font-bold text-brand-coral">Balanced (30)</span>
+        </div>
+        <input id="popupThresholdSlider" type="range" min="12" max="72" value="30" class="w-full accent-[#E05A4F] cursor-pointer">
+        <div class="flex justify-between text-[10px] text-gray-400">
+          <span>← Capture fainter strokes</span>
+          <span>Remove darker shadows →</span>
+        </div>
+      </div>
+
+      <!-- Live "Transferred onto Contract Text Line" Preview -->
+      <div class="rounded-xl border-2 border-dashed border-gray-300 bg-white p-4 space-y-2">
+        <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-400">
+          <span>LIVE CONTRACT SIGNATURE TRANSFER PREVIEW</span>
+          <span id="popupPhotoExtractStatus" class="font-mono text-amber-600">Awaiting Photo</span>
+        </div>
+        <div class="rounded-lg bg-[#fffdfb] border border-stone-200 p-4 font-serif text-center space-y-1">
+          <p class="text-[11px] font-sans text-gray-500 text-left leading-relaxed">
+            <strong>IN WITNESS WHEREOF,</strong> the undersigned Adopter hereby accepts full legal custody of <strong><?= htmlspecialchars($petTarget) ?></strong> under the Adoptly Master Rescue Agreement (<?= htmlspecialchars($sigDocId) ?>):
+          </p>
+          <div class="min-h-[92px] flex items-center justify-center relative pt-2">
+            <canvas id="popupExtractedCanvas" width="520" height="150" class="hidden max-h-[88px] max-w-full object-contain"></canvas>
+            <span id="popupExtractedPlaceholder" class="text-xs font-sans text-gray-400 italic">Your extracted handwritten signature will transfer here automatically</span>
+          </div>
+          <div class="border-t-2 border-gray-800 max-w-xs mx-auto pt-1">
+            <div id="popupContractLineName" class="text-xs font-sans font-bold text-brand-dark uppercase tracking-wide"><?= htmlspecialchars($applicantName) ?></div>
+            <div class="text-[10px] font-sans text-gray-500">Adopter Signatory &bull; <?= date('M d, Y') ?> PHT</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OPTION B: DIGITAL SIGNATURE (DRAW OR TYPE) -->
+    <div id="popupDigitalPane" class="hidden space-y-3">
+      <div class="inline-flex rounded-lg border border-gray-200 bg-stone-50 p-0.5 text-xs">
+        <button type="button" id="popupSubDrawBtn" onclick="setPopupDigitalSub('draw')" class="px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs cursor-pointer">
+          ✍️ Draw on Pad
+        </button>
+        <button type="button" id="popupSubTypeBtn" onclick="setPopupDigitalSub('type')" class="px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark cursor-pointer">
+          ⌨️ Type Script
+        </button>
+      </div>
+
+      <div id="popupDigitalDrawBox" class="space-y-1.5">
+        <div class="relative bg-white border-2 border-dashed border-gray-300 hover:border-brand-coral/60 rounded-xl overflow-hidden p-1">
+          <canvas id="popupDrawCanvas" class="w-full h-36 bg-white cursor-crosshair touch-none block" style="touch-action: none;"></canvas>
+          <button type="button" onclick="clearPopupDrawCanvas()" class="absolute top-2 right-2 px-2.5 py-1 text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-gray-600 rounded-md cursor-pointer">Clear</button>
+          <span class="pointer-events-none absolute bottom-2 left-3 text-[10px] text-gray-400 font-mono">Draw your digital signature above</span>
+        </div>
+      </div>
+
+      <div id="popupDigitalTypeBox" class="hidden">
+        <div class="bg-[#fffdfb] border-2 border-gray-300 rounded-xl p-5 text-center space-y-1">
+          <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">DIGITAL E-SIGN SCRIPT PREVIEW</span>
+          <div id="popupTypedPreview" class="text-3xl sm:text-4xl italic font-serif tracking-wide py-2 min-h-[54px] flex items-center justify-center border-b border-gray-300 text-brand-dark">
+            <?= htmlspecialchars($applicantName) ?>
+          </div>
+          <span class="text-[10px] font-mono text-gray-400">Rendered onto Contract Document Line</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Signatory Legal Name & Consent -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+      <div>
+        <label for="popupLegalName" class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Full Legal Signatory Name *</label>
+        <input id="popupLegalName" type="text" value="<?= htmlspecialchars($applicantName) ?>" required class="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs font-semibold focus:outline-none focus:border-brand-coral focus:ring-2 focus:ring-brand-coral/20">
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Legal Compliance Standard</label>
+        <div class="w-full px-3 py-2 rounded-lg bg-stone-50 border border-gray-200 text-[11px] font-mono text-gray-600">
+          RA 8792 (PH E-Commerce Act) &bull; SHA-256
+        </div>
+      </div>
+    </div>
+
+    <label class="flex items-start gap-2.5 cursor-pointer">
+      <input type="checkbox" id="popupLegalConsent" checked class="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-coral focus:ring-brand-coral">
+      <span class="text-[11px] text-gray-600 leading-snug">
+        I confirm I am at least 18 years old, the legal adopter named above, and agree to bind this signature to the Adoptly Master Adoption Agreement for <strong><?= htmlspecialchars($petTarget) ?></strong>.
+      </span>
+    </label>
+
+    <div id="popupSignFeedback" class="hidden rounded-lg p-3 text-xs font-semibold"></div>
+
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-gray-100">
+      <span class="text-[10px] font-mono text-gray-400">Syncs immediately to Shelter Admin Contracts</span>
+      <div class="flex items-center justify-end gap-2">
+        <button type="button" id="popupSignCancelBtn" class="px-4 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 cursor-pointer">Cancel</button>
+        <button type="button" id="popupSignSubmitBtn" class="px-5 py-2.5 rounded-lg bg-brand-coral hover:bg-brand-coral-hover text-white text-xs font-bold shadow-sm inline-flex items-center gap-1.5 cursor-pointer">
+          <span>✓</span>
+          <span id="popupSignSubmitLabel">Transfer &amp; Execute Contract</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Print or Download Contract Choice Dialog -->
+<dialog id="contractPrintDownloadDialog" closedby="any" aria-labelledby="contractPrintDownloadTitle" class="p-0 rounded-2xl border border-gray-200 shadow-2xl w-[94vw] max-w-lg bg-white text-brand-dark m-auto overflow-hidden">
+  <div class="bg-brand-dark text-white px-6 py-4 flex items-center justify-between gap-4">
+    <div>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block">CERTIFIED ADOPTION CONTRACT &bull; <?= htmlspecialchars($sigDocId) ?></span>
+      <h1 id="contractPrintDownloadTitle" class="text-base font-bold text-white leading-snug mt-0.5">Download or Print Contract Copy</h1>
+    </div>
+    <form method="dialog" class="m-0 shrink-0">
+      <button type="submit" aria-label="Close print or download dialog" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm font-bold transition cursor-pointer">✕</button>
+    </form>
+  </div>
+
+  <div class="p-6 space-y-4 text-xs">
+    <p class="text-gray-600 leading-relaxed">
+      Choose how you would like to save your signed Adoption Contract for <strong><?= htmlspecialchars($petTarget) ?></strong>. Both options include your recorded signature and are formatted cleanly onto <strong>1 single sheet of paper</strong> without mid-page cuts.
+    </p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <!-- Option 1: Download Offline Copy -->
+      <a id="downloadContractCopyLink" href="Dashboard_successfulApplication.php<?= htmlspecialchars($appQuery) ?>&amp;kit=contract&amp;download=1" class="group rounded-xl border-2 border-gray-200 hover:border-brand-coral hover:bg-brand-coral-soft/60 p-4 flex flex-col justify-between gap-3 transition-all text-left">
+        <div class="space-y-1.5">
+          <div class="w-9 h-9 rounded-lg bg-stone-100 group-hover:bg-brand-coral group-hover:text-white text-brand-dark flex items-center justify-center transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </div>
+          <div class="font-bold text-sm text-brand-dark">Download Copy</div>
+          <p class="text-[11px] text-gray-500 leading-snug">Save an offline Certified Contract file (.html) with your embedded signature to keep or print anytime.</p>
+        </div>
+        <span class="text-[11px] font-bold text-brand-coral inline-flex items-center gap-1">Download Now ↓</span>
+      </a>
+
+      <!-- Option 2: Print / Save as PDF (1-Page Clean Sheet) -->
+      <button type="button" id="confirmPrintContractBtn" autofocus class="group rounded-xl border-2 border-emerald-500 bg-emerald-50/40 hover:bg-emerald-50 p-4 flex flex-col justify-between gap-3 transition-all text-left cursor-pointer">
+        <div class="space-y-1.5">
+          <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </div>
+          <div class="font-bold text-sm text-brand-dark">Print / Save as PDF</div>
+          <p class="text-[11px] text-gray-600 leading-snug">Open print preview formatted to fit cleanly onto <strong>1 uncut sheet</strong> (no sidebar or dashboard clutter).</p>
+        </div>
+        <span class="text-[11px] font-bold text-emerald-700 inline-flex items-center gap-1">Open Print Preview →</span>
+      </button>
+    </div>
+
+    <div class="pt-3 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+      <button type="button" id="confirmPrintFullDossierBtn" class="text-gray-500 hover:text-brand-coral font-semibold underline decoration-dotted text-left cursor-pointer">
+        Or print full handover checklist (paginated part-by-part)
+      </button>
+      <button type="button" id="cancelContractPrintBtn" class="px-3.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold cursor-pointer self-end sm:self-auto">Cancel</button>
+    </div>
+  </div>
+</dialog>
 </main>
 <!-- END: MainContent -->
 <div id="footer-placeholder"></div>
+
+<!-- Dedicated Single-Sheet Printable Certified Adoption Contract (Hidden on Screen, Isolated When Printing) -->
+<article id="printableContractSheet" aria-hidden="true">
+  <?php
+    $pSigName = trim((string)($existingSig['name'] ?? $applicantName)) ?: $applicantName;
+    $pSigTime = !empty($existingSig['signed_at']) ? (date('M d, Y • g:i A', strtotime((string)$existingSig['signed_at'])) . ' PHT') : (date('M d, Y • g:i A') . ' PHT');
+    $pSigIp = trim((string)($existingSig['ip'] ?? '127.0.0.1'));
+    $pSigHash = trim((string)($existingSig['hash'] ?? ''));
+    $pSigHashShort = $pSigHash !== '' ? ('#' . substr($pSigHash, 0, 18) . '...') : 'Pending Execution';
+    $pSigStamp = $pSigHash !== '' ? strtoupper(substr($pSigHash, 0, 8)) : $refShortCode;
+    $pShelterStamp = strtoupper(substr(md5($shelterLocationDisplay), 0, 4));
+    $pShelterHash = '#' . substr(md5($appRef . '|' . $shelterLocationDisplay), 0, 14) . '...';
+  ?>
+  <div style="border:1px solid #d1d5db;border-radius:12px;overflow:hidden;background:#ffffff;font-family:'Poppins',system-ui,sans-serif;color:#1F1F1F;">
+    <!-- Header Band -->
+    <div style="background:#1F1F1F;color:#ffffff;padding:16px 20px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;break-inside:avoid;page-break-inside:avoid;">
+      <div>
+        <div style="display:inline-block;background:#E05A4F;color:#ffffff;font-size:9px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:2px 8px;border-radius:999px;margin-bottom:5px;">ADOPTLY CERTIFIED LEGAL DOCUMENT</div>
+        <h1 style="margin:0;font-size:17px;font-weight:700;line-height:1.25;">Master Adoption Contract &amp; Bill of Custody</h1>
+        <div style="font-size:11px;color:#d1d5db;margin-top:2px;">Binding transfer of humane companion custody &bull; RA 8792 &amp; RA 8485 Compliant</div>
+      </div>
+      <div style="text-align:right;font-family:ui-monospace,monospace;font-size:10px;color:#cbd5e1;line-height:1.45;">
+        <div style="color:#ffffff;font-weight:700;font-size:11px;"><?= htmlspecialchars($sigDocId) ?></div>
+        <div>Ref: <?= htmlspecialchars($appRef) ?></div>
+        <div>Issued: <?= htmlspecialchars(date('M d, Y')) ?></div>
+      </div>
+    </div>
+
+    <!-- Body -->
+    <div style="padding:14px 18px;display:flex;flex-direction:column;gap:11px;">
+      <!-- Parties & Pet Grid -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;break-inside:avoid;page-break-inside:avoid;">
+        <div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;background:#fafafa;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#111827;margin-bottom:6px;">Contracting Parties</div>
+          <div style="font-size:11px;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Issuing Shelter</span><strong style="text-align:right;"><?= htmlspecialchars($shelterLocationDisplay) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Coordinator</span><strong style="text-align:right;"><?= htmlspecialchars($reviewerName) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Legal Adopter</span><strong style="text-align:right;"><?= htmlspecialchars($pSigName) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:#6b7280;">Application ID</span><strong style="font-family:ui-monospace,monospace;text-align:right;"><?= htmlspecialchars($appRef) ?></strong></div>
+          </div>
+        </div>
+
+        <div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;background:#fafafa;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#111827;margin-bottom:6px;">Companion Identification</div>
+          <div style="font-size:11px;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Companion Name</span><strong style="text-align:right;"><?= htmlspecialchars($petTarget) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Species &amp; Breed</span><strong style="text-align:right;"><?= htmlspecialchars($petSpecies . ' • ' . $petBreedLabel) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #e5e7eb;padding-bottom:3px;"><span style="color:#6b7280;">Profile</span><strong style="text-align:right;"><?= htmlspecialchars($ageWeightLabel) ?></strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:#6b7280;">Microchip / Fee</span><strong style="font-family:ui-monospace,monospace;text-align:right;"><?= htmlspecialchars($microchipDisplay) ?> &bull; <?= htmlspecialchars($feeFormatted) ?></strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Covenants -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:7px;break-inside:avoid;page-break-inside:avoid;">
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 9px;background:#fafafa;">
+          <div style="font-size:9px;font-weight:700;color:#E05A4F;letter-spacing:0.04em;margin-bottom:2px;">NON-TRANSFERABLE</div>
+          <div style="font-size:10px;color:#4b5563;line-height:1.3;">Cannot be rehomed without shelter approval.</div>
+        </div>
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 9px;background:#fafafa;">
+          <div style="font-size:9px;font-weight:700;color:#E05A4F;letter-spacing:0.04em;margin-bottom:2px;">HUMANE STANDARD</div>
+          <div style="font-size:10px;color:#4b5563;line-height:1.3;">Indoor boarding, nutrition &amp; routine vet care.</div>
+        </div>
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 9px;background:#fafafa;">
+          <div style="font-size:9px;font-weight:700;color:#E05A4F;letter-spacing:0.04em;margin-bottom:2px;">SPAY / NEUTER</div>
+          <div style="font-size:10px;color:#4b5563;line-height:1.3;">Certified by <?= htmlspecialchars($shelterLocationDisplay) ?>.</div>
+        </div>
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 9px;background:#fafafa;">
+          <div style="font-size:9px;font-weight:700;color:#E05A4F;letter-spacing:0.04em;margin-bottom:2px;">RETURN GRACE</div>
+          <div style="font-size:10px;color:#4b5563;line-height:1.3;">Guaranteed shelter intake return anytime.</div>
+        </div>
+      </div>
+
+      <!-- Verbatim Clauses -->
+      <div style="border:1px solid #e5e7eb;border-left:4px solid #E05A4F;border-radius:10px;padding:11px 14px;background:#fafafa;break-inside:avoid;page-break-inside:avoid;">
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#111827;margin-bottom:6px;">Master Rescue Agreement &amp; Legal Custody Clauses</div>
+        <p style="margin:0 0 6px;font-size:10.5px;line-height:1.48;color:#374151;"><strong>1. Parties &amp; Identification:</strong> This Agreement is executed between <strong><?= htmlspecialchars($shelterLocationDisplay) ?></strong> ("Shelter") and <strong><?= htmlspecialchars($pSigName) ?></strong> ("Adopter", Ref <?= htmlspecialchars($appRef) ?>) governing permanent humane adoption of <strong><?= htmlspecialchars($petTarget) ?></strong> (Microchip ID: <?= htmlspecialchars($microchipDisplay) ?>).</p>
+        <p style="margin:0 0 6px;font-size:10.5px;line-height:1.48;color:#374151;"><strong>2. Humane Care &amp; Reclamation:</strong> Adopter commits to provide proper nourishment, humane indoor shelter, prompt medical treatment, annual vaccinations, and full compliance with RA 8485 (Philippine Animal Welfare Act) and local leash/licensing ordinances. The Shelter retains reclamation rights if gross negligence or abuse is formally reported.</p>
+        <p style="margin:0;font-size:10.5px;line-height:1.48;color:#374151;"><strong>3. Legal Liability &amp; Electronic Execution:</strong> Adopter assumes full legal and financial responsibility for the companion upon handover. Electronic or transferred handwritten signatures captured on the Adoptly Ledger are legally binding under Republic Act No. 8792 (PH E-Commerce Act).</p>
+      </div>
+
+      <!-- Dual Cryptographic Signatures -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;break-inside:avoid;page-break-inside:avoid;">
+        <div style="border:1px solid #e5e7eb;border-radius:10px;padding:11px 12px;background:#fafafa;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:7px;">
+            <div>
+              <div style="font-size:9px;font-weight:700;color:#6b7280;text-transform:uppercase;">Authorized Shelter Signatory</div>
+              <div style="font-size:12px;font-weight:700;color:#111827;"><?= htmlspecialchars($reviewerName) ?></div>
+              <div style="font-size:9.5px;color:#6b7280;"><?= htmlspecialchars($reviewerRole) ?></div>
+            </div>
+            <span style="background:#dcfce7;color:#166534;font-size:9px;font-weight:700;padding:2px 7px;border-radius:999px;font-family:ui-monospace,monospace;">✓ VERIFIED</span>
+          </div>
+          <div style="background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:8px;min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;">
+            <svg width="180" height="40" viewBox="0 0 240 50" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 32 C 30 10, 45 42, 60 20 C 70 5, 80 40, 95 18 C 110 5, 125 35, 140 22 C 160 8, 175 40, 195 24 C 210 12, 225 30, 235 20"></path>
+              <path d="M40 38 L 180 38" stroke-dasharray="4 2"></path>
+            </svg>
+            <div style="font-size:8.5px;font-family:ui-monospace,monospace;color:#9ca3af;">STAMP #PH-VET-<?= htmlspecialchars($pShelterStamp) ?></div>
+          </div>
+          <div style="margin-top:6px;font-size:9.5px;color:#4b5563;font-family:ui-monospace,monospace;display:flex;justify-content:space-between;gap:6px;">
+            <span><?= htmlspecialchars($shelterLocationDisplay) ?></span>
+            <span><?= htmlspecialchars($pShelterHash) ?></span>
+          </div>
+        </div>
+
+        <div style="border:1.5px solid #86efac;border-radius:10px;padding:11px 12px;background:#f0fdf4;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:7px;">
+            <div>
+              <div style="font-size:9px;font-weight:700;color:#065f46;text-transform:uppercase;">Adopter Signatory</div>
+              <div style="font-size:12px;font-weight:700;color:#111827;"><?= htmlspecialchars($pSigName) ?></div>
+              <div style="font-size:9.5px;color:#4b5563;"><?= htmlspecialchars($loggedInUser) ?></div>
+            </div>
+            <span style="background:#dcfce7;color:#166534;font-size:9px;font-weight:700;padding:2px 7px;border-radius:999px;font-family:ui-monospace,monospace;">✓ <?= $isContractSigned ? 'EXECUTED' : 'PENDING' ?></span>
+          </div>
+          <div style="background:#ffffff;border:1px solid #bbf7d0;border-radius:8px;padding:8px;min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;">
+            <?php if (!empty($existingSig['signature']) && str_starts_with((string)$existingSig['signature'], 'data:image')): ?>
+              <img src="<?= htmlspecialchars((string)$existingSig['signature']) ?>" alt="Adopter Recorded Signature" style="max-height:50px;max-width:210px;object-fit:contain;display:block;" />
+            <?php else: ?>
+              <span style="font-family:Georgia,serif;font-style:italic;font-size:20px;font-weight:700;color:#1F1F1F;"><?= htmlspecialchars($pSigName) ?></span>
+            <?php endif; ?>
+            <div style="font-size:8.5px;font-family:ui-monospace,monospace;color:#9ca3af;">STAMP #ESIGN-<?= htmlspecialchars($pSigStamp) ?></div>
+          </div>
+          <div style="margin-top:6px;font-size:9.5px;color:#065f46;font-family:ui-monospace,monospace;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <span><?= htmlspecialchars($pSigTime) ?> &bull; IP <?= htmlspecialchars($pSigIp) ?></span>
+            <strong><?= htmlspecialchars($pSigHashShort) ?></strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div style="border-top:1px solid #e5e7eb;background:#f9fafb;padding:9px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:9.5px;color:#6b7280;break-inside:avoid;page-break-inside:avoid;">
+      <span>Adoptly Philippines Animal Welfare Ledger &bull; <?= htmlspecialchars($shelterLocationDisplay) ?></span>
+      <span style="font-family:ui-monospace,monospace;">RA 8792 &amp; RA 8485 Certified Copy</span>
+    </div>
+  </div>
+</article>
 <script src="Js/Components.js"></script>
 
 
@@ -2588,6 +3293,697 @@ function handlePaymentProofSelected(inputEl) {
       const target = document.getElementById(btn.getAttribute('commandfor') || '');
       if (target) runCopyCommand(btn, target);
     });
+  }
+})();
+</script>
+
+<script>
+(function() {
+  const isSignedInitially = <?= $isContractSigned ? 'true' : 'false' ?>;
+  const autoOpenInitial = <?= $autoOpenSignoffPopup ? 'true' : 'false' ?>;
+  const initialSignoffToken = <?= json_encode((string)($activeSignoffReq['token'] ?? '')) ?>;
+  const appRefForSignoff = <?= json_encode($appRef) ?>;
+  const signPostUrl = <?= json_encode('Dashboard_successfulApplication.php' . $appQuery) ?>;
+
+  const dlg = document.getElementById('adopterSignoffDialog');
+  const openBtn = document.getElementById('openAdopterSignoffPopupBtn');
+  const cancelBtn = document.getElementById('popupSignCancelBtn');
+  const submitBtn = document.getElementById('popupSignSubmitBtn');
+  const submitLabel = document.getElementById('popupSignSubmitLabel');
+  const feedbackEl = document.getElementById('popupSignFeedback');
+
+  const photoPane = document.getElementById('popupPhotoPane');
+  const digitalPane = document.getElementById('popupDigitalPane');
+  const modePhotoBtn = document.getElementById('popupModePhotoBtn');
+  const modeDigitalBtn = document.getElementById('popupModeDigitalBtn');
+  const subDrawBtn = document.getElementById('popupSubDrawBtn');
+  const subTypeBtn = document.getElementById('popupSubTypeBtn');
+  const drawBox = document.getElementById('popupDigitalDrawBox');
+  const typeBox = document.getElementById('popupDigitalTypeBox');
+
+  const startCamBtn = document.getElementById('popupStartCameraBtn');
+  const startCamLabel = document.getElementById('popupStartCameraLabel');
+  const stopCamBtn = document.getElementById('popupStopCameraBtn');
+  const captureBtn = document.getElementById('popupCaptureFrameBtn');
+  const retakeBtn = document.getElementById('popupRetakePhotoBtn');
+  const fileInput = document.getElementById('popupPhotoFileInput');
+  const camBox = document.getElementById('popupCameraBox');
+  const camVideo = document.getElementById('popupCameraVideo');
+  const camHint = document.getElementById('popupCameraHint');
+
+  const photoControls = document.getElementById('popupPhotoControls');
+  const thresholdSlider = document.getElementById('popupThresholdSlider');
+  const thresholdValue = document.getElementById('popupThresholdValue');
+  const extractStatus = document.getElementById('popupPhotoExtractStatus');
+  const extractedCanvas = document.getElementById('popupExtractedCanvas');
+  const extractedPlaceholder = document.getElementById('popupExtractedPlaceholder');
+
+  const legalNameInput = document.getElementById('popupLegalName');
+  const contractLineName = document.getElementById('popupContractLineName');
+  const typedPreview = document.getElementById('popupTypedPreview');
+  const consentCheckbox = document.getElementById('popupLegalConsent');
+
+  const drawCanvas = document.getElementById('popupDrawCanvas');
+  let drawCtx = null;
+  let drawInitialized = false;
+  let isPopupDrawing = false;
+  let hasPopupDrawn = false;
+
+  let popupMode = 'photo'; // 'photo' | 'digital'
+  let popupDigitalSub = 'draw'; // 'draw' | 'type'
+  let popupInkHex = '#1F1F1F';
+  let popupCamStream = null;
+  let rawPhotoCanvas = null;
+  let extractedPhotoDataUrl = '';
+  let lastHandledSignoffToken = autoOpenInitial ? initialSignoffToken : '';
+
+  function showPopupFeedback(msg, isError) {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = msg;
+    feedbackEl.className = 'rounded-lg p-3 text-xs font-semibold ' + (isError
+      ? 'bg-red-50 border border-red-200 text-red-700'
+      : 'bg-emerald-50 border border-emerald-200 text-emerald-800');
+    feedbackEl.classList.remove('hidden');
+  }
+
+  function hidePopupFeedback() {
+    if (feedbackEl) feedbackEl.classList.add('hidden');
+  }
+
+  function parseHexRgb(hex) {
+    const clean = String(hex || '#1F1F1F').replace('#', '');
+    const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16) || 0x1f1f1f;
+    return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+  }
+
+  function stopPopupCamera() {
+    if (popupCamStream) {
+      popupCamStream.getTracks().forEach(function(t) { t.stop(); });
+      popupCamStream = null;
+    }
+    if (camVideo) camVideo.srcObject = null;
+    if (camBox) camBox.classList.add('hidden');
+    if (startCamLabel) startCamLabel.textContent = 'Use Live Camera';
+  }
+
+  async function startPopupCamera() {
+    hidePopupFeedback();
+    if (popupCamStream) {
+      stopPopupCamera();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showPopupFeedback('Live camera is unavailable in this browser. Tap "Take / Upload Photo" to snap or pick a photo of your signature.', true);
+      return;
+    }
+    try {
+      try {
+        popupCamStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+          audio: false
+        });
+      } catch (e1) {
+        popupCamStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      if (camVideo) camVideo.srcObject = popupCamStream;
+      if (camBox) camBox.classList.remove('hidden');
+      if (startCamLabel) startCamLabel.textContent = 'Close Camera';
+      if (camHint) camHint.textContent = 'Hold your handwritten signature centered inside the dashed frame, then tap "Capture Signature".';
+    } catch (err) {
+      showPopupFeedback('Camera access was declined or no webcam was found. Use "Take / Upload Photo" to select or take a signature picture instead.', true);
+    }
+  }
+
+  /**
+   * Adaptive local-illumination ink extraction:
+   * Removes white/gray/shadowed paper background completely to transparent PNG
+   * and transfers crisp recolored ink strokes tightly centered onto the contract line.
+   */
+  function extractSignatureFromRawPhoto() {
+    if (!rawPhotoCanvas || !extractedCanvas) return;
+    const sw = rawPhotoCanvas.width;
+    const sh = rawPhotoCanvas.height;
+    if (sw < 10 || sh < 10) return;
+
+    const srcCtx = rawPhotoCanvas.getContext('2d', { willReadFrequently: true });
+    const srcImg = srcCtx.getImageData(0, 0, sw, sh);
+    const srcData = srcImg.data;
+
+    // Estimate uneven paper lighting via fast low-res illumination map
+    const bgSmall = document.createElement('canvas');
+    bgSmall.width = 24;
+    bgSmall.height = 16;
+    const bgSmallCtx = bgSmall.getContext('2d');
+    bgSmallCtx.drawImage(rawPhotoCanvas, 0, 0, 24, 16);
+
+    const bgFull = document.createElement('canvas');
+    bgFull.width = sw;
+    bgFull.height = sh;
+    const bgFullCtx = bgFull.getContext('2d', { willReadFrequently: true });
+    bgFullCtx.imageSmoothingEnabled = true;
+    bgFullCtx.drawImage(bgSmall, 0, 0, sw, sh);
+    const bgData = bgFullCtx.getImageData(0, 0, sw, sh).data;
+
+    const delta = thresholdSlider ? Number(thresholdSlider.value) || 30 : 30;
+    if (thresholdValue) {
+      const label = delta <= 22 ? 'Sensitive' : (delta >= 46 ? 'High Clean' : 'Balanced');
+      thresholdValue.textContent = label + ' (' + delta + ')';
+    }
+
+    const ink = parseHexRgb(popupInkHex);
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = sw;
+    workCanvas.height = sh;
+    const workCtx = workCanvas.getContext('2d');
+    const outImg = workCtx.createImageData(sw, sh);
+    const outData = outImg.data;
+
+    const marginX = Math.floor(sw * 0.02);
+    const marginY = Math.floor(sh * 0.02);
+    let minX = sw, minY = sh, maxX = 0, maxY = 0;
+    let inkPixels = 0;
+
+    for (let y = 0; y < sh; y++) {
+      const inInnerY = (y >= marginY && y < sh - marginY);
+      for (let x = 0; x < sw; x++) {
+        const idx = (y * sw + x) * 4;
+        const pLum = 0.299 * srcData[idx] + 0.587 * srcData[idx + 1] + 0.114 * srcData[idx + 2];
+        const bLum = 0.299 * bgData[idx] + 0.587 * bgData[idx + 1] + 0.114 * bgData[idx + 2];
+        // Also compare against global white paper assumption for very large dark strokes
+        const refLum = Math.max(bLum, 165);
+        const diff = refLum - pLum;
+
+        if (diff > delta * 0.65) {
+          const strength = Math.min(1, (diff - delta * 0.65) / Math.max(12, delta * 0.75));
+          const alpha = Math.round(strength * 255);
+          outData[idx] = ink.r;
+          outData[idx + 1] = ink.g;
+          outData[idx + 2] = ink.b;
+          outData[idx + 3] = alpha;
+          if (alpha > 95 && inInnerY && x >= marginX && x < sw - marginX) {
+            inkPixels++;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        } else {
+          outData[idx + 3] = 0;
+        }
+      }
+    }
+    workCtx.putImageData(outImg, 0, 0);
+
+    const outW = 520;
+    const outH = 150;
+    extractedCanvas.width = outW;
+    extractedCanvas.height = outH;
+    const exCtx = extractedCanvas.getContext('2d');
+    exCtx.clearRect(0, 0, outW, outH);
+
+    if (inkPixels < 20 || maxX <= minX || maxY <= minY) {
+      extractedPhotoDataUrl = '';
+      extractedCanvas.classList.add('hidden');
+      if (extractedPlaceholder) {
+        extractedPlaceholder.classList.remove('hidden');
+        extractedPlaceholder.textContent = 'Signature ink too faint — move slider left or retake with darker pen on plain paper.';
+      }
+      if (extractStatus) {
+        extractStatus.textContent = 'Adjust Slider / Retake';
+        extractStatus.className = 'font-mono text-amber-600';
+      }
+      return;
+    }
+
+    const pad = 10;
+    const cropX = Math.max(0, minX - pad);
+    const cropY = Math.max(0, minY - pad);
+    const cropW = Math.min(sw - cropX, (maxX - minX) + pad * 2);
+    const cropH = Math.min(sh - cropY, (maxY - minY) + pad * 2);
+
+    const scale = Math.min((outW - 28) / cropW, (outH - 22) / cropH);
+    const drawW = Math.max(1, Math.round(cropW * scale));
+    const drawH = Math.max(1, Math.round(cropH * scale));
+    const dx = Math.round((outW - drawW) / 2);
+    const dy = Math.round((outH - drawH) / 2);
+
+    exCtx.imageSmoothingEnabled = true;
+    exCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, dx, dy, drawW, drawH);
+
+    extractedPhotoDataUrl = extractedCanvas.toDataURL('image/png');
+    extractedCanvas.classList.remove('hidden');
+    if (extractedPlaceholder) extractedPlaceholder.classList.add('hidden');
+    if (photoControls) photoControls.classList.remove('hidden');
+    if (retakeBtn) retakeBtn.classList.remove('hidden');
+    if (extractStatus) {
+      extractStatus.textContent = '✓ Extracted & Ready to Transfer';
+      extractStatus.className = 'font-mono text-emerald-700 font-bold';
+    }
+  }
+
+  function loadSourceIntoRawCanvas(imgSource, sx, sy, sw, sh) {
+    const maxW = 760;
+    const scale = sw > maxW ? (maxW / sw) : 1;
+    const tw = Math.max(1, Math.round(sw * scale));
+    const th = Math.max(1, Math.round(sh * scale));
+    rawPhotoCanvas = document.createElement('canvas');
+    rawPhotoCanvas.width = tw;
+    rawPhotoCanvas.height = th;
+    const rCtx = rawPhotoCanvas.getContext('2d');
+    rCtx.fillStyle = '#ffffff';
+    rCtx.fillRect(0, 0, tw, th);
+    rCtx.drawImage(imgSource, sx, sy, sw, sh, 0, 0, tw, th);
+    extractSignatureFromRawPhoto();
+  }
+
+  function clearCapturedPhoto() {
+    rawPhotoCanvas = null;
+    extractedPhotoDataUrl = '';
+    if (fileInput) fileInput.value = '';
+    if (extractedCanvas) extractedCanvas.classList.add('hidden');
+    if (extractedPlaceholder) {
+      extractedPlaceholder.classList.remove('hidden');
+      extractedPlaceholder.textContent = 'Your extracted handwritten signature will transfer here automatically';
+    }
+    if (photoControls) photoControls.classList.add('hidden');
+    if (retakeBtn) retakeBtn.classList.add('hidden');
+    if (extractStatus) {
+      extractStatus.textContent = 'Awaiting Photo';
+      extractStatus.className = 'font-mono text-amber-600';
+    }
+  }
+
+  function initPopupDrawCanvas() {
+    if (!drawCanvas) return;
+    const rect = drawCanvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    let snap = null;
+    if (hasPopupDrawn && drawCanvas.width > 0 && drawCanvas.height > 0) {
+      snap = document.createElement('canvas');
+      snap.width = drawCanvas.width;
+      snap.height = drawCanvas.height;
+      snap.getContext('2d').drawImage(drawCanvas, 0, 0);
+    }
+    drawCanvas.width = Math.round(rect.width * dpr);
+    drawCanvas.height = Math.round(rect.height * dpr);
+    drawCtx = drawCanvas.getContext('2d');
+    drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawCtx.lineWidth = 2.6;
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+    drawCtx.strokeStyle = popupInkHex;
+    if (snap) drawCtx.drawImage(snap, 0, 0, rect.width, rect.height);
+
+    if (drawInitialized) return;
+    drawInitialized = true;
+
+    function pt(e) {
+      const r = drawCanvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    drawCanvas.addEventListener('pointerdown', function(e) {
+      if (!drawCtx) return;
+      isPopupDrawing = true;
+      hasPopupDrawn = true;
+      drawCtx.strokeStyle = popupInkHex;
+      if (drawCanvas.setPointerCapture) {
+        try { drawCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      const p = pt(e);
+      drawCtx.beginPath();
+      drawCtx.moveTo(p.x, p.y);
+    });
+    drawCanvas.addEventListener('pointermove', function(e) {
+      if (!isPopupDrawing || !drawCtx) return;
+      const p = pt(e);
+      drawCtx.lineTo(p.x, p.y);
+      drawCtx.stroke();
+    });
+    function endDraw() {
+      if (isPopupDrawing && drawCtx) {
+        drawCtx.closePath();
+        isPopupDrawing = false;
+      }
+    }
+    drawCanvas.addEventListener('pointerup', endDraw);
+    drawCanvas.addEventListener('pointercancel', endDraw);
+  }
+
+  window.clearPopupDrawCanvas = function() {
+    if (!drawCanvas || !drawCtx) return;
+    drawCtx.save();
+    drawCtx.setTransform(1, 0, 0, 1, 0, 0);
+    drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    drawCtx.restore();
+    hasPopupDrawn = false;
+  };
+
+  window.setPopupInkColor = function(hex, btnEl) {
+    popupInkHex = hex || '#1F1F1F';
+    document.querySelectorAll('.popup-ink-btn').forEach(function(b) {
+      b.className = 'popup-ink-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer';
+    });
+    if (btnEl) {
+      btnEl.className = 'popup-ink-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border-2 border-brand-coral text-gray-900 cursor-pointer';
+    }
+    if (drawCtx) drawCtx.strokeStyle = popupInkHex;
+    if (typedPreview) typedPreview.style.color = popupInkHex;
+    if (rawPhotoCanvas) extractSignatureFromRawPhoto();
+  };
+
+  window.setPopupSignMode = function(mode) {
+    popupMode = (mode === 'digital') ? 'digital' : 'photo';
+    hidePopupFeedback();
+    if (popupMode === 'photo') {
+      if (photoPane) photoPane.classList.remove('hidden');
+      if (digitalPane) digitalPane.classList.add('hidden');
+      if (modePhotoBtn) modePhotoBtn.className = 'text-left p-3 rounded-xl border-2 border-brand-coral bg-brand-coral-soft transition-all cursor-pointer';
+      if (modeDigitalBtn) modeDigitalBtn.className = 'text-left p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-gray-300 transition-all cursor-pointer';
+      if (submitLabel) submitLabel.textContent = 'Transfer & Execute Contract';
+    } else {
+      stopPopupCamera();
+      if (photoPane) photoPane.classList.add('hidden');
+      if (digitalPane) digitalPane.classList.remove('hidden');
+      if (modeDigitalBtn) modeDigitalBtn.className = 'text-left p-3 rounded-xl border-2 border-brand-coral bg-brand-coral-soft transition-all cursor-pointer';
+      if (modePhotoBtn) modePhotoBtn.className = 'text-left p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-gray-300 transition-all cursor-pointer';
+      if (submitLabel) submitLabel.textContent = 'Sign & Execute Contract';
+      setTimeout(initPopupDrawCanvas, 60);
+    }
+  };
+
+  window.setPopupDigitalSub = function(sub) {
+    popupDigitalSub = (sub === 'type') ? 'type' : 'draw';
+    if (popupDigitalSub === 'draw') {
+      if (drawBox) drawBox.classList.remove('hidden');
+      if (typeBox) typeBox.classList.add('hidden');
+      if (subDrawBtn) subDrawBtn.className = 'px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs cursor-pointer';
+      if (subTypeBtn) subTypeBtn.className = 'px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark cursor-pointer';
+      setTimeout(initPopupDrawCanvas, 40);
+    } else {
+      if (drawBox) drawBox.classList.add('hidden');
+      if (typeBox) typeBox.classList.remove('hidden');
+      if (subTypeBtn) subTypeBtn.className = 'px-3 py-1 font-semibold rounded-md bg-white text-brand-coral shadow-xs cursor-pointer';
+      if (subDrawBtn) subDrawBtn.className = 'px-3 py-1 font-semibold rounded-md text-gray-600 hover:text-brand-dark cursor-pointer';
+      if (typedPreview && legalNameInput) {
+        typedPreview.textContent = legalNameInput.value.trim() || 'Your Signature';
+        typedPreview.style.color = popupInkHex;
+      }
+    }
+  };
+
+  window.openAdopterSignoffDialog = function(initialMode, meta) {
+    if (!dlg || isSignedInitially) return;
+    if (meta && meta.requested_by) {
+      const eye = document.getElementById('popupSignoffEyebrow');
+      const sub = document.getElementById('popupSignoffSubtitle');
+      if (eye) eye.textContent = 'LIVE SHELTER SIGN-OFF REQUEST • ' + (meta.contract_num || 'CONTRACT');
+      if (sub) sub.textContent = 'Requested by ' + meta.requested_by + ' — take a picture of your signature to transfer it onto the contract, or sign digitally.';
+    }
+    setPopupSignMode(initialMode === 'digital' ? 'digital' : 'photo');
+    if (!dlg.open) {
+      dlg.showModal();
+    }
+    if (popupMode === 'digital') {
+      setTimeout(initPopupDrawCanvas, 80);
+    }
+  };
+
+  if (openBtn) {
+    openBtn.addEventListener('click', function() {
+      window.openAdopterSignoffDialog('photo');
+    });
+  }
+  if (cancelBtn && dlg) {
+    cancelBtn.addEventListener('click', function() {
+      dlg.close('cancel');
+    });
+  }
+  if (dlg) {
+    dlg.addEventListener('close', function() {
+      stopPopupCamera();
+      dlg.returnValue = '';
+    });
+  }
+  if (startCamBtn) startCamBtn.addEventListener('click', startPopupCamera);
+  if (stopCamBtn) stopCamBtn.addEventListener('click', stopPopupCamera);
+  if (retakeBtn) retakeBtn.addEventListener('click', clearCapturedPhoto);
+
+  if (captureBtn && camVideo) {
+    captureBtn.addEventListener('click', function() {
+      const vw = camVideo.videoWidth || 0;
+      const vh = camVideo.videoHeight || 0;
+      if (vw < 10 || vh < 10) {
+        showPopupFeedback('Camera is still warming up — wait a second and tap Capture again.', true);
+        return;
+      }
+      // Crop centered region matching the framing guide overlay
+      const cw = Math.round(vw * 0.82);
+      const ch = Math.round(vh * 0.56);
+      const cx = Math.round((vw - cw) / 2);
+      const cy = Math.round((vh - ch) / 2);
+      loadSourceIntoRawCanvas(camVideo, cx, cy, cw, ch);
+      stopPopupCamera();
+    });
+  }
+
+  if (fileInput) {
+    fileInput.addEventListener('change', function() {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      hidePopupFeedback();
+      stopPopupCamera();
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        const img = new Image();
+        img.onload = function() {
+          loadSourceIntoRawCanvas(img, 0, 0, img.naturalWidth, img.naturalHeight);
+        };
+        img.onerror = function() {
+          showPopupFeedback('Could not read that image file. Please try a JPG or PNG photo of your signature.', true);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (thresholdSlider) {
+    thresholdSlider.addEventListener('input', function() {
+      if (rawPhotoCanvas) extractSignatureFromRawPhoto();
+    });
+  }
+
+  if (legalNameInput) {
+    legalNameInput.addEventListener('input', function() {
+      const val = legalNameInput.value.trim() || 'Adopter Signatory';
+      if (contractLineName) contractLineName.textContent = val;
+      if (typedPreview) typedPreview.textContent = val;
+    });
+  }
+
+  if (submitBtn) {
+    submitBtn.addEventListener('click', async function() {
+      hidePopupFeedback();
+      const legalName = legalNameInput ? legalNameInput.value.trim() : '';
+      if (!legalName) {
+        showPopupFeedback('Please enter your full legal signatory name.', true);
+        if (legalNameInput) legalNameInput.focus();
+        return;
+      }
+      if (!consentCheckbox || !consentCheckbox.checked) {
+        showPopupFeedback('Please check the RA 8792 legal consent box before executing.', true);
+        return;
+      }
+
+      let finalDataUrl = '';
+      let finalSigType = 'photo_transfer';
+
+      if (popupMode === 'photo') {
+        if (!extractedPhotoDataUrl) {
+          showPopupFeedback('Please capture or upload a photo of your handwritten signature first (or switch to "Do It Digital").', true);
+          return;
+        }
+        finalDataUrl = extractedPhotoDataUrl;
+        finalSigType = 'photo_transfer';
+      } else if (popupDigitalSub === 'draw') {
+        if (!hasPopupDrawn || !drawCanvas) {
+          showPopupFeedback('Please draw your signature inside the digital pad first.', true);
+          return;
+        }
+        finalDataUrl = drawCanvas.toDataURL('image/png');
+        finalSigType = 'draw';
+      } else {
+        const off = document.createElement('canvas');
+        off.width = 520;
+        off.height = 140;
+        const offCtx = off.getContext('2d');
+        offCtx.font = "italic 44px 'Brush Script MT', 'Segoe Script', Georgia, serif";
+        offCtx.fillStyle = popupInkHex;
+        offCtx.textBaseline = 'middle';
+        offCtx.textAlign = 'center';
+        offCtx.fillText(legalName, 260, 72);
+        finalDataUrl = off.toDataURL('image/png');
+        finalSigType = 'type';
+      }
+
+      submitBtn.disabled = true;
+      const origLabel = submitLabel ? submitLabel.textContent : 'Execute Contract';
+      if (submitLabel) submitLabel.textContent = 'Sealing Signature...';
+
+      try {
+        const fd = new FormData();
+        fd.append('action', 'sign_contract');
+        fd.append('ajax', '1');
+        fd.append('app_ref', appRefForSignoff);
+        fd.append('legal_name', legalName);
+        fd.append('signature_data', finalDataUrl);
+        fd.append('signature_type', finalSigType);
+        fd.append('legal_consent', '1');
+
+        const res = await fetch(signPostUrl, {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          body: fd
+        });
+        const data = await res.json();
+        if (data && data.success) {
+          showPopupFeedback(data.message || 'Contract signed and synced to shelter ledger!', false);
+          setTimeout(function() {
+            stopPopupCamera();
+            window.location.href = data.redirect_url || (signPostUrl + '&signed=1#step-contract');
+          }, 550);
+        } else {
+          showPopupFeedback((data && data.message) ? data.message : 'Unable to save signature. Please try again.', true);
+          submitBtn.disabled = false;
+          if (submitLabel) submitLabel.textContent = origLabel;
+        }
+      } catch (err) {
+        showPopupFeedback('Network error while submitting signature. Please try again.', true);
+        submitBtn.disabled = false;
+        if (submitLabel) submitLabel.textContent = origLabel;
+      }
+    });
+  }
+
+  // Auto-open sign-off popup immediately when Admin triggered Tablet Sign-off
+  if (autoOpenInitial && !isSignedInitially) {
+    setTimeout(function() {
+      window.openAdopterSignoffDialog('photo');
+    }, 180);
+  }
+
+  // Live 2.5s poll on Step 3 while unsigned:
+  // 1) Instantly pop open dialog whenever Admin clicks "Tablet Sign-off" or "Resend Popup"
+  // 2) Auto-reload if Admin captured an on-site signature directly on their tablet
+  if (!isSignedInitially && appRefForSignoff) {
+    let reloadingAfterSign = false;
+    setInterval(async function() {
+      if (reloadingAfterSign || document.hidden) return;
+      try {
+        const res = await fetch('php/contract_signoff_sync.php?role=adopter&app=' + encodeURIComponent(appRefForSignoff), { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok || !data.has_app) return;
+        if (data.is_contract_signed) {
+          reloadingAfterSign = true;
+          stopPopupCamera();
+          window.location.href = signPostUrl + '&signed=1#step-contract';
+          return;
+        }
+        const req = data.signoff_request;
+        if (req && req.active && req.token && req.token !== lastHandledSignoffToken) {
+          lastHandledSignoffToken = req.token;
+          window.openAdopterSignoffDialog('photo', req);
+        }
+      } catch (e) {}
+    }, 2500);
+  }
+
+  // Live 3s poll while payment receipt is submitted & awaiting admin verification
+  // Auto-refreshes to #step-payment the instant Admin clicks "Verify & Approve" or "Reject"
+  const isPaymentPendingInitial = <?= ($hasSubmittedPayment && $isPaymentPending) ? 'true' : 'false' ?>;
+  if (isPaymentPendingInitial && appRefForSignoff) {
+    let reloadingPaymentStatus = false;
+    setInterval(async function() {
+      if (reloadingPaymentStatus || document.hidden) return;
+      try {
+        const res = await fetch('php/contract_signoff_sync.php?role=adopter&app=' + encodeURIComponent(appRefForSignoff), { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const ps = data && data.payment_settlement ? data.payment_settlement : null;
+        if (ps && (ps.is_verified || ps.is_rejected)) {
+          reloadingPaymentStatus = true;
+          const sep = signPostUrl.indexOf('?') !== -1 ? '&' : '?';
+          window.location.href = signPostUrl + sep + 'payment_updated=' + Date.now() + '#step-payment';
+        }
+      } catch (e) {}
+    }, 3000);
+  }
+
+  // Print or Download Contract Choice Dialog + Clean Single-Sheet Print Mode
+  const printChoiceDlg = document.getElementById('contractPrintDownloadDialog');
+  const openPrintChoiceBtn = document.getElementById('openContractPrintDownloadBtn');
+  const cancelPrintChoiceBtn = document.getElementById('cancelContractPrintBtn');
+  const confirmPrintContractBtn = document.getElementById('confirmPrintContractBtn');
+  const confirmPrintFullDossierBtn = document.getElementById('confirmPrintFullDossierBtn');
+  const downloadCopyLink = document.getElementById('downloadContractCopyLink');
+
+  function clearContractOnlyPrintMode() {
+    document.body.classList.remove('print-contract-only');
+  }
+  window.addEventListener('afterprint', clearContractOnlyPrintMode);
+
+  if (openPrintChoiceBtn && printChoiceDlg) {
+    openPrintChoiceBtn.addEventListener('click', function() {
+      if (!printChoiceDlg.open) printChoiceDlg.showModal();
+    });
+  }
+  if (cancelPrintChoiceBtn && printChoiceDlg) {
+    cancelPrintChoiceBtn.addEventListener('click', function() {
+      printChoiceDlg.close('cancel');
+    });
+  }
+  if (downloadCopyLink && printChoiceDlg) {
+    downloadCopyLink.addEventListener('click', function() {
+      setTimeout(function() {
+        if (printChoiceDlg.open) printChoiceDlg.close('download');
+      }, 150);
+    });
+  }
+  if (confirmPrintContractBtn && printChoiceDlg) {
+    confirmPrintContractBtn.addEventListener('click', function() {
+      printChoiceDlg.close('print_contract');
+      document.body.classList.add('print-contract-only');
+      setTimeout(function() {
+        window.print();
+        setTimeout(clearContractOnlyPrintMode, 800);
+      }, 60);
+    });
+  }
+  if (confirmPrintFullDossierBtn && printChoiceDlg) {
+    confirmPrintFullDossierBtn.addEventListener('click', function() {
+      printChoiceDlg.close('print_full');
+      document.body.classList.remove('print-contract-only');
+      setTimeout(function() {
+        window.print();
+      }, 60);
+    });
+  }
+  if (printChoiceDlg) {
+    printChoiceDlg.addEventListener('close', function() {
+      printChoiceDlg.returnValue = '';
+    });
+    // Fallback light-dismiss where <dialog closedby="any"> is not natively supported
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = function(e) {
+        const r = printChoiceDlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      printChoiceDlg.addEventListener('pointerdown', function(e) { pressedOutside = isOutside(e); });
+      printChoiceDlg.addEventListener('pointerup', function(e) { if (pressedOutside && isOutside(e)) printChoiceDlg.close(); });
+    }
   }
 })();
 </script>
